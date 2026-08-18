@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "facing=east,formed=false": {
+      "model": "starplan:block/computation_core/parallel_core_l24",
+      "y": 90
+    },
+    "facing=east,formed=true": {
+      "model": "starplan:block/computation_core/parallel_core_l24_formed",
+      "y": 90
+    },
+    "facing=north,formed=false": {
+      "model": "starplan:block/computation_core/parallel_core_l24"
+    },
+    "facing=north,formed=true": {
+      "model": "starplan:block/computation_core/parallel_core_l24_formed"
+    },
+    "facing=south,formed=false": {
+      "model": "starplan:block/computation_core/parallel_core_l24",
+      "y": 180
+    },
+    "facing=south,formed=true": {
+      "model": "starplan:block/computation_core/parallel_core_l24_formed",
+      "y": 180
+    },
+    "facing=west,formed=false": {
+      "model": "starplan:block/computation_core/parallel_core_l24",
+      "y": 270
+    },
+    "facing=west,formed=true": {
+      "model": "starplan:block/computation_core/parallel_core_l24_formed",
+      "y": 270
+    }
+  }
+}

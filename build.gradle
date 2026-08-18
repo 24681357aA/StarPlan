@@ -57,6 +57,10 @@ repositories {
         name = "Modrinth"
         url = "https://api.modrinth.com/maven"
     }
+    maven {
+        name = "Registrate"
+        url = "https://maven.gegy.dev/releases"
+    }
 }
 
 base {
@@ -147,6 +151,10 @@ configurations {
 }
 
 dependencies {
+
+    api "com.tterrag.registrate:Registrate:MC1.21.1-1.4.8"
+    jarJar "com.tterrag.registrate:Registrate:MC1.21.1-1.4.8"
+
     implementation "curse.maven:guideme-1173950:8420861"
     implementation "maven.modrinth:B1CBVXHX:2b5Glhuv" //ldlib2
     implementation "maven.modrinth:UhW5uCKw:pfbmdJ3b"

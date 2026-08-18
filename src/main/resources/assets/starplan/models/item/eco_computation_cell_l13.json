@@ -1,0 +1,7 @@
+{
+	"parent": "starplan:item/eco_computation_cell_base",
+	"textures": {
+		"base": "starplan:block/compute/drive/cell_north_d",
+		"side": "starplan:block/compute/drive/cell_side_d"
+	}
+}

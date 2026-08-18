@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "starplan:item/eco_cell_component_16g"
+  }
+}

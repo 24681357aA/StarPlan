@@ -1,0 +1,64 @@
+{
+  "variants": {
+    "facing=east,formed=false,working=false": {
+      "model": "starplan:block/computation_core/threading_core_l18",
+      "y": 90
+    },
+    "facing=east,formed=false,working=true": {
+      "model": "starplan:block/computation_core/threading_core_l18_working",
+      "y": 90
+    },
+    "facing=east,formed=true,working=false": {
+      "model": "starplan:block/computation_core/threading_core_l18_formed",
+      "y": 90
+    },
+    "facing=east,formed=true,working=true": {
+      "model": "starplan:block/computation_core/threading_core_l18_working",
+      "y": 90
+    },
+    "facing=north,formed=false,working=false": {
+      "model": "starplan:block/computation_core/threading_core_l18"
+    },
+    "facing=north,formed=false,working=true": {
+      "model": "starplan:block/computation_core/threading_core_l18_working"
+    },
+    "facing=north,formed=true,working=false": {
+      "model": "starplan:block/computation_core/threading_core_l18_formed"
+    },
+    "facing=north,formed=true,working=true": {
+      "model": "starplan:block/computation_core/threading_core_l18_working"
+    },
+    "facing=south,formed=false,working=false": {
+      "model": "starplan:block/computation_core/threading_core_l18",
+      "y": 180
+    },
+    "facing=south,formed=false,working=true": {
+      "model": "starplan:block/computation_core/threading_core_l18_working",
+      "y": 180
+    },
+    "facing=south,formed=true,working=false": {
+      "model": "starplan:block/computation_core/threading_core_l18_formed",
+      "y": 180
+    },
+    "facing=south,formed=true,working=true": {
+      "model": "starplan:block/computation_core/threading_core_l18_working",
+      "y": 180
+    },
+    "facing=west,formed=false,working=false": {
+      "model": "starplan:block/computation_core/threading_core_l18",
+      "y": 270
+    },
+    "facing=west,formed=false,working=true": {
+      "model": "starplan:block/computation_core/threading_core_l18_working",
+      "y": 270
+    },
+    "facing=west,formed=true,working=false": {
+      "model": "starplan:block/computation_core/threading_core_l18_formed",
+      "y": 270
+    },
+    "facing=west,formed=true,working=true": {
+      "model": "starplan:block/computation_core/threading_core_l18_working",
+      "y": 270
+    }
+  }
+}

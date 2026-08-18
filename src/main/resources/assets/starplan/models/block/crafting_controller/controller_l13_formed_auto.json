@@ -1,0 +1,8 @@
+{
+    "parent": "neoecoae:block/crafting_controller/controller_formed_base",
+    "textures": {
+        "base": "starplan:block/crafting/controller_formed/controller_formed_d_auto",
+		"screen": "starplan:block/crafting/controller/screen_on_d",
+        "particle": "starplan:block/crafting/controller/controller_side_d"
+    }
+}

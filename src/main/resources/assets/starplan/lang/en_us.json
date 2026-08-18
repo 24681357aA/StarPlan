@@ -1,13 +1,11 @@
 {
-  "itemGroup.examplemod": "Example Mod Tab",
-  "block.examplemod.example_block": "Example Block",
-  "item.examplemod.example_item": "Example Item",
-
-  "examplemod.configuration.title": "Example Mod Configs",
-  "examplemod.configuration.section.examplemod.common.toml": "Example Mod Configs",
-  "examplemod.configuration.section.examplemod.common.toml.title": "Example Mod Configs",
-  "examplemod.configuration.items": "Item List",
-  "examplemod.configuration.logDirtBlock": "Log Dirt Block",
-  "examplemod.configuration.magicNumberIntroduction": "Magic Number Text",
-  "examplemod.configuration.magicNumber": "Magic Number"
+  "block.starplan.storage_system_l12": "ECO - L12 Extensible Storage Subsystem Controller",
+  "block.starplan.energy_cell_l12": "ECO - L12 Energy Cell",
+  "block.starplan.computation_system_l12": "ECO - L12 Computation Subsystem Controller",
+  "block.starplan.computation_threading_core_l12": "ECO - L12 Threading Core",
+  "block.starplan.computation_parallel_core_l12": "ECO - L12 Parallel Core",
+  "block.starplan.computation_cooling_controller_l12": "ECO - L12 Cooling Controller",
+  "block.starplan.crafting_system_l12": "ECO - L12 Crafting Subsystem Controller",
+  "block.starplan.crafting_parallel_core_l12": "ECO - L12 Crafting Parallel Core",
+  "itemGroup.starplan": "Starplan"
 }

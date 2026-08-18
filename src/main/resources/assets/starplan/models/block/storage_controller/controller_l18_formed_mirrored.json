@@ -1,0 +1,6 @@
+{
+    "parent": "starplan:block/storage_controller/controller_l18_formed_base_mirrored",
+    "textures": {
+        "base": "starplan:block/storage/controller_formed/controller_formed_e"
+    }
+}
