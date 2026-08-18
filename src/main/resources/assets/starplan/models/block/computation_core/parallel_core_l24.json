@@ -1,0 +1,8 @@
+{
+    "parent": "neoecoae:block/computation_core/parallel_core_base",
+    "textures": {
+        "particle": "starplan:block/compute/core/core_side_f",
+        "side": "starplan:block/compute/core/core_side_f",
+        "light": "starplan:block/compute/core/parallel_core_light_f"
+    }
+}
