@@ -3,6 +3,6 @@
   "textures": {
     "layer0": "neoecoae:item/eco_item_cell_housing",
     "layer1": "starplan:item/eco_cell_light_4g",
-    "layer2": "starplan:item/eco_cell_status_light"
+    "layer2": "neoecoae:item/eco_cell_status_light"
   }
 }
