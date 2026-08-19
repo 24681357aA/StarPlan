@@ -157,15 +157,17 @@ dependencies {
 
     implementation "curse.maven:guideme-1173950:8420861"
     implementation "maven.modrinth:B1CBVXHX:2b5Glhuv" //ldlib2
-    implementation "maven.modrinth:UhW5uCKw:pfbmdJ3b"
-    implementation "maven.modrinth:8BmcQJ2H:tPkJmim6"
-    implementation "maven.modrinth:fRiHVvU7:5sIPA1To"
+    implementation "maven.modrinth:UhW5uCKw:pfbmdJ3b" //glodblock
+    implementation "maven.modrinth:8BmcQJ2H:tPkJmim6" //geckolib
+    implementation "maven.modrinth:fRiHVvU7:5sIPA1To" //emi
     implementation "curse.maven:applied-energistics-2-223794:7027323" //AE2
     implementation "curse.maven:neo-eco-ae-extension-1460639:8463264" //NEOECO
     implementation "curse.maven:advancedae-1084104:7849217" //AAE
     implementation "curse.maven:data-energistics-1565514:8607603"
     implementation "maven.modrinth:M5jhzZXH:EpKQ3ID1" //thunderbolt
     implementation "maven.modrinth:ArHeh5Fz:TVxBklYH" //ae2lt
+    implementation "curse.maven:omnisequence-transfinite-1624558:8622739"
+    implementation "curse.maven:ex-pattern-provider-892005:8511901"
 
     // 使用 JEI 的可选模组依赖示例
     // JEI API 声明为编译时使用，而完整的 JEI 工件在运行时使用

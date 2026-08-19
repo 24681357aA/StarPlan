@@ -1,5 +1,5 @@
 {
-	"parent": "starplan:item/eco_computation_cell_base",
+	"parent": "neoecoae:item/eco_computation_cell_base",
 	"textures": {
 		"base": "starplan:block/compute/drive/cell_north_e",
 		"side": "starplan:block/compute/drive/cell_side_e"
