@@ -1,6 +1,5 @@
 package com.tqls.starplan.neoecoaeaddon.all;
 
-import cn.dancingsnow.neoecoae.all.NEBlocks;
 import com.tqls.starplan.StarPlan;
 import com.tterrag.registrate.util.entry.RegistryEntry;
 import net.minecraft.world.item.CreativeModeTab;
@@ -17,7 +16,17 @@ public class addonNECreativeTabs {
     }
 
     static {
-        AECO = REGISTRATE.defaultCreativeTab("main", CreativeModeTab.builder().icon(() -> NEBlocks.STORAGE_SYSTEM_L9.asStack()).title(REGISTRATE.addLang("itemGroup", StarPlan.id("main"), "Neo ECO AE Addon"))).register();
+        AECO = REGISTRATE.defaultCreativeTab("main", CreativeModeTab.builder()
+                .icon(
+                        () -> addonNEBlocks.STORAGE_SYSTEM_L31.asStack()
+                )
+                .title(
+                        REGISTRATE.addLang(
+                                "itemGroup", StarPlan.id("main"),
+                                "Neo ECO AE Addon"
+                        )
+                )
+        ).register();
     }
 
 }
