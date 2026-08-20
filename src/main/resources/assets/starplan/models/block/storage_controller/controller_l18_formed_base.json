@@ -5,7 +5,7 @@
 	"render_type": "cutout",
 	"texture_size": [176, 96],
 	"textures": {
-		"particle": "starplan:block/storage/casing",
+		"particle": "neoecoae:block/storage/casing",
 		"base": "starplan:block/storage/controller_formed/controller_formed_e"
 	},
 	"elements": [

@@ -3,6 +3,6 @@
     "textures": {
         "north": "starplan:block/storage/controller/controller_north_d",
         "side": "starplan:block/storage/controller/controller_side_d",
-        "particle": "starplan:block/storage/controller/controller_side_d"
+        "particle": "neoecoae:block/storage/controller/controller_side_d"
     }
 }

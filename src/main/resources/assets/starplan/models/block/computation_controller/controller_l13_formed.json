@@ -2,7 +2,7 @@
     "loader":"neoforge:composite",
 	"parent":"block/block",
 	"textures": {
-		"particle": "starplan:block/compute/casing"
+		"particle": "neoecoae:block/compute/casing"
 	},
     "children": {
         "base": {

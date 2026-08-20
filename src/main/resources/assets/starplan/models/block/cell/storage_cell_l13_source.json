@@ -5,8 +5,8 @@
 	"textures": {
 		"level": "starplan:block/storage/drive/cell_level",
 		"type": "neoecoae:block/storage/drive/cell_type",
-		"particle": "starplan:block/storage/drive/cell_housing",
-		"base": "starplan:block/storage/drive/cell_housing"
+		"particle": "neoecoae:block/storage/drive/cell_housing",
+		"base": "neoecoae:block/storage/drive/cell_housing"
 	},
 	"elements": [
 		{

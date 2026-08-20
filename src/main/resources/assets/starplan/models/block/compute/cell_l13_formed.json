@@ -4,7 +4,7 @@
 	"parent": "block/block",
 	"textures": {
 		"base": "starplan:block/compute/drive/cell_north_d",
-		"particle": "starplan:block/compute/casing_side"
+		"particle": "neoecoae:block/compute/casing_side"
 	},
 	"elements": [
 		{
