@@ -1,0 +1,14 @@
+{
+  "type": "ae2:storage_cell_disassembly",
+  "cell": "starplan:eco_fluid_storage_cell_64g",
+  "cell_disassembly_items": [
+    {
+      "count": 1,
+      "id": "neoecoae:eco_fluid_cell_housing"
+    },
+    {
+      "count": 1,
+      "id": "starplan:eco_cell_component_64g"
+    }
+  ]
+}

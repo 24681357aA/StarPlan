@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "bonus_rolls": 0.0,
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "starplan:crafting_parallel_core_l13"
+        }
+      ],
+      "rolls": 1.0
+    }
+  ],
+  "random_sequence": "starplan:blocks/crafting_parallel_core_l13"
+}

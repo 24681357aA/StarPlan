@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_crafting_parallel_core_l18": {
+      "conditions": {
+        "items": [
+          {
+            "items": "starplan:crafting_parallel_core_l18"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_the_recipe": {
+      "conditions": {
+        "recipe": "starplan:crafting_parallel_core_l24"
+      },
+      "trigger": "minecraft:recipe_unlocked"
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_crafting_parallel_core_l18"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "starplan:crafting_parallel_core_l24"
+    ]
+  }
+}

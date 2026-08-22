@@ -1,9 +1,6 @@
 package com.tqls.starplan.compat;
 
 import com.tqls.starplan.StarPlan;
-import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
-import net.neoforged.fml.event.lifecycle.InterModEnqueueEvent;
-import net.neoforged.fml.event.lifecycle.InterModProcessEvent;
 import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
 
 /**

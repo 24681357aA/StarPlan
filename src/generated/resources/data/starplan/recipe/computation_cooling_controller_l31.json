@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": {
+      "item": "neoecoae:cryotheum_crystal"
+    },
+    "B": {
+      "item": "neoecoae:energized_superconductive_ingot"
+    },
+    "C": {
+      "item": "starplan:computation_cooling_controller_l24"
+    },
+    "D": {
+      "item": "neoecoae:superconducting_processor"
+    }
+  },
+  "pattern": [
+    "ABA",
+    "DCD",
+    "ABA"
+  ],
+  "result": {
+    "count": 1,
+    "id": "starplan:computation_cooling_controller_l31"
+  }
+}

@@ -3,7 +3,7 @@ package com.tqls.starplan.neoecoaeaddon.mixin;
 import cn.dancingsnow.neoecoae.all.NEMultiBlocks;
 import cn.dancingsnow.neoecoae.api.IECOTier;
 import cn.dancingsnow.neoecoae.multiblock.definition.MultiBlockDefinition;
-import com.tqls.starplan.neoecoaeaddon.all.addonNEMultiBlocks;
+import com.tqls.starplan.neoecoaeaddon.all.ANEMultiBlocks;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -20,16 +20,16 @@ public class NEMultiBlocksMixin {
 
     @Inject(method = "getStorageSystemDefinition", at = @At("RETURN"), cancellable = true)
     private static void starplan$getStorageSystem(IECOTier tier, CallbackInfoReturnable<MultiBlockDefinition> cir) {
-        cir.setReturnValue(addonNEMultiBlocks.getStorageSystemDefinition(tier));
+        cir.setReturnValue(ANEMultiBlocks.getStorageSystemDefinition(tier));
     }
 
     @Inject(method = "getComputationSystemDefinition", at = @At("RETURN"), cancellable = true)
     private static void starplan$getComputationSystem(IECOTier tier, CallbackInfoReturnable<MultiBlockDefinition> cir) {
-        cir.setReturnValue(addonNEMultiBlocks.getComputationSystemDefinition(tier));
+        cir.setReturnValue(ANEMultiBlocks.getComputationSystemDefinition(tier));
     }
 
     @Inject(method = "getCraftingSystemDefinition", at = @At("RETURN"), cancellable = true)
     private static void starplan$getCraftingSystem(IECOTier tier, CallbackInfoReturnable<MultiBlockDefinition> cir) {
-        cir.setReturnValue(addonNEMultiBlocks.getCraftingSystemDefinition(tier));
+        cir.setReturnValue(ANEMultiBlocks.getCraftingSystemDefinition(tier));
     }
 }
