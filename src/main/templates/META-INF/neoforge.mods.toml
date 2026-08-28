@@ -46,7 +46,8 @@ authors="tqls"
 
 # 模组描述文本（支持多行！）（#必填）
 description='''
-示例模组描述。
+1. 修复 ae2lt 2.0 和 Data Energistis 3.0 的BUG
+2. 扩展NeoECO
 '''
 
 # [[mixins]] 块用于向 FML 声明您的 mixin 配置，以便被加载
