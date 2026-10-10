@@ -1,6 +1,6 @@
 package com.tqls.starplan;
 
-import com.tqls.starplan.neoecoaeaddon.client.ANeoEcoAEClient;
+import com.tqls.starplan.ecoextra.client.ECOEClient;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
@@ -17,13 +17,13 @@ public class StarPlanClient {
         // 允许 NeoForge 为此模组的配置创建一个配置界面。
         // 配置界面可通过以下方式访问：进入模组界面 > 点击你的模组 > 点击配置。
         // 不要忘记在 en_us.json 文件中为你的配置选项添加翻译。
-        ANeoEcoAEClient.register();
+        ECOEClient.register();
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
     }
 
     @SubscribeEvent
     static void onClientSetup(FMLClientSetupEvent event) {
         // 一些客户端设置代码
-        ANeoEcoAEClient.onClientSetup();
+        ECOEClient.onClientSetup();
     }
 }

@@ -1,0 +1,288 @@
+package com.tqls.starplan.ecoextra.data.recipe;
+
+import appeng.core.definitions.AEBlocks;
+import cn.dancingsnow.neoecoae.all.NEBlocks;
+import cn.dancingsnow.neoecoae.all.NEItems;
+import cn.dancingsnow.neoecoae.recipe.IntegratedWorkingStationRecipe;
+import com.tqls.starplan.ecoextra.all.NEEBlocks;
+import com.tqls.starplan.ecoextra.all.NEEItems;
+import com.tterrag.registrate.providers.RegistrateRecipeProvider;
+import net.minecraft.data.recipes.RecipeCategory;
+import net.minecraft.data.recipes.ShapedRecipeBuilder;
+
+public class ECOEMachineRecipes {
+    public static void init(RegistrateRecipeProvider provider) {
+        //闪存晶阵
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEEItems.ECO_CELL_COMPONENT_1G, 4)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .require(NEItems.CRYSTAL_MATRIX)
+                .itemOutput(NEEItems.ECO_COMPUTATION_CELL_L13)
+                .energy(1024000)
+                .save(provider);
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEEItems.ECO_CELL_COMPONENT_4G, 4)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .require(NEItems.CRYSTAL_MATRIX)
+                .itemOutput(NEEItems.ECO_COMPUTATION_CELL_L18)
+                .energy(1024000)
+                .save(provider);
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEEItems.ECO_CELL_COMPONENT_16G, 4)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .require(NEItems.CRYSTAL_MATRIX)
+                .itemOutput(NEEItems.ECO_COMPUTATION_CELL_L24)
+                .energy(1024000)
+                .save(provider);
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEEItems.ECO_CELL_COMPONENT_64G, 4)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .require(NEItems.CRYSTAL_MATRIX)
+                .itemOutput(NEEItems.ECO_COMPUTATION_CELL_L31)
+                .energy(1024000)
+                .save(provider);
+        //存储系统
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEBlocks.STORAGE_SYSTEM_L9)
+                .require(AEBlocks.DRIVE, 16)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .itemOutput(NEEBlocks.STORAGE_SYSTEM_L13)
+                .energy(640000)
+                .save(provider);
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEEBlocks.STORAGE_SYSTEM_L13)
+                .require(AEBlocks.DRIVE, 16)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .itemOutput(NEEBlocks.STORAGE_SYSTEM_L18)
+                .energy(640000)
+                .save(provider);
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEEBlocks.STORAGE_SYSTEM_L18)
+                .require(AEBlocks.DRIVE, 16)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .itemOutput(NEEBlocks.STORAGE_SYSTEM_L24)
+                .energy(640000)
+                .save(provider);
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEEBlocks.STORAGE_SYSTEM_L24)
+                .require(AEBlocks.DRIVE, 16)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .itemOutput(NEEBlocks.STORAGE_SYSTEM_L31)
+                .energy(640000)
+                .save(provider);
+        //计算系统
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEBlocks.COMPUTATION_SYSTEM_L9)
+                .require(NEBlocks.COMPUTATION_PARALLEL_CORE_L9, 2)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .itemOutput(NEEBlocks.COMPUTATION_SYSTEM_L13)
+                .energy(640000)
+                .save(provider);
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEEBlocks.COMPUTATION_SYSTEM_L13)
+                .require(NEBlocks.COMPUTATION_PARALLEL_CORE_L9, 2)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .itemOutput(NEEBlocks.COMPUTATION_SYSTEM_L18)
+                .energy(640000)
+                .save(provider);
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEEBlocks.COMPUTATION_SYSTEM_L18)
+                .require(NEBlocks.COMPUTATION_PARALLEL_CORE_L9, 2)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .itemOutput(NEEBlocks.COMPUTATION_SYSTEM_L24)
+                .energy(640000)
+                .save(provider);
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEEBlocks.COMPUTATION_SYSTEM_L24)
+                .require(NEBlocks.COMPUTATION_PARALLEL_CORE_L9, 2)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .itemOutput(NEEBlocks.COMPUTATION_SYSTEM_L31)
+                .energy(640000)
+                .save(provider);
+        //线程核心
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.COMPUTATION_THREADING_CORE_L13)
+                .pattern("ABA")
+                .pattern("ABA")
+                .pattern("ABA")
+                .define('A', NEBlocks.COMPUTATION_THREADING_CORE_L9)
+                .define('B', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_computation_thread_core_l9", RegistrateRecipeProvider.has(NEBlocks.COMPUTATION_THREADING_CORE_L9))
+                .save(provider);
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.COMPUTATION_THREADING_CORE_L18)
+                .pattern("ABA")
+                .pattern("ABA")
+                .pattern("ABA")
+                .define('A', NEEBlocks.COMPUTATION_THREADING_CORE_L13)
+                .define('B', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_computation_thread_core_l13", RegistrateRecipeProvider.has(NEEBlocks.COMPUTATION_THREADING_CORE_L13))
+                .save(provider);
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.COMPUTATION_THREADING_CORE_L24)
+                .pattern("ABA")
+                .pattern("ABA")
+                .pattern("ABA")
+                .define('A', NEEBlocks.COMPUTATION_THREADING_CORE_L18)
+                .define('B', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_computation_thread_core_l18", RegistrateRecipeProvider.has(NEEBlocks.COMPUTATION_THREADING_CORE_L18))
+                .save(provider);
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.COMPUTATION_THREADING_CORE_L31)
+                .pattern("ABA")
+                .pattern("ABA")
+                .pattern("ABA")
+                .define('A', NEEBlocks.COMPUTATION_THREADING_CORE_L24)
+                .define('B', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_computation_thread_core_l24", RegistrateRecipeProvider.has(NEEBlocks.COMPUTATION_THREADING_CORE_L24))
+                .save(provider);
+        //并行核心
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.COMPUTATION_PARALLEL_CORE_L13)
+                .pattern("ABA")
+                .pattern("ABA")
+                .pattern("ABA")
+                .define('A', NEBlocks.COMPUTATION_PARALLEL_CORE_L9)
+                .define('B', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_computation_parallel_core_l9", RegistrateRecipeProvider.has(NEBlocks.COMPUTATION_PARALLEL_CORE_L9))
+                .save(provider);
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.COMPUTATION_PARALLEL_CORE_L18)
+                .pattern("ABA")
+                .pattern("ABA")
+                .pattern("ABA")
+                .define('A', NEEBlocks.COMPUTATION_PARALLEL_CORE_L13)
+                .define('B', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_computation_parallel_core_l13", RegistrateRecipeProvider.has(NEEBlocks.COMPUTATION_PARALLEL_CORE_L13))
+                .save(provider);
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.COMPUTATION_PARALLEL_CORE_L24)
+                .pattern("ABA")
+                .pattern("ABA")
+                .pattern("ABA")
+                .define('A', NEEBlocks.COMPUTATION_PARALLEL_CORE_L18)
+                .define('B', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_computation_parallel_core_l18", RegistrateRecipeProvider.has(NEEBlocks.COMPUTATION_PARALLEL_CORE_L18))
+                .save(provider);
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.COMPUTATION_PARALLEL_CORE_L31)
+                .pattern("ABA")
+                .pattern("ABA")
+                .pattern("ABA")
+                .define('A', NEEBlocks.COMPUTATION_PARALLEL_CORE_L24)
+                .define('B', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_computation_parallel_core_l24", RegistrateRecipeProvider.has(NEEBlocks.COMPUTATION_PARALLEL_CORE_L24))
+                .save(provider);
+        //冷却控制器
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEBlocks.COMPUTATION_COOLING_CONTROLLER_L9)
+                .pattern("ABA")
+                .pattern("DCD")
+                .pattern("ABA")
+                .define('A', NEItems.CRYOTHEUM_CRYSTAL)
+                .define('B', NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT)
+                .define('C', NEBlocks.COMPUTATION_COOLING_CONTROLLER_L9)
+                .define('D', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_computation_cooling_controller_l9", RegistrateRecipeProvider.has(NEBlocks.COMPUTATION_COOLING_CONTROLLER_L9))
+                .save(provider);
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.COMPUTATION_COOLING_CONTROLLER_L18)
+                .pattern("ABA")
+                .pattern("DCD")
+                .pattern("ABA")
+                .define('A', NEItems.CRYOTHEUM_CRYSTAL)
+                .define('B', NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT)
+                .define('C', NEEBlocks.COMPUTATION_COOLING_CONTROLLER_L13)
+                .define('D', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_computation_cooling_controller_l13", RegistrateRecipeProvider.has(NEEBlocks.COMPUTATION_COOLING_CONTROLLER_L13))
+                .save(provider);
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.COMPUTATION_COOLING_CONTROLLER_L24)
+                .pattern("ABA")
+                .pattern("DCD")
+                .pattern("ABA")
+                .define('A', NEItems.CRYOTHEUM_CRYSTAL)
+                .define('B', NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT)
+                .define('C', NEEBlocks.COMPUTATION_COOLING_CONTROLLER_L18)
+                .define('D', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_computation_cooling_controller_l18", RegistrateRecipeProvider.has(NEEBlocks.COMPUTATION_COOLING_CONTROLLER_L18))
+                .save(provider);
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.COMPUTATION_COOLING_CONTROLLER_L31)
+                .pattern("ABA")
+                .pattern("DCD")
+                .pattern("ABA")
+                .define('A', NEItems.CRYOTHEUM_CRYSTAL)
+                .define('B', NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT)
+                .define('C', NEEBlocks.COMPUTATION_COOLING_CONTROLLER_L24)
+                .define('D', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_computation_cooling_controller_l24", RegistrateRecipeProvider.has(NEEBlocks.COMPUTATION_COOLING_CONTROLLER_L24))
+                .save(provider);
+        //合成系统
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEBlocks.CRAFTING_SYSTEM_L9)
+                .require(NEEBlocks.CRAFTING_PARALLEL_CORE_L13, 2)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .itemOutput(NEEBlocks.CRAFTING_SYSTEM_L13)
+                .energy(640000)
+                .save(provider);
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEEBlocks.CRAFTING_SYSTEM_L13)
+                .require(NEEBlocks.CRAFTING_PARALLEL_CORE_L18, 2)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .itemOutput(NEEBlocks.CRAFTING_SYSTEM_L18)
+                .energy(640000)
+                .save(provider);
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEEBlocks.CRAFTING_SYSTEM_L18)
+                .require(NEEBlocks.CRAFTING_PARALLEL_CORE_L24, 2)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .itemOutput(NEEBlocks.CRAFTING_SYSTEM_L24)
+                .energy(640000)
+                .save(provider);
+        IntegratedWorkingStationRecipe.builder()
+                .require(NEEBlocks.CRAFTING_SYSTEM_L24)
+                .require(NEEBlocks.CRAFTING_PARALLEL_CORE_L31, 2)
+                .require(NEItems.ENERGIZED_SUPERCONDUCTIVE_INGOT, 64)
+                .require(NEItems.SUPERCONDUCTING_PROCESSOR, 64)
+                .itemOutput(NEEBlocks.CRAFTING_SYSTEM_L31)
+                .energy(640000)
+                .save(provider);
+        //合成核心
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.CRAFTING_PARALLEL_CORE_L13)
+                .pattern("AAA")
+                .pattern("ABA")
+                .pattern("AAA")
+                .define('A', NEBlocks.CRAFTING_PARALLEL_CORE_L9)
+                .define('B', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_crafting_parallel_core_l9", RegistrateRecipeProvider.has(NEBlocks.CRAFTING_PARALLEL_CORE_L9))
+                .save(provider);
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.CRAFTING_PARALLEL_CORE_L18)
+                .pattern("AAA")
+                .pattern("ABA")
+                .pattern("AAA")
+                .define('A', NEEBlocks.CRAFTING_PARALLEL_CORE_L13)
+                .define('B', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_crafting_parallel_core_l13", RegistrateRecipeProvider.has(NEEBlocks.CRAFTING_PARALLEL_CORE_L13))
+                .save(provider);
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.CRAFTING_PARALLEL_CORE_L24)
+                .pattern("AAA")
+                .pattern("ABA")
+                .pattern("AAA")
+                .define('A', NEEBlocks.CRAFTING_PARALLEL_CORE_L18)
+                .define('B', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_crafting_parallel_core_l18", RegistrateRecipeProvider.has(NEEBlocks.CRAFTING_PARALLEL_CORE_L18))
+                .save(provider);
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, NEEBlocks.CRAFTING_PARALLEL_CORE_L31)
+                .pattern("AAA")
+                .pattern("ABA")
+                .pattern("AAA")
+                .define('A', NEEBlocks.CRAFTING_PARALLEL_CORE_L24)
+                .define('B', NEItems.SUPERCONDUCTING_PROCESSOR)
+                .unlockedBy("has_crafting_parallel_core_l24", RegistrateRecipeProvider.has(NEEBlocks.CRAFTING_PARALLEL_CORE_L24))
+                .save(provider);
+    }
+}

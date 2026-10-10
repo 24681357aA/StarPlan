@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "general_logistics:block/wireless_manager"
+    }
+  }
+}

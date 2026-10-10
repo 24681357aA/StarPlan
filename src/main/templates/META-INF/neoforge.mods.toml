@@ -46,8 +46,7 @@ authors="tqls"
 
 # 模组描述文本（支持多行！）（#必填）
 description='''
-1. 修复 ae2lt 2.0 和 Data Energistis 3.0 的BUG
-2. 扩展NeoECO
+1. 扩展NeoECO
 '''
 
 # [[mixins]] 块用于向 FML 声明您的 mixin 配置，以便被加载
@@ -56,6 +55,9 @@ config="${mod_id}.mixins.json"
 
 [[mixins]]
 config="neoecoaeaddon.mixin.json"
+
+[[mixins]]
+config="ae2ltaddon.mixins.json"
 
 # [[accessTransformers]] 块用于声明 AT 文件的位置
 # 如果省略此块，将尝试从 META-INF/accesstransformer.cfg 加载 AT 作为回退
@@ -94,10 +96,20 @@ config="neoecoaeaddon.mixin.json"
 
 [[dependencies.${mod_id}]]
     modId="neoecoae"
-    type="optional"
+    type="required"
     versionRange="[21.1.0,)"
     ordering="NONE"
     side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId = "ae2lt"
+    type = "required"
+    versionRange = "[2.0.9,)"
+
+[[dependencies.${mod_id}]]
+    modId = "mekanism"
+    type = "required"
+    versionRange = "[10.7.19,)"
 
 # features 是游戏环境的特定属性，您可以声明您需要的特性。本示例声明
 # 模组需要 GL 3.2 或更高版本。其他特性将陆续添加。它们是区分端的，因此声明它们

@@ -1,0 +1,72 @@
+{
+  "parent": "block/block",
+  "textures": {
+    "0": "general_logistics:block/energy_router",
+    "connect": "general_logistics:block/energy_router_connect",
+    "particle": "general_logistics:block/energy_router"
+  },
+  "elements": [
+    {
+      "from": [
+        2.5,
+        2.5,
+        -0.1
+      ],
+      "to": [
+        13.5,
+        13.5,
+        0.08
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#connect"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            0.18,
+            11
+          ],
+          "texture": "#0"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            0.18,
+            11
+          ],
+          "texture": "#0"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            11,
+            0.18
+          ],
+          "rotation": 90,
+          "texture": "#0"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            11,
+            0.18
+          ],
+          "rotation": 90,
+          "texture": "#0"
+        }
+      }
+    }
+  ]
+}
