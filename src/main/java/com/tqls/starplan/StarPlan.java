@@ -1,6 +1,7 @@
 package com.tqls.starplan;
 
 import cn.dancingsnow.neoecoae.registration.NERegistrate;
+import com.tqls.starplan.ae2lt_excessive.AE2LTEx;
 import com.tqls.starplan.ae2ltaddon.AE2LTAddon;
 import com.tqls.starplan.ecoextra.ECOExtra;
 import com.tqls.starplan.ecoextra.all.*;
@@ -40,8 +41,9 @@ public class StarPlan {
     public StarPlan(IEventBus modEventBus, ModContainer modContainer) {
         MOD_BUS = modEventBus;
 
-        //new ECOExtra(modEventBus, modContainer);
-        //new AE2LTAddon(modEventBus, modContainer);
+        new ECOExtra(modEventBus, modContainer);
+        new AE2LTAddon(modEventBus, modContainer);
+        new AE2LTEx(modEventBus, modContainer);
         //new GLModule(modEventBus, modContainer);
         //new GL(modEventBus, modContainer);
 

@@ -32,10 +32,10 @@ public class ECOExtra {
         NEEBlockEntities.register();
         NEEDataGen.configureDataGen();
         NEEECOTiers.register();
-        //StartupNotificationManager.addModMessage("[Neo ECO AE Extra] Loading Integrations");
-        //integrationManager.compileContent();
-        //integrationManager.loadAllIntegrations();
-        //StartupNotificationManager.addModMessage("[Neo ECO AE Extra] Integrations Load Complete");
+        StartupNotificationManager.addModMessage("[Neo ECO AE Extra] Loading Integrations");
+        integrationManager.compileContent();
+        integrationManager.loadAllIntegrations();
+        StartupNotificationManager.addModMessage("[Neo ECO AE Extra] Integrations Load Complete");
         modEventBus.addListener(this::initUpgrades);
         StarPlan.moduleLoaded(ModuleID);
     }
@@ -52,11 +52,11 @@ public class ECOExtra {
                     NEEItems.ECO_ITEM_CELL_1G,
                     NEEItems.ECO_ITEM_CELL_4G,
                     NEEItems.ECO_ITEM_CELL_16G,
-                    NEEItems.ECO_ITEM_CELL_64G,/*
+                    NEEItems.ECO_ITEM_CELL_64G,
                     NEEItems.ECO_BULK_ITEM_CELL_1G,
                     NEEItems.ECO_BULK_ITEM_CELL_4G,
                     NEEItems.ECO_BULK_ITEM_CELL_16G,
-                    NEEItems.ECO_BULK_ITEM_CELL_64G,*/
+                    NEEItems.ECO_BULK_ITEM_CELL_64G,
                     NEEItems.ECO_FLUID_CELL_1G,
                     NEEItems.ECO_FLUID_CELL_4G,
                     NEEItems.ECO_FLUID_CELL_16G,
