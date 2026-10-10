@@ -2,17 +2,16 @@ package com.tqls.starplan.ecoextra.api.integration;
 
 import com.google.common.collect.Multimap;
 import com.google.common.collect.MultimapBuilder;
-import lombok.extern.slf4j.Slf4j;
 import net.neoforged.fml.loading.LoadingModList;
 import net.neoforged.fml.loading.moddiscovery.ModFileInfo;
 import net.neoforged.fml.loading.progress.ProgressMeter;
 import net.neoforged.fml.loading.progress.StartupNotificationManager;
 import net.neoforged.neoforgespi.language.ModFileScanData;
-
 import java.lang.annotation.ElementType;
+import java.util.function.Consumer;
 
-@Slf4j
 public class IntegrationManager {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(IntegrationManager.class);
     private final Multimap<String, IntegrationInstance> instances = MultimapBuilder.hashKeys().hashSetValues().build();
     public static final String INTEGRATION_NAME = "L" + Integration.class.getName().replace(".", "/") + ";";
 
@@ -24,7 +23,7 @@ public class IntegrationManager {
             for (ModFileScanData.AnnotationData annotation : scanData.getAnnotations()) {
                 if (annotation.annotationType().getDescriptor().equals(INTEGRATION_NAME) && annotation.targetType() == ElementType.TYPE) {
                     String modid = (String) annotation.annotationData().get("value");
-                    log.info("Considering Integration {} for {}", annotation.memberName(), modid);
+                    log.info("Considering integration {} for {}", annotation.memberName(), modid);
                     IntegrationInstance instance = new IntegrationInstance(modid, annotation.memberName());
                     this.instances.put(modid, instance);
                 }
@@ -34,33 +33,37 @@ public class IntegrationManager {
     }
 
     public void load(String modid) {
-        for (IntegrationInstance instance : instances.get(modid)) {
-            instance.newInstance();
-            log.info("Loading Integration {} for {}.", instance.instance(), modid);
-            instance.invoke();
-        }
+        load(modid, false);
     }
 
     public void loadClient(String modid) {
-        for (IntegrationInstance instance : instances.get(modid)) {
-            instance.newInstance();
-            log.info("Loading client Integration {} for {}.", instance.instance(), modid);
-            instance.invokeClient();
-        }
+        load(modid, true);
     }
 
-    public void loadAllIntegrations() {
-        for (String key : instances.keys()) {
-            if (LoadingModList.get().getMods().stream().anyMatch(it -> it.getModId().equals(key))) {
-                load(key);
+    private void load(String modid, boolean client) {
+        for (IntegrationInstance instance : instances.get(modid)) {
+            instance.newInstance();
+            log.info("Loading {}integration {} for {}.", client ? "client " : "", instance.instance(), modid);
+            if (client) {
+                instance.invokeClient();
+            } else {
+                instance.invoke();
             }
         }
     }
 
+    public void loadAllIntegrations() {
+        loadAll(this::load);
+    }
+
     public void loadAllClientIntegrations() {
-        for (String key : instances.keys()) {
+        loadAll(this::loadClient);
+    }
+
+    private void loadAll(Consumer<String> loader) {
+        for (String key : instances.keySet()) {
             if (LoadingModList.get().getMods().stream().anyMatch(it -> it.getModId().equals(key))) {
-                loadClient(key);
+                loader.accept(key);
             }
         }
     }
