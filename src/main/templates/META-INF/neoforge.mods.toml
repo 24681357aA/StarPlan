@@ -97,7 +97,7 @@ config="ae2ltaddon.mixins.json"
 [[dependencies.${mod_id}]]
     modId="neoecoae"
     type="required"
-    versionRange="[21.1.0,)"
+    versionRange="[21.2.0,)"
     ordering="NONE"
     side="BOTH"
 
@@ -108,8 +108,23 @@ config="ae2ltaddon.mixins.json"
 
 [[dependencies.${mod_id}]]
     modId = "mekanism"
-    type = "required"
+    type = "optional"
     versionRange = "[10.7.19,)"
+
+[[dependencies.${mod_id}]]
+    modId = "data_energistics"
+    type = "optional"
+    versionRange = "[3.2.2,)"
+
+[[dependencies.${mod_id}]]
+    modId = "ae2omnicells"
+    type = "optional"
+    versionRange = "[1.1.6,)"
+
+[[dependencies.${mod_id}]]
+    modId = "appmek"
+    type = "optional"
+    versionRange = "[1.6.3,)"
 
 # features 是游戏环境的特定属性，您可以声明您需要的特性。本示例声明
 # 模组需要 GL 3.2 或更高版本。其他特性将陆续添加。它们是区分端的，因此声明它们

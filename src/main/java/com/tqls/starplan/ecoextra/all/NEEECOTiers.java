@@ -1,12 +1,13 @@
 package com.tqls.starplan.ecoextra.all;
 
+import cn.dancingsnow.neoecoae.all.NEEcoTiers;
 import cn.dancingsnow.neoecoae.api.IECOTier;
 import com.tqls.starplan.ecoextra.api.ECOETier;
 import com.tterrag.registrate.util.entry.RegistryEntry;
 
 import static com.tqls.starplan.ecoextra.ECOExtra.REGISTRATE;
 
-public class NEEECOTiers extends cn.dancingsnow.neoecoae.all.NEEcoTiers {
+public class NEEECOTiers extends NEEcoTiers {
     public static final RegistryEntry<IECOTier, ECOETier> L13;
     public static final RegistryEntry<IECOTier, ECOETier> L18;
     public static final RegistryEntry<IECOTier, ECOETier> L24;
