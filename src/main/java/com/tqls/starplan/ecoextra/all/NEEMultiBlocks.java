@@ -26,14 +26,18 @@ import net.minecraft.world.phys.Vec3;
 import static cn.dancingsnow.neoecoae.all.NEMultiBlocks.*;
 
 public class NEEMultiBlocks {
-    public static int SSMaxLength = NEConfig.storageSystemMaxLength;
-    public static int CoSMaxLength = NEConfig.computationSystemMaxLength;
-    public static int CrSMaxLength = NEConfig.craftingSystemMaxLength;
+    private static final int AddLength = 4;
+    public static final int SSMaxLength = NEConfig.storageSystemMaxLength + AddLength;
+    public static final int CoSMaxLength = NEConfig.computationSystemMaxLength + AddLength;
+    public static final int CrSMaxLength = NEConfig.craftingSystemMaxLength + AddLength;
     public static final MultiBlockDefinition STORAGE_SYSTEM_L13, STORAGE_SYSTEM_L18, STORAGE_SYSTEM_L24, STORAGE_SYSTEM_L31;
     public static final MultiBlockDefinition COMPUTATION_SYSTEM_L13, COMPUTATION_SYSTEM_L18, COMPUTATION_SYSTEM_L24, COMPUTATION_SYSTEM_L31;
     public static final MultiBlockDefinition CRAFTING_SYSTEM_L13, CRAFTING_SYSTEM_L18, CRAFTING_SYSTEM_L24, CRAFTING_SYSTEM_L31;
 
-    private static MultiBlockDefinition createCraftingSystem(BlockEntry<ECOCraftingSystem> main, BlockEntry<ECOCraftingParallelCore> parallelCore) {
+    private static MultiBlockDefinition createCraftingSystem(
+        BlockEntry<ECOCraftingSystem> main,
+        BlockEntry<ECOCraftingParallelCore> parallelCore
+    ) {
         BlockState casing = NEBlocks.CRAFTING_CASING.getDefaultState();
         return MultiBlockDefinition.builder(main)
             .setBlock(pos(1, 1, 0), main.getDefaultState())
@@ -86,7 +90,12 @@ public class NEEMultiBlocks {
             .create(DEFINITIONS::add);
     }
 
-    private static MultiBlockDefinition createComputationSystem(BlockEntry<ECOComputationSystem> main, BlockEntry<ECOComputationThreadingCore> threadingCore, BlockEntry<ECOComputationParallelCore> parallelCore, BlockEntry<ECOComputationCoolingController> cooler) {
+    private static MultiBlockDefinition createComputationSystem(
+        BlockEntry<ECOComputationSystem> main,
+        BlockEntry<ECOComputationThreadingCore> threadingCore,
+        BlockEntry<ECOComputationParallelCore> parallelCore,
+        BlockEntry<ECOComputationCoolingController> cooler
+    ) {
         BlockState casing = NEBlocks.COMPUTATION_CASING.getDefaultState();
         return MultiBlockDefinition.builder(main)
             .setBlock(pos(1, 1, 0), main.getDefaultState())
@@ -193,7 +202,7 @@ public class NEEMultiBlocks {
                     level.setBlockAndUpdate(pos, newState);
                 }
             })
-            .create(DEFINITIONS::add);
+            .create();
     }
 
     private static BlockPos pos(int x, int y, int z) {
