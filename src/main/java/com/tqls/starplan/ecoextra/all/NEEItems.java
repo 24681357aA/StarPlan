@@ -21,12 +21,9 @@ import static com.tqls.starplan.ecoextra.ECOExtra.REGISTRATE;
 public class NEEItems {
     public static final ItemEntry<MaterialItem> ECO_CELL_COMPONENT_1G, ECO_CELL_COMPONENT_4G, ECO_CELL_COMPONENT_16G, ECO_CELL_COMPONENT_64G;
     public static final ItemEntry<ECOStorageCellItem> ECO_ITEM_CELL_1G, ECO_ITEM_CELL_4G, ECO_ITEM_CELL_16G, ECO_ITEM_CELL_64G;
-    public static final ItemEntry<ECOStorageCellItem> ECO_BULK_ITEM_CELL_1G, ECO_BULK_ITEM_CELL_4G, ECO_BULK_ITEM_CELL_16G, ECO_BULK_ITEM_CELL_64G;
+    //public static final ItemEntry<ECOStorageCellItem> ECO_BULK_ITEM_CELL_1G, ECO_BULK_ITEM_CELL_4G, ECO_BULK_ITEM_CELL_16G, ECO_BULK_ITEM_CELL_64G;
     public static final ItemEntry<ECOStorageCellItem> ECO_FLUID_CELL_1G, ECO_FLUID_CELL_4G, ECO_FLUID_CELL_16G, ECO_FLUID_CELL_64G;
     public static final ItemEntry<ECOComputationCellItem> ECO_COMPUTATION_CELL_L13, ECO_COMPUTATION_CELL_L18, ECO_COMPUTATION_CELL_L24, ECO_COMPUTATION_CELL_L31;
-
-    public NEEItems() {
-    }
 
     private static ItemEntry<ECOComputationCellItem> createComputationCell(String tierString, IECOTier tier) {
         return REGISTRATE.item("eco_computation_cell_" + tierString,
@@ -185,11 +182,12 @@ public class NEEItems {
                 .model(ItemModelUtil.cellModel("item", "64g"))
                 .register();
 
-
+        /*
         ECO_BULK_ITEM_CELL_1G = bulkItemCell("eco_bulk_item_cell_1g", ECOETier.L13, "1G", ECO_CELL_COMPONENT_1G);
         ECO_BULK_ITEM_CELL_4G = bulkItemCell("eco_bulk_item_cell_4g", ECOETier.L18, "4G", ECO_CELL_COMPONENT_4G);
         ECO_BULK_ITEM_CELL_16G = bulkItemCell("eco_bulk_item_cell_16g", ECOETier.L24, "16G", ECO_CELL_COMPONENT_16G);
         ECO_BULK_ITEM_CELL_64G = bulkItemCell("eco_bulk_item_cell_64g", ECOETier.L31, "64G", ECO_CELL_COMPONENT_64G);
+         */
 
         ECO_FLUID_CELL_1G = REGISTRATE
                 .item("eco_fluid_storage_cell_1g", p -> new ECOStorageCellItem(

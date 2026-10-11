@@ -13,9 +13,6 @@ public class NEEECOTiers extends NEEcoTiers {
     public static final RegistryEntry<IECOTier, ECOETier> L24;
     public static final RegistryEntry<IECOTier, ECOETier> L31;
 
-    public NEEECOTiers() {
-    }
-
     public static void register() {
     }
 

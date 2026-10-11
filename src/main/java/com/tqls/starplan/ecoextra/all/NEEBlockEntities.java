@@ -29,9 +29,6 @@ public class NEEBlockEntities {
     public static final NEBlockEntityEntry<ECOComputationParallelCoreBlockEntity> COMPUTATION_PARALLEL_CORE_L13, COMPUTATION_PARALLEL_CORE_L18, COMPUTATION_PARALLEL_CORE_L24, COMPUTATION_PARALLEL_CORE_L31;
     public static final NEBlockEntityEntry<ECOComputationCoolingControllerBlockEntity> COMPUTATION_COOLING_CONTROLLER_L13, COMPUTATION_COOLING_CONTROLLER_L18, COMPUTATION_COOLING_CONTROLLER_L24, COMPUTATION_COOLING_CONTROLLER_L31;
 
-    public void NEBlockEntities() {
-    }
-
     private static NEBlockEntityEntry<ECOCraftingSystemBlockEntity> createCraftingSystem(IECOTier tier, String tierString, BlockEntry<? extends NEBlock<ECOCraftingSystemBlockEntity>> block) {
         return REGISTRATE.tierBlockEntityBlockLinked("crafting_system_" + tierString, tier, ECOCraftingSystemBlockEntity::new).forBlock(block).validBlock(block).serverTicker(ECOCraftingSystemBlockEntity::tick).register();
     }

@@ -44,7 +44,7 @@ public class NEEBlocks {
     public NEEBlocks() {
     }
 
-    private static BlockEntry<ECOStorageSystemBlock> createStorageSystem(String level, Rarity rarity) {
+    private static BlockEntry<ECOStorageSystemBlock> createStorageSystem(String level) {
         return REGISTRATE
                 .block("storage_system_" + level, ECOStorageSystemBlock::new)
                 .initialProperties(() -> Blocks.IRON_BLOCK)
@@ -64,14 +64,14 @@ public class NEEBlocks {
                             );
                 })
                 .item()
-                .properties(p -> p.rarity(rarity))
+                .properties(p -> p.rarity(Rarity.EPIC))
                 .model((ctx, prov) -> prov.withExistingParent(ctx.getName(), prov.modLoc("block/storage_controller/controller_" + level + "_off")))
                 .build()
                 .lang("ECO - %s Extensible Storage Subsystem Controller".formatted(level.toUpperCase(Locale.ROOT)))
                 .register();
     }
 
-    private static BlockEntry<ECOCraftingParallelCore> createParallelCore(String level, IECOTier tier, Rarity rarity) {
+    private static BlockEntry<ECOCraftingParallelCore> createParallelCore(String level, IECOTier tier) {
         return REGISTRATE
                 .block("crafting_parallel_core_" + level, p -> new ECOCraftingParallelCore(p, tier))
                 .initialProperties(() -> Blocks.IRON_BLOCK)
@@ -91,7 +91,7 @@ public class NEEBlocks {
                             );
                 })
                 .item()
-                .properties(p -> p.rarity(rarity))
+                .properties(p -> p.rarity(Rarity.EPIC))
                 .model((ctx, prov) -> prov.withExistingParent(ctx.getName(), prov.modLoc("block/crafting_core/parallel_core_" + level)))
                 .build()
                 .lang("ECO - %s Parallel Core"
@@ -100,7 +100,7 @@ public class NEEBlocks {
                 .register();
     }
 
-    private static BlockEntry<ECOCraftingSystem> createCraftingSystem(String level, Rarity rarity) {
+    private static BlockEntry<ECOCraftingSystem> createCraftingSystem(String level) {
         return REGISTRATE
                 .block("crafting_system_" + level, ECOCraftingSystem::new)
                 .initialProperties(() -> Blocks.IRON_BLOCK)
@@ -120,7 +120,7 @@ public class NEEBlocks {
                             );
                 })
                 .item()
-                .properties(p -> p.rarity(rarity))
+                .properties(p -> p.rarity(Rarity.EPIC))
                 .model((ctx, prov) -> prov.withExistingParent(ctx.getName(), prov.modLoc("block/crafting_controller/controller_" + level + "_off")))
                 .build()
                 .lang("ECO - %s Extensible Crafting Controller".formatted(
@@ -129,7 +129,7 @@ public class NEEBlocks {
                 .register();
     }
 
-    private static BlockEntry<ECOComputationSystem> createComputationSystem(String level, Rarity rarity) {
+    private static BlockEntry<ECOComputationSystem> createComputationSystem(String level) {
         return REGISTRATE
                 .block("computation_system_" + level, ECOComputationSystem::new)
                 .initialProperties(() -> Blocks.IRON_BLOCK)
@@ -151,7 +151,7 @@ public class NEEBlocks {
                 })
                 .item()
                 .model((ctx, prov) -> prov.withExistingParent(ctx.getName(), prov.modLoc("block/computation_controller/controller_" + level + "_off")))
-                .properties(p -> p.rarity(rarity))
+                .properties(p -> p.rarity(Rarity.EPIC))
                 .build()
                 .lang("ECO - %s Extensible Computation Subsystem Controller".formatted(
                         level.toUpperCase(Locale.ROOT)).replace("L", "C"
@@ -159,7 +159,7 @@ public class NEEBlocks {
                 .register();
     }
 
-    private static BlockEntry<ECOComputationParallelCore> createComputationParallelCore(String level, IECOTier tier, Rarity rarity) {
+    private static BlockEntry<ECOComputationParallelCore> createComputationParallelCore(String level, IECOTier tier) {
         return REGISTRATE
                 .block("computation_parallel_core_" + level, p -> new ECOComputationParallelCore(p, tier))
                 .initialProperties(() -> Blocks.IRON_BLOCK)
@@ -176,7 +176,7 @@ public class NEEBlocks {
                             );
                 })
                 .item()
-                .properties(p -> p.rarity(rarity))
+                .properties(p -> p.rarity(Rarity.EPIC))
                 .model((ctx, prov) -> prov.withExistingParent(ctx.getName(), prov.modLoc("block/computation_core/parallel_core_" + level)))
                 .build()
                 .lang("ECO - %s Parallel Core"
@@ -185,7 +185,7 @@ public class NEEBlocks {
                 .register();
     }
 
-    private static BlockEntry<ECOComputationThreadingCore> createComputationThreadingCore(String level, IECOTier tier, Rarity rarity) {
+    private static BlockEntry<ECOComputationThreadingCore> createComputationThreadingCore(String level, IECOTier tier) {
         return REGISTRATE
                 .block("computation_threading_core_" + level, p -> new ECOComputationThreadingCore(p, tier))
                 .initialProperties(() -> Blocks.IRON_BLOCK)
@@ -213,7 +213,7 @@ public class NEEBlocks {
                             });
                 })
                 .item()
-                .properties(p -> p.rarity(rarity))
+                .properties(p -> p.rarity(Rarity.EPIC))
                 .model((ctx, prov) -> prov.withExistingParent(ctx.getName(), prov.modLoc("block/computation_core/threading_core_" + level)))
                 .build()
                 .lang("ECO - %sA Threading Core"
@@ -222,7 +222,7 @@ public class NEEBlocks {
                 .register();
     }
 
-    private static BlockEntry<ECOComputationCoolingController> createComputationCoolingController(String level, Rarity rarity) {
+    private static BlockEntry<ECOComputationCoolingController> createComputationCoolingController(String level) {
         return REGISTRATE
                 .block("computation_cooling_controller_" + level, ECOComputationCoolingController::new)
                 .initialProperties(() -> Blocks.IRON_BLOCK)
@@ -248,7 +248,7 @@ public class NEEBlocks {
                             });
                 })
                 .item()
-                .properties(p -> p.rarity(rarity))
+                .properties(p -> p.rarity(Rarity.EPIC))
                 .model((ctx, prov) -> prov.withExistingParent(ctx.getName(), prov.modLoc("block/computation_cooling_controller/controller_" + level + "_off")))
                 .build()
                 .lang("Cooling System Controller - %s".formatted(level.toUpperCase(Locale.ROOT).replace("L", "C")))
@@ -262,10 +262,10 @@ public class NEEBlocks {
         REGISTRATE.defaultCreativeTab(NEECreativeTabs.AECO);
         //存储子系统
         //控制器
-        STORAGE_SYSTEM_L13 = createStorageSystem("l13", Rarity.RARE);
-        STORAGE_SYSTEM_L18 = createStorageSystem("l18", Rarity.RARE);
-        STORAGE_SYSTEM_L24 = createStorageSystem("l24", Rarity.RARE);
-        STORAGE_SYSTEM_L31 = createStorageSystem("l31", Rarity.RARE);
+        STORAGE_SYSTEM_L13 = createStorageSystem("l13");
+        STORAGE_SYSTEM_L18 = createStorageSystem("l18");
+        STORAGE_SYSTEM_L24 = createStorageSystem("l24");
+        STORAGE_SYSTEM_L31 = createStorageSystem("l31");
         //能量单元
         ENERGY_CELL_L13 = REGISTRATE
                 .block("energy_cell_l13", ECOEnergyCellBlock::new)
@@ -373,35 +373,35 @@ public class NEEBlocks {
                 .register();
         //计算子系统
         //控制器
-        COMPUTATION_SYSTEM_L13 = createComputationSystem("l13", Rarity.EPIC);
-        COMPUTATION_SYSTEM_L18 = createComputationSystem("l18", Rarity.EPIC);
-        COMPUTATION_SYSTEM_L24 = createComputationSystem("l24", Rarity.EPIC);
-        COMPUTATION_SYSTEM_L31 = createComputationSystem("l31", Rarity.EPIC);
+        COMPUTATION_SYSTEM_L13 = createComputationSystem("l13");
+        COMPUTATION_SYSTEM_L18 = createComputationSystem("l18");
+        COMPUTATION_SYSTEM_L24 = createComputationSystem("l24");
+        COMPUTATION_SYSTEM_L31 = createComputationSystem("l31");
         //线程核心
-        COMPUTATION_THREADING_CORE_L13 = createComputationThreadingCore("l13", ECOETier.L13, Rarity.EPIC);
-        COMPUTATION_THREADING_CORE_L18 = createComputationThreadingCore("l18", ECOETier.L18, Rarity.EPIC);
-        COMPUTATION_THREADING_CORE_L24 = createComputationThreadingCore("l24", ECOETier.L24, Rarity.EPIC);
-        COMPUTATION_THREADING_CORE_L31 = createComputationThreadingCore("l31", ECOETier.L31, Rarity.EPIC);
+        COMPUTATION_THREADING_CORE_L13 = createComputationThreadingCore("l13", ECOETier.L13);
+        COMPUTATION_THREADING_CORE_L18 = createComputationThreadingCore("l18", ECOETier.L18);
+        COMPUTATION_THREADING_CORE_L24 = createComputationThreadingCore("l24", ECOETier.L24);
+        COMPUTATION_THREADING_CORE_L31 = createComputationThreadingCore("l31", ECOETier.L31);
         //并行核心
-        COMPUTATION_PARALLEL_CORE_L13 = createComputationParallelCore("l13", ECOETier.L13, Rarity.EPIC);
-        COMPUTATION_PARALLEL_CORE_L18 = createComputationParallelCore("l18", ECOETier.L18, Rarity.EPIC);
-        COMPUTATION_PARALLEL_CORE_L24 = createComputationParallelCore("l24", ECOETier.L24, Rarity.EPIC);
-        COMPUTATION_PARALLEL_CORE_L31 = createComputationParallelCore("l31", ECOETier.L31, Rarity.EPIC);
+        COMPUTATION_PARALLEL_CORE_L13 = createComputationParallelCore("l13", ECOETier.L13);
+        COMPUTATION_PARALLEL_CORE_L18 = createComputationParallelCore("l18", ECOETier.L18);
+        COMPUTATION_PARALLEL_CORE_L24 = createComputationParallelCore("l24", ECOETier.L24);
+        COMPUTATION_PARALLEL_CORE_L31 = createComputationParallelCore("l31", ECOETier.L31);
         //冷却子系统
-        COMPUTATION_COOLING_CONTROLLER_L13 = createComputationCoolingController("l13", Rarity.EPIC);
-        COMPUTATION_COOLING_CONTROLLER_L18 = createComputationCoolingController("l18", Rarity.EPIC);
-        COMPUTATION_COOLING_CONTROLLER_L24 = createComputationCoolingController("l24", Rarity.EPIC);
-        COMPUTATION_COOLING_CONTROLLER_L31 = createComputationCoolingController("l31", Rarity.EPIC);
+        COMPUTATION_COOLING_CONTROLLER_L13 = createComputationCoolingController("l13");
+        COMPUTATION_COOLING_CONTROLLER_L18 = createComputationCoolingController("l18");
+        COMPUTATION_COOLING_CONTROLLER_L24 = createComputationCoolingController("l24");
+        COMPUTATION_COOLING_CONTROLLER_L31 = createComputationCoolingController("l31");
         //合成子系统
         //控制器
-        CRAFTING_SYSTEM_L13 = createCraftingSystem("l13", Rarity.EPIC);
-        CRAFTING_SYSTEM_L18 = createCraftingSystem("l18", Rarity.EPIC);
-        CRAFTING_SYSTEM_L24 = createCraftingSystem("l24", Rarity.EPIC);
-        CRAFTING_SYSTEM_L31 = createCraftingSystem("l31", Rarity.EPIC);
+        CRAFTING_SYSTEM_L13 = createCraftingSystem("l13");
+        CRAFTING_SYSTEM_L18 = createCraftingSystem("l18");
+        CRAFTING_SYSTEM_L24 = createCraftingSystem("l24");
+        CRAFTING_SYSTEM_L31 = createCraftingSystem("l31");
         //并行核心
-        CRAFTING_PARALLEL_CORE_L13 = createParallelCore("l13", ECOETier.L13, Rarity.EPIC);
-        CRAFTING_PARALLEL_CORE_L18 = createParallelCore("l18", ECOETier.L18, Rarity.EPIC);
-        CRAFTING_PARALLEL_CORE_L24 = createParallelCore("l24", ECOETier.L24, Rarity.EPIC);
-        CRAFTING_PARALLEL_CORE_L31 = createParallelCore("l31", ECOETier.L31, Rarity.EPIC);
+        CRAFTING_PARALLEL_CORE_L13 = createParallelCore("l13", ECOETier.L13);
+        CRAFTING_PARALLEL_CORE_L18 = createParallelCore("l18", ECOETier.L18);
+        CRAFTING_PARALLEL_CORE_L24 = createParallelCore("l24", ECOETier.L24);
+        CRAFTING_PARALLEL_CORE_L31 = createParallelCore("l31", ECOETier.L31);
     }
 }

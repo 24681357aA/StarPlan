@@ -26,7 +26,7 @@ import net.minecraft.world.phys.Vec3;
 import static cn.dancingsnow.neoecoae.all.NEMultiBlocks.*;
 
 public class NEEMultiBlocks {
-    private static final int AddLength = 4;
+    private static final int AddLength = 0;
     public static final int SSMaxLength = NEConfig.storageSystemMaxLength + AddLength;
     public static final int CoSMaxLength = NEConfig.computationSystemMaxLength + AddLength;
     public static final int CrSMaxLength = NEConfig.craftingSystemMaxLength + AddLength;

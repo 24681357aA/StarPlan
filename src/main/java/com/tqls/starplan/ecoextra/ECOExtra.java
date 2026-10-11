@@ -16,6 +16,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.loading.progress.StartupNotificationManager;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.List;
 
@@ -37,6 +38,7 @@ public class ECOExtra {
         integrationManager.loadAllIntegrations();
         StartupNotificationManager.addModMessage("[Neo ECO AE Extra] Integrations Load Complete");
         modEventBus.addListener(this::initUpgrades);
+        NeoForge.EVENT_BUS.addListener(NEETooltips::register);
         StarPlan.moduleLoaded(ModuleID);
     }
 
@@ -52,11 +54,11 @@ public class ECOExtra {
                     NEEItems.ECO_ITEM_CELL_1G,
                     NEEItems.ECO_ITEM_CELL_4G,
                     NEEItems.ECO_ITEM_CELL_16G,
-                    NEEItems.ECO_ITEM_CELL_64G,
+                    NEEItems.ECO_ITEM_CELL_64G,/*
                     NEEItems.ECO_BULK_ITEM_CELL_1G,
                     NEEItems.ECO_BULK_ITEM_CELL_4G,
                     NEEItems.ECO_BULK_ITEM_CELL_16G,
-                    NEEItems.ECO_BULK_ITEM_CELL_64G,
+                    NEEItems.ECO_BULK_ITEM_CELL_64G,*/
                     NEEItems.ECO_FLUID_CELL_1G,
                     NEEItems.ECO_FLUID_CELL_4G,
                     NEEItems.ECO_FLUID_CELL_16G,
