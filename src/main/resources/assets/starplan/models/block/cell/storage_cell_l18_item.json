@@ -34,9 +34,9 @@
 			"to": [6, 4, 2],
 			"shade": false,
 			"faces": {
-				"north": {"uv": [0, 4, 6, 6], "texture": "#level", "neoforge_data": {"block_light": 15, "sky_light": 15}},
-				"east": {"uv": [4, 4, 6, 6], "texture": "#level", "neoforge_data": {"block_light": 15, "sky_light": 15}},
-				"west": {"uv": [0, 4, 2, 6], "texture": "#level", "neoforge_data": {"block_light": 15, "sky_light": 15}}
+				"north": {"uv": [0, 2, 6, 4], "texture": "#level", "neoforge_data": {"block_light": 15, "sky_light": 15}},
+				"east": {"uv": [4, 2, 6, 4], "texture": "#level", "neoforge_data": {"block_light": 15, "sky_light": 15}},
+				"west": {"uv": [0, 2, 2, 4], "texture": "#level", "neoforge_data": {"block_light": 15, "sky_light": 15}}
 			}
 		}
 	]

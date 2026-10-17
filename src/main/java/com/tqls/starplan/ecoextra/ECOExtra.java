@@ -17,6 +17,7 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.loading.progress.StartupNotificationManager;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.registries.NewRegistryEvent;
 
 import java.util.List;
 
@@ -38,6 +39,7 @@ public class ECOExtra {
         integrationManager.loadAllIntegrations();
         StartupNotificationManager.addModMessage("[Neo ECO AE Extra] Integrations Load Complete");
         modEventBus.addListener(this::initUpgrades);
+        modEventBus.addListener(this::newRegistrate);
         NeoForge.EVENT_BUS.addListener(NEETooltips::register);
         StarPlan.moduleLoaded(ModuleID);
     }
@@ -70,5 +72,9 @@ public class ECOExtra {
                 Upgrades.add(AEItems.VOID_CARD, cell, 1, storageCellGroup);
             }
         });
+    }
+
+    private void newRegistrate(NewRegistryEvent event) {
+        event.register(NEERegistries.ECO_TIER);
     }
 }

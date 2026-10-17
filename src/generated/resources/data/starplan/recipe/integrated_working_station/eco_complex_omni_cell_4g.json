@@ -1,0 +1,32 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "ae2omnicells"
+    }
+  ],
+  "type": "neoecoae:integrated_working_station",
+  "energy": 256000,
+  "inputItems": [
+    {
+      "count": 3,
+      "item": "starplan:eco_complex_omni_cell_1g"
+    },
+    {
+      "count": 32,
+      "item": "ae2omnicells:complex_link_processor"
+    },
+    {
+      "count": 64,
+      "item": "ae2:singularity"
+    },
+    {
+      "count": 1,
+      "item": "neoecoae:eco_complex_omni_cell_housing"
+    }
+  ],
+  "itemOutput": {
+    "count": 1,
+    "id": "starplan:eco_complex_omni_cell_4g"
+  }
+}

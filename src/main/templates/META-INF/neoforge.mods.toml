@@ -54,10 +54,10 @@ description='''
 config="${mod_id}.mixins.json"
 
 [[mixins]]
-config="neoecoaeaddon.mixin.json"
+config="${mod_id}.neoecoaeaddon.mixin.json"
 
 [[mixins]]
-config="ae2ltaddon.mixins.json"
+config="${mod_id}.ae2ltaddon.mixins.json"
 
 # [[accessTransformers]] 块用于声明 AT 文件的位置
 # 如果省略此块，将尝试从 META-INF/accesstransformer.cfg 加载 AT 作为回退
