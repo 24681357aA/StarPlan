@@ -11,7 +11,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 @OnlyIn(Dist.CLIENT)
 public class WirelessChannelScreen extends AbstractContainerScreen<WirelessChannelMenu> {
-    private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("general_logistics", "textures/gui/wireless_channel.png");
+    private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/wireless_channel.png");
     private static final int GUI_WIDTH = 256;
     private static final int GUI_HEIGHT = 360;
     

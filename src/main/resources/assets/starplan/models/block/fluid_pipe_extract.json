@@ -1,0 +1,8 @@
+{
+	"parent": "starplan:block/pipe_extract",
+	"textures": {
+		"0": "starplan:block/fluid_pipe",
+		"extract": "starplan:block/fluid_pipe_extract",
+		"particle": "starplan:block/fluid_pipe"
+	}
+}

@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "starplan:block/wireless_manager"
+    }
+  }
+}

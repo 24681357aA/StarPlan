@@ -15,6 +15,17 @@ import net.neoforged.neoforge.items.IItemHandler;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * 方块能力缓存：{@code Level → chunkKey → posKey → CapEntry[6 face × 4 type]}。
+ *
+ * <ul>
+ *   <li>NeoForge 五参 {@code level.getCapability(Capabilities.X.BLOCK, pos, state, be, facing)}；</li>
+ *   <li>{@link CapEntry} 绑定 {@link BlockEntity} 实例，BE 换了自动重解析（避免拿到失效 handler）；</li>
+ *   <li>化学能力走 {@link GasUtils}（Mekanism 反射守卫，无 Mekanism 返回 null 不崩）；</li>
+ *   <li>全 {@link ConcurrentHashMap} + 区块粒度失效（{@link #purgeAround} 清本 chunk + 6 邻），
+ *       根治旧版 {@code HashMap} 跨线程 / 保存线程读写问题。</li>
+ * </ul>
+ */
 public final class CapabilityCache {
     public static final int TYPE_ITEM = 0;
     public static final int TYPE_FLUID = 1;
@@ -36,6 +47,7 @@ public final class CapabilityCache {
         return (IFluidHandler) get(level, pos, facing, TYPE_FLUID);
     }
 
+    /** 化学 handler（Mekanism {@code IChemicalHandler}），无 Mekanism / 无该能力时返回 null。 */
     public static Object chemical(Level level, BlockPos pos, Direction facing) {
         return get(level, pos, facing, TYPE_CHEMICAL);
     }
@@ -45,29 +57,33 @@ public final class CapabilityCache {
     }
 
     public static Object get(Level level, BlockPos pos, Direction facing, int type) {
-        if (level == null || pos == null) return null;
-        if (level.isClientSide || !level.isLoaded(pos)) return resolve(level, level.getBlockEntity(pos), facing, type);
+        if (level == null || pos == null) {
+            return null;
+        }
+        if (level.isClientSide || !level.isLoaded(pos)) {
+            return resolve(level, level.getBlockEntity(pos), facing, type);
+        }
 
-        Map<Long, Map<Long, CapEntry[]>> dimensionCache = CACHE.computeIfAbsent(level, k -> new ConcurrentHashMap<>());
+        Map<Long, Map<Long, CapEntry[]>> dimCache = CACHE.computeIfAbsent(level, k -> new ConcurrentHashMap<>());
         long chunkKey = chunkKey(pos);
-        Map<Long, CapEntry[]> chunkCache = dimensionCache.computeIfAbsent(chunkKey, k -> new ConcurrentHashMap<>());
-        long posKey = pos.asLong();
-        CapEntry[] faces = chunkCache.computeIfAbsent(posKey, k -> new CapEntry[FACES * TYPES]);
+        Map<Long, CapEntry[]> chunkCache = dimCache.computeIfAbsent(chunkKey, k -> new ConcurrentHashMap<>());
+        CapEntry[] faces = chunkCache.computeIfAbsent(pos.asLong(), k -> new CapEntry[FACES * TYPES]);
 
         int slot = (facing == null ? 0 : facing.get3DDataValue()) * TYPES + type;
         CapEntry entry = faces[slot];
         BlockEntity be = level.getBlockEntity(pos);
-        if (entry != null && entry.be == be) {
-            return entry.handler == NO_CAP ? null : entry.handler;
-        } else {
-            Object value = resolve(level, be, facing, type);
-            faces[slot] = new CapEntry(be, value == null ? NO_CAP : value);
-            return value;
+        if (entry != null && entry.be() == be) {
+            return entry.handler() == NO_CAP ? null : entry.handler();
         }
+        Object value = resolve(level, be, facing, type);
+        faces[slot] = new CapEntry(be, value == null ? NO_CAP : value);
+        return value;
     }
 
     private static Object resolve(Level level, BlockEntity be, Direction facing, int type) {
-        if (be == null) return null;
+        if (be == null) {
+            return null;
+        }
         try {
             BlockPos pos = be.getBlockPos();
             BlockState state = level.getBlockState(pos);
@@ -88,18 +104,22 @@ public final class CapabilityCache {
     }
 
     public static void purgeChunk(Level level, long chunkPos) {
-        if (level == null || level.isClientSide) return;
-        Map<Long, Map<Long, CapEntry[]>> dimensionCache = CACHE.get(level);
-        if (dimensionCache != null) {
-            dimensionCache.remove(chunkPos);
-            if (dimensionCache.isEmpty()) {
-                CACHE.remove(level, dimensionCache);
+        if (level == null || level.isClientSide) {
+            return;
+        }
+        Map<Long, Map<Long, CapEntry[]>> dimCache = CACHE.get(level);
+        if (dimCache != null) {
+            dimCache.remove(chunkPos);
+            if (dimCache.isEmpty()) {
+                CACHE.remove(level, dimCache);
             }
         }
     }
 
     public static void purgeAround(Level level, BlockPos pos) {
-        if (level == null || level.isClientSide) return;
+        if (level == null || level.isClientSide) {
+            return;
+        }
         long chunk = chunkKey(pos);
         purgeChunk(level, chunk);
         for (Direction dir : Direction.values()) {

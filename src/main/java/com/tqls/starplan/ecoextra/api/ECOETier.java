@@ -7,6 +7,7 @@ import cn.dancingsnow.neoecoae.gui.theme.NETextures;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.tqls.starplan.StarPlan;
 import com.tqls.starplan.ecoextra.gui.theme.NEETextures;
+import lombok.Generated;
 import lombok.Getter;
 import net.minecraft.resources.ResourceLocation;
 
@@ -21,15 +22,14 @@ import net.minecraft.resources.ResourceLocation;
  * - crafterParallel: L9 × 3
  */
 public enum ECOETier implements IECOTier {
-    L4(1, 24, 32, 64, 4, 67108864L, 16777216L, 10000000L, NeoECOAE.id("textures/gui/cpu_overlay/l4.png"), NETextures.Crafting.F4),
-    L6(2, 72, 96, 192, 16, 268435456L, 67108864L, 100000000L, NeoECOAE.id("textures/gui/cpu_overlay/l6.png"), NETextures.Crafting.F6),
-    L9(3, 256, 384, 576, 64, 1073741824L, 268435456L, 1000000000L, NeoECOAE.id("textures/gui/cpu_overlay/l9.png"), NETextures.Crafting.F9),
-    L13(4, 768, 1152, 1728, 64,1L<<32, 1L<<30, 10000000000L, StarPlan.id("textures/gui/cpu_overlay/l13.png"), NEETextures.Crafting.F13),
-    L18(5, 768*3, 1152*3, 5184, 64,1L<<34, 1L<<32, 10000000000L, StarPlan.id("textures/gui/cpu_overlay/l18.png"), NEETextures.Crafting.F18),
-    L24(6, 768*9, 1152*9, 15552, 64,1L<<36, 1L<<34, 100000000000L, StarPlan.id("textures/gui/cpu_overlay/l24.png"), NEETextures.Crafting.F24),
-    L31(7, 768*27, 1152*27, 46656, 64,1L<<38, 1L<<36, 100000000000L, StarPlan.id("textures/gui/cpu_overlay/l31.png"), NEETextures.Crafting.F31);
+    L4 (1,    24,    32,    64,  4, 1L << 26, 1L << 24,      10_000_000L, NeoECOAE.id("textures/gui/cpu_overlay/l4.png")),
+    L6 (2,    72,    96,   192, 16, 1L << 28, 1L << 26,     100_000_000L, NeoECOAE.id("textures/gui/cpu_overlay/l6.png")),
+    L9 (3,   256,   384,   576, 64, 1L << 30, 1L << 28,   1_000_000_000L, NeoECOAE.id("textures/gui/cpu_overlay/l9.png")),
+    L13(4,   768,  1152,  1728, 64, 1L << 32, 1L << 30,  10_000_000_000L, StarPlan.id("textures/gui/cpu_overlay/l13.png")),
+    L18(5,  2304,  3456,  5184, 64, 1L << 34, 1L << 32,  10_000_000_000L, StarPlan.id("textures/gui/cpu_overlay/l18.png")),
+    L24(6,  6912, 10368, 15552, 64, 1L << 36, 1L << 34, 100_000_000_000L, StarPlan.id("textures/gui/cpu_overlay/l24.png")),
+    L31(7, 20736, 31104, 46656, 64, 1L << 38, 1L << 36, 100_000_000_000L, StarPlan.id("textures/gui/cpu_overlay/l31.png"));
 
-    @Getter
     private final int tier;
     @Getter
     private final int crafterParallel;
@@ -38,15 +38,11 @@ public enum ECOETier implements IECOTier {
     private final int cpuAccelerators;
     private final int cpuThreads;
     private final long cpuTotalBytes;
-    @Getter
     private final long storageTotalBytes;
-    @Getter
     private final long powerStorageSize;
     private final ResourceLocation cpuOverlayTexture;
-    @Getter
-    private final IGuiTexture craftingOverlayTexture;
 
-    ECOETier(int tier, int crafterParallel, int overclockedCrafterParallel, int cpuAccelerators, int cpuThreads, long cpuTotalBytes, long storageTotalBytes, long powerStorageSize, ResourceLocation cpuOverlayTexture, IGuiTexture craftingOverlayTexture) {
+    ECOETier(int tier, int crafterParallel, int overclockedCrafterParallel, int cpuAccelerators, int cpuThreads, long cpuTotalBytes, long storageTotalBytes, long powerStorageSize, ResourceLocation cpuOverlayTexture) {
         this.tier = tier;
         this.crafterParallel = crafterParallel;
         this.overclockedCrafterParallel = overclockedCrafterParallel;
@@ -56,7 +52,6 @@ public enum ECOETier implements IECOTier {
         this.storageTotalBytes = storageTotalBytes;
         this.powerStorageSize = powerStorageSize;
         this.cpuOverlayTexture = cpuOverlayTexture;
-        this.craftingOverlayTexture = craftingOverlayTexture;
     }
 
     public int getCPUAccelerators() {
@@ -75,4 +70,18 @@ public enum ECOETier implements IECOTier {
         return this.cpuOverlayTexture;
     }
 
+    @Generated
+    public int getTier() {
+        return this.tier;
+    }
+
+    @Generated
+    public long getStorageTotalBytes() {
+        return this.storageTotalBytes;
+    }
+
+    @Generated
+    public long getPowerStorageSize() {
+        return this.powerStorageSize;
+    }
 }

@@ -15,6 +15,11 @@ public class StarPlanConfig {
             .comment("Whether to log the dirt block on common setup")
             .define("logDirtBlock", true);
 
+    public static final ModConfigSpec.BooleanValue GL_ENABLED = BUILDER
+            .comment("Enable General Logistics module (default off for isolation; other modules unaffected)")
+            .define("generallogistics.enabled", false);
+
+
     public static final ModConfigSpec.IntValue MAGIC_NUMBER = BUILDER
             .comment("A magic number")
             .defineInRange("magicNumber", 42, 0, Integer.MAX_VALUE);

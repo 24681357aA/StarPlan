@@ -5,17 +5,23 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
+/**
+ * 通用管道实体（S4）。三介质（物/流/气）合一，{@code MEDIA_ITEM|MEDIA_FLUID|MEDIA_CHEMICAL}。
+ * 三套独立过滤器 {@code filters[0]=物品 / [1]=流体 / [2]=化学}，引擎按介质经
+ * {@link #filterFor} 取用；NBT 在 {@code Filters} 子表持久化。
+ */
 public class UniversalPipeTileEntity extends PipeTileEntity implements IItemHandler, IFluidHandler {
-    public static final int TYPE_ITEM = 0;
-    public static final int TYPE_FLUID = 1;
-    public static final int TYPE_GAS = 2;
+    private static final int TYPE_ITEM = 0;
+    private static final int TYPE_FLUID = 1;
+    private static final int TYPE_GAS = 2;
 
     private final PipeFilter[] filters = new PipeFilter[3];
 
@@ -30,43 +36,88 @@ public class UniversalPipeTileEntity extends PipeTileEntity implements IItemHand
         return filters[type];
     }
 
-    public IItemHandler getItemHandler() {
-        return this;
-    }
-
-    public IFluidHandler getFluidHandler() {
-        return this;
+    @Override
+    public int mediaMask() {
+        return MEDIA_ITEM | MEDIA_FLUID | MEDIA_CHEMICAL;
     }
 
     @Override
-    public int getSlots() { return 0; }
-    @Override
-    public int getTanks() { return 0; }
-    @Override
-    public @NotNull FluidStack getFluidInTank(int tank) { return FluidStack.EMPTY; }
-    @Override
-    public int getTankCapacity(int tank) { return 0; }
-    @Override
-    public boolean isFluidValid(int tank, @NotNull FluidStack stack) { return false; }
-    @Override
-    public int fill(@NotNull FluidStack resource, @NotNull FluidAction action) { return 0; }
-    @Override
-    public @NotNull FluidStack drain(@NotNull FluidStack resource, @NotNull FluidAction action) { return FluidStack.EMPTY; }
-    @Override
-    public @NotNull FluidStack drain(int maxDrain, @NotNull FluidAction action) { return FluidStack.EMPTY; }
-    @Override
-    public net.minecraft.world.item.@NotNull ItemStack getStackInSlot(int slot) { return net.minecraft.world.item.ItemStack.EMPTY; }
-    @Override
-    public net.minecraft.world.item.@NotNull ItemStack insertItem(int slot, net.minecraft.world.item.@NotNull ItemStack stack, boolean simulate) { return stack; }
-    @Override
-    public net.minecraft.world.item.@NotNull ItemStack extractItem(int slot, int amount, boolean simulate) { return net.minecraft.world.item.ItemStack.EMPTY; }
-    @Override
-    public int getSlotLimit(int slot) { return 64; }
-    @Override
-    public boolean isItemValid(int slot, net.minecraft.world.item.@NotNull ItemStack stack) { return true; }
+    public PipeFilter filterFor(int media) {
+        return switch (media) {
+            case MEDIA_ITEM -> filters[TYPE_ITEM];
+            case MEDIA_FLUID -> filters[TYPE_FLUID];
+            case MEDIA_CHEMICAL -> filters[TYPE_GAS];
+            default -> getFilter();
+        };
+    }
 
     @Override
-    public void loadAdditional(CompoundTag compound, HolderLookup.Provider provider) {
+    public int getSlots() {
+        return 0;
+    }
+
+    @Override
+    public @NotNull ItemStack getStackInSlot(int slot) {
+        return ItemStack.EMPTY;
+    }
+
+    @Override
+    public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
+        return stack;
+    }
+
+    @Override
+    public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
+        return ItemStack.EMPTY;
+    }
+
+    @Override
+    public int getSlotLimit(int slot) {
+        return 64;
+    }
+
+    @Override
+    public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+        return true;
+    }
+
+    @Override
+    public int getTanks() {
+        return 0;
+    }
+
+    @Override
+    public @NotNull FluidStack getFluidInTank(int tank) {
+        return FluidStack.EMPTY;
+    }
+
+    @Override
+    public int getTankCapacity(int tank) {
+        return 0;
+    }
+
+    @Override
+    public boolean isFluidValid(int tank, @NotNull FluidStack stack) {
+        return false;
+    }
+
+    @Override
+    public int fill(@NotNull FluidStack resource, @NotNull FluidAction action) {
+        return 0;
+    }
+
+    @Override
+    public @NotNull FluidStack drain(@NotNull FluidStack resource, @NotNull FluidAction action) {
+        return FluidStack.EMPTY;
+    }
+
+    @Override
+    public @NotNull FluidStack drain(int maxDrain, @NotNull FluidAction action) {
+        return FluidStack.EMPTY;
+    }
+
+    @Override
+    public void loadAdditional(CompoundTag compound, HolderLookup.@NotNull Provider provider) {
         super.loadAdditional(compound, provider);
         if (compound.contains("Filters", Tag.TAG_COMPOUND)) {
             CompoundTag filtersTag = compound.getCompound("Filters");
@@ -79,7 +130,7 @@ public class UniversalPipeTileEntity extends PipeTileEntity implements IItemHand
     }
 
     @Override
-    public void saveAdditional(CompoundTag compound, HolderLookup.Provider provider) {
+    public void saveAdditional(@NotNull CompoundTag compound, HolderLookup.@NotNull Provider provider) {
         super.saveAdditional(compound, provider);
         CompoundTag filtersTag = new CompoundTag();
         for (int i = 0; i < filters.length; i++) {
@@ -92,7 +143,7 @@ public class UniversalPipeTileEntity extends PipeTileEntity implements IItemHand
     @Override
     public CompoundTag getConfigNbt() {
         CompoundTag cfg = new CompoundTag();
-        filters[0].save(cfg, level != null ? level.registryAccess() : null);
+        filters[TYPE_ITEM].save(cfg, level != null ? level.registryAccess() : null);
         cfg.putInt("TransferMode", transferMode);
         return cfg;
     }

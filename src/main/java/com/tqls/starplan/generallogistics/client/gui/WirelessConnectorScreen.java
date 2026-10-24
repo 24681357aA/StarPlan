@@ -14,7 +14,7 @@ import java.util.List;
 
 @OnlyIn(Dist.CLIENT)
 public class WirelessConnectorScreen extends AbstractContainerScreen<WirelessConnectorMenu> {
-    private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("general_logistics", "textures/gui/wireless.png");
+    private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/wireless.png");
     private static final int GUI_WIDTH = 256;
     private static final int GUI_HEIGHT = 360;
     

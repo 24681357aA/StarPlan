@@ -21,15 +21,14 @@ import static com.tqls.starplan.ecoextra.ECOExtra.REGISTRATE;
 public class NEEItems {
     public static final ItemEntry<MaterialItem> ECO_CELL_COMPONENT_1G, ECO_CELL_COMPONENT_4G, ECO_CELL_COMPONENT_16G, ECO_CELL_COMPONENT_64G;
     public static final ItemEntry<ECOStorageCellItem> ECO_ITEM_CELL_1G, ECO_ITEM_CELL_4G, ECO_ITEM_CELL_16G, ECO_ITEM_CELL_64G;
-    //public static final ItemEntry<ECOStorageCellItem> ECO_BULK_ITEM_CELL_1G, ECO_BULK_ITEM_CELL_4G, ECO_BULK_ITEM_CELL_16G, ECO_BULK_ITEM_CELL_64G;
+    public static final ItemEntry<ECOStorageCellItem> ECO_BULK_ITEM_CELL_1G, ECO_BULK_ITEM_CELL_4G, ECO_BULK_ITEM_CELL_16G, ECO_BULK_ITEM_CELL_64G;
     public static final ItemEntry<ECOStorageCellItem> ECO_FLUID_CELL_1G, ECO_FLUID_CELL_4G, ECO_FLUID_CELL_16G, ECO_FLUID_CELL_64G;
     public static final ItemEntry<ECOComputationCellItem> ECO_COMPUTATION_CELL_L13, ECO_COMPUTATION_CELL_L18, ECO_COMPUTATION_CELL_L24, ECO_COMPUTATION_CELL_L31;
 
     private static ItemEntry<ECOComputationCellItem> createComputationCell(String tierString, IECOTier tier) {
-        return REGISTRATE.item("eco_computation_cell_" + tierString,
-                (p) -> new ECOComputationCellItem(p.stacksTo(8)
-                        .rarity(Rarity.EPIC), tier)).lang("ECO - %s Flash Crystal Matrix".formatted(
-                                tierString.replace("l", "CE")))
+        return REGISTRATE.item("eco_computation_cell_" + tierString, p -> new ECOComputationCellItem(
+                p.stacksTo(8).rarity(Rarity.EPIC), tier))
+                .lang("ECO - %s Flash Crystal Matrix".formatted(tierString.replace("l", "CE")))
                 .model((ctx, prov) -> {
         }).register();
     }
@@ -37,18 +36,19 @@ public class NEEItems {
     private static ItemEntry<ECOStorageCellItem> bulkItemCell(String name, ECOETier tier, String size, ItemEntry<?> component) {
         long capacity = tier.getStorageTotalBytes();
         String level = tier.name().substring(1);
-        return REGISTRATE.item(name, (p) -> new ECOStorageCellItem(p.stacksTo(1).rarity(Rarity.EPIC), tier,
-                AEKeyType.items(), NECellTypes.BULK_ITEM, capacity, Math.toIntExact(Math.min(capacity, Integer.MAX_VALUE)),
-                (double)capacity / (double)1048576.0F)).recipe(
-                        (ctx, prov) -> {
-                            ShapelessRecipeBuilder.shapeless(RecipeCategory.MISC, ctx.get())
-                                    .requires(NEItems.ECO_BULK_ITEM_CELL_HOUSING).requires(component)
-                                    .unlockedBy("has_component", RegistrateRecipeProvider.has(component)).save(prov);
-                            StorageCellDisassemblyRecipe recipe = new StorageCellDisassemblyRecipe(
-                                    ctx.get(), List.of(NEItems.ECO_BULK_ITEM_CELL_HOUSING.asStack(), component.asStack()));
-                            prov.accept(ctx.getId().withPrefix("disassembly/"), recipe, null);
-        }).lang("ECO - LE" + level + " Storage Matrix (Bulk Item)").model(ItemModelUtil.cellModel("bulk_item", size))
-                .removeTab(NECreativeTabs.ECO.getKey()).register();
+        return REGISTRATE.item(name, p -> new ECOStorageCellItem(p.stacksTo(1).rarity(Rarity.EPIC),
+                        tier, AEKeyType.items(), NECellTypes.BULK_ITEM, capacity,
+                        Math.toIntExact(Math.min(capacity, Integer.MAX_VALUE)), (double)capacity / 1048576.0F))
+                .recipe((ctx, prov) -> {
+                    ShapelessRecipeBuilder.shapeless(RecipeCategory.MISC, ctx.get())
+                            .requires(NEItems.ECO_BULK_ITEM_CELL_HOUSING).requires(component)
+                            .unlockedBy("has_component", RegistrateRecipeProvider.has(component)).save(prov);
+                    StorageCellDisassemblyRecipe recipe = new StorageCellDisassemblyRecipe(
+                            ctx.get(), List.of(NEItems.ECO_BULK_ITEM_CELL_HOUSING.asStack(), component.asStack()));
+                    prov.accept(ctx.getId().withPrefix("disassembly/"), recipe, null);})
+                .lang("ECO - LE" + level + " Storage Matrix (Bulk Item)")
+                .model(ItemModelUtil.cellModel("bulk_item", size))
+                .removeTab(NEECreativeTabs.AECO.getKey()).register();
     }
 
     public static void register() {
@@ -182,12 +182,10 @@ public class NEEItems {
                 .model(ItemModelUtil.cellModel("item", "64g"))
                 .register();
 
-        /*
         ECO_BULK_ITEM_CELL_1G = bulkItemCell("eco_bulk_item_cell_1g", ECOETier.L13, "1G", ECO_CELL_COMPONENT_1G);
         ECO_BULK_ITEM_CELL_4G = bulkItemCell("eco_bulk_item_cell_4g", ECOETier.L18, "4G", ECO_CELL_COMPONENT_4G);
         ECO_BULK_ITEM_CELL_16G = bulkItemCell("eco_bulk_item_cell_16g", ECOETier.L24, "16G", ECO_CELL_COMPONENT_16G);
         ECO_BULK_ITEM_CELL_64G = bulkItemCell("eco_bulk_item_cell_64g", ECOETier.L31, "64G", ECO_CELL_COMPONENT_64G);
-         */
 
         ECO_FLUID_CELL_1G = REGISTRATE
                 .item("eco_fluid_storage_cell_1g", p -> new ECOStorageCellItem(

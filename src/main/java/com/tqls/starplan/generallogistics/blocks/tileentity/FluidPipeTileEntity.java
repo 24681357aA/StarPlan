@@ -2,18 +2,23 @@ package com.tqls.starplan.generallogistics.blocks.tileentity;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
+/**
+ * 流体管道实体（S2）。{@link #mediaMask()} = {@link #MEDIA_FLUID}（只搬流体）。
+ * 实现 {@link IFluidHandler} 仅作 0 罐直通；真实搬运由引擎在相邻容器间完成。
+ */
 public class FluidPipeTileEntity extends PipeTileEntity implements IFluidHandler {
     public FluidPipeTileEntity(@Nullable BlockPos pos, @Nullable BlockState state) {
         super(null, pos, state);
     }
 
-    public IFluidHandler getFluidHandler() {
-        return this;
+    @Override
+    public int mediaMask() {
+        return MEDIA_FLUID;
     }
 
     @Override

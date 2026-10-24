@@ -1,0 +1,7 @@
+{
+	"parent": "starplan:block/pipe_core",
+	"textures": {
+		"0": "starplan:block/item_pipe",
+		"particle": "starplan:block/item_pipe"
+	}
+}

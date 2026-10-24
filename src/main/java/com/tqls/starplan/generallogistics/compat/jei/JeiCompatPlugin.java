@@ -17,7 +17,7 @@ import org.jetbrains.annotations.NotNull;
 public class JeiCompatPlugin implements IModPlugin {
     @Override
     public @NotNull ResourceLocation getPluginUid() {
-        return ResourceLocation.fromNamespaceAndPath("general_logistics", "jei");
+        return ResourceLocation.fromNamespaceAndPath("starplan", "jei");
     }
 
     @Override

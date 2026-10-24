@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.events;
 
-import com.tqls.starplan.generallogistics.blocks.ModBlocks;
+import com.tqls.starplan.generallogistics.GLRegistries;
 import com.tqls.starplan.generallogistics.blocks.PipeBlock;
 import com.tqls.starplan.generallogistics.blocks.RouterBaseBlock;
 import com.tqls.starplan.generallogistics.blocks.RouterBlock;
@@ -327,33 +327,19 @@ public class BlockEvents {
             if (!level.getBlockState(pos).isAir()) {
                 level.destroyBlock(pos, true);
             }
-            RouterBaseBlock router = ModBlocks.ROUTER.get();
-            BlockState state = router.defaultBlockState();
-            Direction[] directions = Direction.values();
-            int var7 = directions.length;
-            int var8;
-            for (var8 = 0; var8 < var7; ++var8) {
-                Direction dir = directions[var8];
-                state = state.setValue(router.getBlockedProperty(dir), ghost.isBlocked(dir));
-            }
-            level.setBlock(pos, state, 3);
-            RouterTileEntity te = new RouterTileEntity(null, pos, state);
-            te.load(ghost.getTeTag());
-            level.setBlockEntity(te);
-            level.setBlockAndUpdate(pos, router.refreshState(level, pos, state));
-            Direction[] var16 = Direction.values();
-            var8 = var16.length;
-            for (int var17 = 0; var17 < var8; ++var17) {
-                Direction dir = var16[var17];
-                BlockPos np = pos.relative(dir);
-                BlockState ns = level.getBlockState(np);
-                Block block = ns.getBlock();
-                if (block instanceof RouterBaseBlock rb) {
-                    level.setBlockAndUpdate(np, rb.refreshState(level, np, ns));
-                }
-            }
+            // C 方案：路由器方块暂摘除注册（GLRegistries.ROUTER 已删），无法从 ghost 重建实体路由器。
+            // 仅失效组缓存 + 广播幽灵同步（该位置方块若被上面 destroyBlock 清掉则留空气）。
+            // 治本（A/B）恢复 4 路由方块注册后，还原下方被注释的重建逻辑：
+            //   RouterBaseBlock router = GLRegistries.ROUTER.get();
+            //   BlockState state = router.defaultBlockState();
+            //   for (Direction dir : Direction.values()) state = state.setValue(router.getBlockedProperty(dir), ghost.isBlocked(dir));
+            //   level.setBlock(pos, state, 3);
+            //   RouterTileEntity te = new RouterTileEntity(null, pos, state);
+            //   te.load(ghost.getTeTag());
+            //   level.setBlockEntity(te);
+            //   level.setBlockAndUpdate(pos, router.refreshState(level, pos, state));
+            //   ... 刷新 6 邻居 refreshState + te.syncData() ...
             RouterNetwork.invalidateGroupCaches(level, pos);
-            te.syncData();
             broadcastGhosts(level);
         }
     }
@@ -394,7 +380,7 @@ public class BlockEvents {
             BlockPos pos = event.getPos();
             if (RouterGhostStorage.get(level).has(pos)) {
                 ResourceLocation key = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(event.getPlacedBlock().getBlock());
-                if ("general_logistics".equals(key.getNamespace())) {
+                if ("starplan".equals(key.getNamespace())) {
                     level.destroyBlock(pos, true);
                 }
             }

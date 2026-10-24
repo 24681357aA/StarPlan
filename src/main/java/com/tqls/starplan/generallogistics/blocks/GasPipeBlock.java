@@ -9,13 +9,16 @@ import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
+/** 气体管道（S3，Mekanism）。连接目标：该面有 Mekanism 化学能力的方块。无 Mekanism 时不连接、不建实体。 */
 public class GasPipeBlock extends PipeBlock {
-    protected GasPipeBlock() {
+    public GasPipeBlock() {
     }
 
     @Override
     public boolean canConnectTo(LevelAccessor world, BlockPos pos, Direction facing) {
-        if (!MekanismUtils.isMekanismInstalled()) return false;
+        if (!MekanismUtils.isMekanismInstalled()) {
+            return false;
+        }
         BlockEntity te = world.getBlockEntity(pos.relative(facing));
         return te != null && GasUtils.hasChemicalCapability(te, facing.getOpposite());
     }
@@ -26,7 +29,7 @@ public class GasPipeBlock extends PipeBlock {
     }
 
     @Override
-    BlockEntity createTileEntity(BlockPos pos, BlockState state) {
+    public BlockEntity createTileEntity(BlockPos pos, BlockState state) {
         return MekanismUtils.isMekanismInstalled() ? new GasPipeTileEntity(pos, state) : null;
     }
 }

@@ -41,3 +41,6 @@ repo/
 trae/
 .trae/
 /src.zip
+.workbuddy/
+.agent-teams/
+.acl-recovery/

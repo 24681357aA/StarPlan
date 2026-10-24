@@ -1,11 +1,5 @@
 package com.tqls.starplan.generallogistics.logic;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Objects;
-
-import lombok.Getter;
 import mekanism.api.chemical.ChemicalStack;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
@@ -17,38 +11,96 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * 过滤系统（List / Tag 双模式 + 黑白名单 + NBT/耐久忽略）。
+ *
+ * <ul>
+ *   <li>List 模式：最多 {@value #MAX_SLOTS} 个 ghost 槽（{@link ItemStack}/{@link FluidStack}），
+ *       命中 → 结果 {@code !blacklist}；未命中 → {@code blacklist}。</li>
+ *   <li>Tag 模式：最多 {@value #MAX_TAGS} 个 tag 字符串，按 {@link TagKey} 判定。</li>
+ *   <li>化学（Mekanism）委托 {@link ChemicalFilterSupport}。</li>
+ * </ul>
+ *
+ * <p>NBT 键（沿用既有）：{@code FilterMode/Blacklist/IgnoreNbt/IgnoreDurability/Tags/Ghosts}；
+ * ghost 条目 {@code {T:"i"|"f", S:...}}。1.21 用 {@code ItemStack.save/parseOptional(lookup)} 与
+ * {@code FluidStack.save/parseOptional(lookup)}（NeoForge 扩展）。</p>
+ */
 public class PipeFilter {
     public static final int MODE_LIST = 0;
     public static final int MODE_TAG = 1;
     public static final int MAX_SLOTS = 27;
     public static final int MAX_TAGS = 5;
 
-    @Getter
-    private int mode = 0;
-    @Getter
+    private int mode = MODE_LIST;
     private boolean blacklist = true;
-    @Getter
     private boolean ignoreNbt = true;
-    @Getter
     private boolean ignoreDurability = true;
-    @Getter
     private final List<String> tags = new ArrayList<>();
-    private final Object[] ghosts = new Object[27];
+    private final Object[] ghosts = new Object[MAX_SLOTS];
 
-    public Object getGhost(int index) { return ghosts[index]; }
+    public int getMode() {
+        return mode;
+    }
+
+    public void setMode(int mode) {
+        this.mode = mode;
+    }
+
+    public boolean isBlacklist() {
+        return blacklist;
+    }
+
+    public void setBlacklist(boolean blacklist) {
+        this.blacklist = blacklist;
+    }
+
+    public boolean isIgnoreNbt() {
+        return ignoreNbt;
+    }
+
+    public void setIgnoreNbt(boolean ignoreNbt) {
+        this.ignoreNbt = ignoreNbt;
+    }
+
+    public boolean isIgnoreDurability() {
+        return ignoreDurability;
+    }
+
+    public void setIgnoreDurability(boolean ignoreDurability) {
+        this.ignoreDurability = ignoreDurability;
+    }
+
+    public List<String> getTags() {
+        return tags;
+    }
+
+    public Object getGhost(int index) {
+        return ghosts[index];
+    }
 
     public void setGhost(int index, Object ghost) {
         ghosts[index] = ghost;
     }
 
+    // ---- 匹配 ----
+
     public boolean matchesItem(ItemStack stack) {
-        if (stack.isEmpty()) return false;
-        return mode == 1 ? matchesItemTag(stack) : matchesItemList(stack);
+        if (stack.isEmpty()) {
+            return false;
+        }
+        return mode == MODE_TAG ? matchesItemTag(stack) : matchesItemList(stack);
     }
 
     public boolean matchesFluid(FluidStack stack) {
-        if (stack.isEmpty()) return false;
-        return mode == 1 ? matchesFluidTag(stack) : matchesFluidList(stack);
+        if (stack.isEmpty()) {
+            return false;
+        }
+        return mode == MODE_TAG ? matchesFluidTag(stack) : matchesFluidList(stack);
     }
 
     public boolean matchesChemical(ChemicalStack stack) {
@@ -57,46 +109,53 @@ public class PipeFilter {
 
     private boolean matchesItemList(ItemStack stack) {
         for (Object ghost : ghosts) {
-            if (ghost instanceof ItemStack g) {
-                if (!g.isEmpty() && itemEquals(g, stack)) {
-                    return !blacklist;
-                }
+            if (ghost instanceof ItemStack g && !g.isEmpty() && itemEquals(g, stack)) {
+                return !blacklist;
             }
         }
         return blacklist;
     }
 
     private boolean itemEquals(ItemStack ghost, ItemStack stack) {
-        if (ghost.getItem() != stack.getItem()) return false;
+        if (ghost.getItem() != stack.getItem()) {
+            return false;
+        }
         if (!ignoreNbt) {
+            // 1.21 组件模型：直接比较组件 patch（与旧 NeoForge 基座一致，不引用 DataComponents）
             return ghost.getComponentsPatch().equals(stack.getComponentsPatch());
         }
         return true;
     }
-
     private boolean matchesFluidList(FluidStack stack) {
         for (Object ghost : ghosts) {
-            if (ghost instanceof FluidStack g) {
-                if (!g.isEmpty() && g.getFluid() == stack.getFluid()) {
-                    return !blacklist;
-                }
+            if (ghost instanceof FluidStack g && !g.isEmpty() && g.getFluid() == stack.getFluid()
+                    && (ignoreNbt || Objects.equals(g.getComponentsPatch(), stack.getComponentsPatch()))) {
+                return !blacklist;
             }
         }
         return blacklist;
     }
 
     private boolean matchesItemTag(ItemStack stack) {
-        if (tags.isEmpty()) return blacklist;
+        if (tags.isEmpty()) {
+            return blacklist;
+        }
         for (String tag : tags) {
-            if (!itemHasTag(stack, tag)) return blacklist;
+            if (!itemHasTag(stack, tag)) {
+                return blacklist;
+            }
         }
         return !blacklist;
     }
 
     private boolean matchesFluidTag(FluidStack stack) {
-        if (tags.isEmpty()) return blacklist;
+        if (tags.isEmpty()) {
+            return blacklist;
+        }
         for (String tag : tags) {
-            if (!fluidHasTag(stack, tag)) return blacklist;
+            if (!fluidHasTag(stack, tag)) {
+                return blacklist;
+            }
         }
         return !blacklist;
     }
@@ -111,6 +170,8 @@ public class PipeFilter {
         return rl != null && stack.getFluid().builtInRegistryHolder().is(TagKey.create(Registries.FLUID, rl));
     }
 
+    // ---- NBT（1.21 带 HolderLookup.Provider）----
+
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider lookupProvider) {
         tag.putInt("FilterMode", mode);
         tag.putBoolean("Blacklist", blacklist);
@@ -124,7 +185,7 @@ public class PipeFilter {
         tag.put("Tags", tagsTag);
 
         ListTag ghostsTag = new ListTag();
-        for (int i = 0; i < 27; i++) {
+        for (int i = 0; i < MAX_SLOTS; i++) {
             CompoundTag entry = new CompoundTag();
             writeGhost(ghosts[i], entry, lookupProvider);
             ghostsTag.add(entry);
@@ -141,30 +202,26 @@ public class PipeFilter {
 
         tags.clear();
         ListTag tagsTag = tag.getList("Tags", 8);
-        for (int i = 0; i < tagsTag.size() && i < 5; i++) {
+        for (int i = 0; i < tagsTag.size() && i < MAX_TAGS; i++) {
             tags.add(tagsTag.getString(i));
         }
 
         Arrays.fill(ghosts, null);
         ListTag ghostsTag = tag.getList("Ghosts", 10);
-        for (int i = 0; i < ghostsTag.size() && i < 27; i++) {
+        for (int i = 0; i < ghostsTag.size() && i < MAX_SLOTS; i++) {
             ghosts[i] = readGhost(ghostsTag.getCompound(i), lookupProvider);
         }
     }
 
     public static void writeGhost(Object ghost, CompoundTag out, HolderLookup.Provider lookupProvider) {
-        if (ghost instanceof ItemStack stack) {
-            if (!stack.isEmpty()) {
-                out.putString("T", "i");
-                out.put("S", stack.save(lookupProvider));
-                return;
-            }
+        if (ghost instanceof ItemStack stack && !stack.isEmpty()) {
+            out.putString("T", "i");
+            out.put("S", stack.save(lookupProvider));
+            return;
         }
-        if (ghost instanceof FluidStack fluid) {
-            if (!fluid.isEmpty()) {
-                out.putString("T", "f");
-                out.put("S", fluid.save(lookupProvider));
-            }
+        if (ghost instanceof FluidStack fluid && !fluid.isEmpty()) {
+            out.putString("T", "f");
+            out.put("S", fluid.save(lookupProvider));
         }
     }
 
@@ -172,7 +229,8 @@ public class PipeFilter {
         String type = in.getString("T");
         if ("i".equals(type)) {
             return ItemStack.parseOptional(lookupProvider, in.getCompound("S"));
-        } else if ("f".equals(type)) {
+        }
+        if ("f".equals(type)) {
             return FluidStack.parseOptional(lookupProvider, in.getCompound("S"));
         }
         return null;

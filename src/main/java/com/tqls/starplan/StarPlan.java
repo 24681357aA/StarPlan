@@ -7,7 +7,6 @@ import com.tqls.starplan.ecoextra.ECOExtra;
 import com.tqls.starplan.ecoextra.all.*;
 import com.tqls.starplan.compat.CompatInitializer;
 import com.tqls.starplan.generallogistics.GLModule;
-import com.tqls.starplan.gl.GL;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
@@ -44,8 +43,6 @@ public class StarPlan {
         new ECOExtra(modEventBus, modContainer);
         new AE2LTAddon(modEventBus, modContainer);
         new AE2LTEx(modEventBus, modContainer);
-        //new GLModule(modEventBus, modContainer);
-        //new GL(modEventBus, modContainer);
 
         modEventBus.addListener(this::commonSetup);
         modEventBus.addListener(CompatInitializer::onLoadComplete);
@@ -56,6 +53,9 @@ public class StarPlan {
         modEventBus.addListener(this::addCreative);
         // 注册模组的 ModConfigSpec，以便 FML 为我们创建并加载配置文件
         modContainer.registerConfig(ModConfig.Type.COMMON, StarPlanConfig.SPEC);
+
+        // General Logistics 在配置实例化之后接入，保证 GLModule 读到的 GL_ENABLED 是真实配置值
+        new GLModule(modEventBus, modContainer);
 
         outInfo();
     }

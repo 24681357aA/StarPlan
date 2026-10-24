@@ -1,7 +1,0 @@
-{
-	"parent": "general_logistics:block/pipe_core",
-	"textures": {
-		"0": "general_logistics:block/item_pipe",
-		"particle": "general_logistics:block/item_pipe"
-	}
-}

@@ -9,12 +9,6 @@ import static com.tqls.starplan.ecoextra.ECOExtra.REGISTRATE;
 public class NEECreativeTabs {
     public static final RegistryEntry<CreativeModeTab, CreativeModeTab> AECO;
 
-    public NEECreativeTabs() {
-    }
-
-    public static void register() {
-    }
-
     static {
         AECO = REGISTRATE.defaultCreativeTab(
                 "main",
@@ -25,4 +19,6 @@ public class NEECreativeTabs {
                 .register();
     }
 
+    public static void register() {
+    }
 }
