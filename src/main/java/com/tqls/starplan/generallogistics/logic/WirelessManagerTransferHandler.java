@@ -2,6 +2,7 @@ package com.tqls.starplan.generallogistics.logic;
 
 import com.tqls.starplan.generallogistics.blocks.tileentity.WirelessManagerTileEntity;
 import com.tqls.starplan.generallogistics.utils.MekanismUtils;
+import com.tqls.starplan.generallogistics.utils.ModLog;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -120,7 +121,14 @@ public final class WirelessManagerTransferHandler {
                                     }
                                 }
                                 if (!moving.isEmpty()) {
-                                    srcHandler.insertItem(slot, moving, false);
+                                    // t3 守恒修复（同 PipeTransferHandler :598-599）：回源返回余量
+                                    // 不再静默丢弃——返回值非空即 warn（余量留在原处，
+                                    // extractItem 已扣的下一 pass 会重新看到它）。
+                                    ItemStack left = srcHandler.insertItem(slot, moving, false);
+                                    if (!left.isEmpty()) {
+                                        ModLog.LOGGER.warn("[GL wireless] item conservation: return-to-source rejected {}x {} at {} slot {}",
+                                                left.getCount(), left.getItem(), src.pos.toShortString(), slot);
+                                    }
                                 }
                                 moved = true;
                             }
@@ -209,7 +217,16 @@ public final class WirelessManagerTransferHandler {
                                     }
                                 }
                                 if (!moving.isEmpty()) {
-                                    srcHandler.fill(moving, IFluidHandler.FluidAction.EXECUTE);
+                                    // t3 守恒修复（同 PipeTransferHandler :682-684）：回源 fill 的
+                                    // 实际回填量被丢弃——现在消费返回值 shrink，仍塞不下即 warn。
+                                    int refilled = srcHandler.fill(moving, IFluidHandler.FluidAction.EXECUTE);
+                                    if (refilled > 0) {
+                                        moving.shrink(refilled);
+                                    }
+                                    if (!moving.isEmpty()) {
+                                        ModLog.LOGGER.warn("[GL wireless] fluid conservation: return-to-source rejected {} mB {} at {}",
+                                                moving.getAmount(), moving.getFluid(), src.pos.toShortString());
+                                    }
                                 }
                                 moved = true;
                             }

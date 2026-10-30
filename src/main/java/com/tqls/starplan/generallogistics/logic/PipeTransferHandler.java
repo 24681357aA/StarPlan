@@ -2,12 +2,15 @@ package com.tqls.starplan.generallogistics.logic;
 
 import com.tqls.starplan.generallogistics.blocks.PipeBlock;
 import com.tqls.starplan.generallogistics.blocks.tileentity.PipeTileEntity;
+import com.tqls.starplan.generallogistics.utils.ModLog;
 import mekanism.api.Action;
 import mekanism.api.chemical.Chemical;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.IChemicalHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -27,6 +30,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -44,8 +48,35 @@ public final class PipeTransferHandler {
     public static final int TRANSFER_NEAREST = 1;
     public static final int TRANSFER_FARTHEST = 2;
 
+    /** 步骤 4.3（X18）：每 pass 最多处理的抽取源数量（预算阀门 1）。 */
+    private static final int MAX_SOURCES_PER_PASS = 8;
+    /** 步骤 4.3（X18）：每 pass 物品预算（件）；流体按 1000mB/件折算、化学同数量级。 */
+    private static final int MAX_ITEMS_PER_PASS = 64;
+
     private static final long CAP_BLOCKED = -1L;
     private static final Map<Level, Map<Long, CachedNetwork>> NETWORK_CACHE = new ConcurrentHashMap<>();
+
+    // ---- t3 守恒修复：回源失败挂账（跨 pass 暂存）----
+    //
+    // 背景：transferItems/transferFluids/transferChemical 的"抽取→插入→回源"链路中，
+    // 回源 insertItem/fill/insertChemical 的返回余量被直接丢弃——源容器塞不下时物品/流体/
+    // 化学品凭空消失（物品文 :598-599/:683/:768 断言属实）。修复后余量先补投未竟目标，
+    // 再回源（消费返回值），源也塞不下则按源容器位置挂账，下个 pass 优先重投，绝不静默丢弃。
+    //
+    // 挂账 key 用 ResourceKey<Level> 而非 Level 强引用（避免维度卸载后 Map 阻碍 GC）；
+    // 源容器被拆除后账目自然滞留（pos 复用时会被新容器消费），量级为单个 ItemStack，可接受。
+    private record PendingItemKey(ResourceKey<Level> dim, BlockPos pos, int slot, Item item) {
+    }
+
+    private record PendingFluidKey(ResourceKey<Level> dim, BlockPos pos, Fluid fluid) {
+    }
+
+    private record PendingChemicalKey(ResourceKey<Level> dim, BlockPos pos, Chemical chemical) {
+    }
+
+    private static final Map<ResourceKey<Level>, Map<PendingItemKey, ItemStack>> PENDING_ITEM_RETURNS = new ConcurrentHashMap<>();
+    private static final Map<ResourceKey<Level>, Map<PendingFluidKey, FluidStack>> PENDING_FLUID_RETURNS = new ConcurrentHashMap<>();
+    private static final Map<ResourceKey<Level>, Map<PendingChemicalKey, ChemicalStack>> PENDING_CHEMICAL_RETURNS = new ConcurrentHashMap<>();
 
     private PipeTransferHandler() {
     }
@@ -57,6 +88,7 @@ public final class PipeTransferHandler {
         if (!(world instanceof Level level) || level.isClientSide) {
             return;
         }
+        pruneConnGuard(pos);
         Map<Long, CachedNetwork> dimension = NETWORK_CACHE.get(level);
         if (dimension != null && !dimension.isEmpty()) {
             removeNetwork(dimension, pos);
@@ -73,6 +105,24 @@ public final class PipeTransferHandler {
     public static void unloadLevel(Level level) {
         NETWORK_CACHE.remove(level);
         CapabilityCache.unloadLevel(level);
+        // t3 守恒修复：维度卸载时丢弃该维度挂账（记录 warn——这些余量已无容器可回）。
+        // 挂账仅存在于"抽取后回源失败"的异常窗口，量级为单组物品/单罐介质。
+        ResourceKey<Level> dim = level.dimension();
+        Map<PendingItemKey, ItemStack> items = PENDING_ITEM_RETURNS.remove(dim);
+        if (items != null && !items.isEmpty()) {
+            ModLog.LOGGER.warn("[GL] {} item ledger entries dropped on dimension unload {}",
+                    items.size(), dim.location());
+        }
+        Map<PendingFluidKey, FluidStack> fluids = PENDING_FLUID_RETURNS.remove(dim);
+        if (fluids != null && !fluids.isEmpty()) {
+            ModLog.LOGGER.warn("[GL] {} fluid ledger entries dropped on dimension unload {}",
+                    fluids.size(), dim.location());
+        }
+        Map<PendingChemicalKey, ChemicalStack> chemicals = PENDING_CHEMICAL_RETURNS.remove(dim);
+        if (chemicals != null && !chemicals.isEmpty()) {
+            ModLog.LOGGER.warn("[GL] {} chemical ledger entries dropped on dimension unload {}",
+                    chemicals.size(), dim.location());
+        }
     }
 
     /** 每 tick 由 {@link PipeTileEntity#serverTick} 驱动。 */
@@ -124,16 +174,89 @@ public final class PipeTransferHandler {
 
     // ---- 网络发现（BFS）----
 
+    /**
+     * 步骤 4.2（X17）：单 conn 熔断黑名单（第三方容器抛异常时跳过该连接，
+     * 不拖垮整个网络 pass；成功一次即解禁——容器恢复后自动回归）。
+     * key = containerPos.asLong() ^ side 3D 数据值。
+     */
+    private static final Set<Long> CONN_BLACKLIST = java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
+
+    /**
+     * 单 conn 熔断窗口（gameTime）：熔断后 60 tick 内不再重试该连接（含能力探测），
+     * 避免每 tick 对坏容器做 try/catch 风暴；到期自动重探（无需显式解禁路径）。
+     */
+    private static final Map<Long, Long> CONN_COOLDOWN = new ConcurrentHashMap<>();
+    private static final long CONN_COOLDOWN_TICKS = 60L;
+
+    private static boolean connTripped(Level level, Connection c) {
+        long key = c.containerPos().asLong() ^ c.side().get3DDataValue();
+        Long until = CONN_COOLDOWN.get(key);
+        if (until != null) {
+            if (level.getGameTime() < until) {
+                return true;
+            }
+            CONN_COOLDOWN.remove(key);
+        }
+        return false;
+    }
+
+    private static void tripConn(Level level, Connection c) {
+        CONN_COOLDOWN.put(c.containerPos().asLong() ^ c.side().get3DDataValue(),
+                level.getGameTime() + CONN_COOLDOWN_TICKS);
+        CONN_BLACKLIST.add(c.containerPos().asLong() ^ c.side().get3DDataValue());
+        ModLog.LOGGER.debug("[GL] conn {} {} tripped — isolated for {} ticks",
+                c.containerPos(), c.side(), CONN_COOLDOWN_TICKS);
+    }
+
+    /** 结构变更（bumpStructure）时清理已消失位置的熔断记录，防长期运行累积。 */
+    private static void pruneConnGuard(BlockPos pos) {
+        for (Direction dir : Direction.values()) {
+            long key = pos.relative(dir).asLong() ^ dir.get3DDataValue();
+            CONN_COOLDOWN.remove(key);
+            CONN_BLACKLIST.remove(key);
+        }
+    }
+
     private static boolean runNetworkPass(Level level, BlockPos rootPos, CachedNetwork net) {
         NetworkGraph graph = net.graph;
         Pass pass = new Pass(level, graph);
+        // 步骤 4.3（X18）：每 pass 预算——最多 MAX_SOURCES_PER_PASS 个源、
+        // MAX_ITEMS_PER_PASS 件物品（流体/化学按桶折算，见 Pass 预算计数）。
+        // 未跑完的源顺延下一 pass（idleWait 机制不变，预算防止巨型网络单 tick 尖峰）。
+        final int budgetSources = MAX_SOURCES_PER_PASS;
+        int startedAt = Math.floorMod(net.rrResume, Math.max(1, graph.sources.length));
         boolean moved = false;
-        for (SourcePlan plan : graph.sources) {
-            BlockEntity be = level.getBlockEntity(graph.nodes.get(plan.nodeIdx));
-            if (be instanceof PipeTileEntity srcTe) {
-                moved |= pass.transferSource(srcTe, plan);
+        int ran = 0;
+        for (int i = 0; i < graph.sources.length && ran < budgetSources; i++) {
+            int pi = (startedAt + i) % graph.sources.length;
+            SourcePlan plan = graph.sources[pi];
+            // 步骤 4.2（X17）：异常隔离——每个源独立 try/catch(Throwable 非 Error)，
+            // 单源抛异常 trip 熔断后继续下一源；Error（OOM/StackOverflow）照常抛出。
+            try {
+                BlockPos at = graph.nodes.get(plan.nodeIdx());
+                if (!level.isLoaded(at)) {
+                    continue;
+                }
+                BlockEntity be = level.getBlockEntity(at);
+                if (be instanceof PipeTileEntity srcTe) {
+                    if (!connTripped(level, plan.conn())) {
+                        moved |= pass.transferSource(srcTe, plan);
+                    }
+                    ran++;
+                }
+            } catch (VirtualMachineError | LinkageError err) {
+                throw err;
+            } catch (Throwable t) {
+                tripConn(level, plan.conn());
+                ModLog.LOGGER.warn("[GL] transfer pass isolated a failing connection at {} {}",
+                        plan.conn().containerPos(), plan.conn().side(), t);
             }
         }
+        // 续跑游标：预算截断时下一 pass 从断点继续（对齐 rr 轮转语义）。
+        net.rrResume = (startedAt + ran) % Math.max(1, graph.sources.length);
+        // 步骤 4.3（X18）：moved 改净变化判定——extract 失败回源时（insertItem 回灌）
+        // "extracted 非空"不代表净移动；Pass 记录 netMoved（插入成功且非回灌）才推进空闲退避。
+        moved |= pass.netMoved;
         net.idleWait = moved ? 4 : Math.min(40, net.idleWait + 8);
         net.nextRun = level.getGameTime() + net.idleWait;
         return moved;
@@ -183,6 +306,11 @@ public final class PipeTransferHandler {
                     continue;
                 }
                 BlockPos next = pos.relative(dir);
+                // 步骤 4.1（X16）：未加载区块严禁探测——getBlockState/getBlockEntity 会同步加载，
+                // 大管网跨 chunk 边界逐 tick 同步加载是 TPS 尖峰根因。未加载邻居不入图不建 conn。
+                if (!level.isLoaded(next)) {
+                    continue;
+                }
                 BlockState nextState = level.getBlockState(next);
                 if (nextState.getBlock().getClass() == block.getClass()) {
                     int nextIdx;
@@ -216,12 +344,15 @@ public final class PipeTransferHandler {
                 continue;
             }
             // 候选目标：其它抽取源连接中，容器位置不同的
+            // 步骤 4.5（X24，按 §8 开放项 2 默认"抽取面=只出"）：目标集合排除
+            // extract==true 的连接——抽取面对抽会互相倒腾（A→B→A 每轮白搬），
+            // 语义确定为"只出不进"；若产品翻案（双向对抽）需同时补防抖。
             int[] base = new int[connCount];
             int baseCount = 0;
             for (int cj = 0; cj < connCount; cj++) {
                 if (cj != ci) {
                     Connection d = conns.get(cj);
-                    if (!d.containerPos.equals(c.containerPos)) {
+                    if (!d.extract && !d.containerPos.equals(c.containerPos)) {
                         base[baseCount++] = cj;
                     }
                 }
@@ -291,6 +422,8 @@ public final class PipeTransferHandler {
         final long[] memberKeys;
         long nextRun;
         int idleWait = 4;
+        /** 步骤 4.3：pass 预算续跑游标（下一 pass 起始源下标）。 */
+        int rrResume;
 
         CachedNetwork(NetworkGraph graph) {
             this.graph = graph;
@@ -321,6 +454,24 @@ public final class PipeTransferHandler {
         final NetworkGraph graph;
         final long[] accept;
         final int[] active;
+        /** 步骤 4.3（X18）：净移动标志——仅"插入成功"才置位（extract 失败回源不算）。 */
+        boolean netMoved;
+        /** 步骤 4.3（X18）：本 pass 剩余物品预算（流体 mB/1000、化学按消耗量同折算）。 */
+        int itemBudget = MAX_ITEMS_PER_PASS;
+        // t3 守恒修复：pass 级对账计数（extracted = inserted + returned + parked + 账目净变化），
+        // transferXxx 结束时打一条 debug，供实测定位"物品去哪了"。
+        long statItemExtracted;
+        long statItemInserted;
+        long statItemReturned;
+        long statItemParked;
+        long statFluidDrained;
+        long statFluidInserted;
+        long statFluidReturned;
+        long statFluidParked;
+        long statChemExtracted;
+        long statChemInserted;
+        long statChemReturned;
+        long statChemParked;
         private Object[] itemHandlers;
         private Object[] fluidHandlers;
         private Object[] chemHandlers;
@@ -397,6 +548,10 @@ public final class PipeTransferHandler {
         }
 
         boolean transferSource(PipeTileEntity srcTe, SourcePlan plan) {
+            // 步骤 4.3（X18）：pass 预算耗尽则本源顺延（返回 false，不动 idleWait 判定）。
+            if (itemBudget <= 0) {
+                return false;
+            }
             int mask = srcTe.mediaMask();
             int mode = srcTe.getTransferMode();
             int[] dests = plan.destsFor(mode);
@@ -404,25 +559,25 @@ public final class PipeTransferHandler {
             if ((mask & PipeTileEntity.MEDIA_ITEM) != 0) {
                 IItemHandler src = CapabilityCache.item(level, plan.conn().containerPos(), plan.conn().side().getOpposite());
                 if (src != null) {
-                    moved |= transferItems(src, srcTe.filterFor(PipeTileEntity.MEDIA_ITEM), mode, dests, srcTe);
+                    moved |= transferItems(src, plan.conn().containerPos(), srcTe.filterFor(PipeTileEntity.MEDIA_ITEM), mode, dests, srcTe);
                 }
             }
-            if ((mask & PipeTileEntity.MEDIA_FLUID) != 0) {
+            if (itemBudget > 0 && (mask & PipeTileEntity.MEDIA_FLUID) != 0) {
                 IFluidHandler src = CapabilityCache.fluid(level, plan.conn().containerPos(), plan.conn().side().getOpposite());
                 if (src != null) {
-                    moved |= transferFluids(src, srcTe.filterFor(PipeTileEntity.MEDIA_FLUID), mode, dests, srcTe);
+                    moved |= transferFluids(src, plan.conn().containerPos(), srcTe.filterFor(PipeTileEntity.MEDIA_FLUID), mode, dests, srcTe);
                 }
             }
-            if ((mask & PipeTileEntity.MEDIA_CHEMICAL) != 0) {
+            if (itemBudget > 0 && (mask & PipeTileEntity.MEDIA_CHEMICAL) != 0) {
                 Object srcObj = CapabilityCache.chemical(level, plan.conn().containerPos(), plan.conn().side().getOpposite());
                 if (srcObj instanceof IChemicalHandler src) {
-                    moved |= transferChemical(src, srcTe.filterFor(PipeTileEntity.MEDIA_CHEMICAL), mode, dests, srcTe);
+                    moved |= transferChemical(src, plan.conn().containerPos(), srcTe.filterFor(PipeTileEntity.MEDIA_CHEMICAL), mode, dests, srcTe);
                 }
             }
             return moved;
         }
 
-        boolean transferItems(IItemHandler src, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
+        boolean transferItems(IItemHandler src, BlockPos srcContainerPos, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
             int n = 0;
             for (int di : dests) {
                 if (itemHandler(di) != null) {
@@ -433,6 +588,7 @@ public final class PipeTransferHandler {
                 return false;
             }
             boolean moved = false;
+            ResourceKey<Level> dim = level.dimension();
             for (int slot = 0; slot < src.getSlots(); slot++) {
                 ItemStack stack = src.getStackInSlot(slot);
                 if (!stack.isEmpty() && filter.matchesItem(stack)) {
@@ -470,6 +626,10 @@ public final class PipeTransferHandler {
                     if (totalAccepted > 0L) {
                         ItemStack extracted = src.extractItem(slot, (int) Math.min(totalAccepted, Integer.MAX_VALUE), false);
                         if (!extracted.isEmpty()) {
+                            statItemExtracted += extracted.getCount();
+                            // t3 守恒修复：先补投本源上挂账的历史余量（费预算、不置 netMoved），
+                            // 腾出 insertInto 的容量语义，与本轮新抽取互不干扰。
+                            parkedItemRetry(level, dim, srcContainerPos, slot);
                             ItemStack moving = extracted;
                             for (int k = 0; k < n && !moving.isEmpty(); k++) {
                                 long want = accept[k];
@@ -484,6 +644,9 @@ public final class PipeTransferHandler {
                                         int inserted = part.getCount() - rest.getCount();
                                         if (inserted > 0) {
                                             moving.shrink(inserted);
+                                            statItemInserted += inserted;
+                                            netMoved = true; // 步骤 4.3：仅净插入计移动
+                                            itemBudget = Math.max(0, itemBudget - inserted);
                                             long reProbe = caps[ci];
                                             caps[ci] = reProbe > 0 ? reProbe - inserted : reProbe;
                                         }
@@ -495,17 +658,64 @@ public final class PipeTransferHandler {
                                 }
                             }
                             if (!moving.isEmpty()) {
-                                src.insertItem(slot, moving, false);
+                                // t3 守恒修复（原缺陷 :598-599）：回源返回余量被直接丢弃。
+                                // 现在：先尝试补投未竟目标（accept 已消费的目标不再重试），
+                                // 再回源（消费返回值 shrink）；源也塞不下则按源容器挂账，
+                                // 下个 pass 补投，绝不静默消失。
+                                ItemStack back = moving;
+                                for (int k = 0; k < n && !back.isEmpty(); k++) {
+                                    int ci = active[(k + offset) % n];
+                                    IItemHandler handler = itemHandler(ci);
+                                    if (handler != null) {
+                                        ItemStack rest = insertInto(handler, back, false);
+                                        int inserted = back.getCount() - rest.getCount();
+                                        if (inserted > 0) {
+                                            back = rest;
+                                            statItemInserted += inserted;
+                                            netMoved = true;
+                                            itemBudget = Math.max(0, itemBudget - inserted);
+                                        }
+                                    }
+                                }
+                                if (!back.isEmpty()) {
+                                    ItemStack left = src.insertItem(slot, back, false);
+                                    int returned = back.getCount() - left.getCount();
+                                    if (returned > 0) {
+                                        statItemReturned += returned;
+                                        ModLog.LOGGER.debug("[GL] item return-to-source at {} slot {}: {}x {}",
+                                                srcContainerPos.toShortString(), slot, returned,
+                                                BuiltInRegistries.ITEM.getKey(back.getItem()));
+                                    }
+                                    if (!left.isEmpty()) {
+                                        // 真正的最后一道防线：余量挂账，下个 pass 优先补投
+                                        ItemStack merged = PENDING_ITEM_RETURNS
+                                                .computeIfAbsent(dim, k -> new HashMap<>())
+                                                .merge(new PendingItemKey(dim, srcContainerPos.immutable(), slot, left.getItem()),
+                                                        left.copy(), (a, b) -> {
+                                                            a.grow(b.getCount());
+                                                            return a;
+                                                        });
+                                        statItemParked += left.getCount();
+                                        ModLog.LOGGER.warn("[GL] item conservation: return-to-source FULL at {} slot {} — parked {}x {} for retry ({} in ledger)",
+                                                srcContainerPos.toShortString(), slot, left.getCount(),
+                                                BuiltInRegistries.ITEM.getKey(left.getItem()), merged.getCount());
+                                    }
+                                }
                             }
                             moved = true;
                         }
                     }
                 }
             }
+            if (statItemExtracted > 0) {
+                ModLog.LOGGER.debug("[GL] item pass @{}: extracted={} inserted={} returned={} parked={} budget={}",
+                        srcContainerPos.toShortString(), statItemExtracted, statItemInserted,
+                        statItemReturned, statItemParked, itemBudget);
+            }
             return moved;
         }
 
-        boolean transferFluids(IFluidHandler src, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
+        boolean transferFluids(IFluidHandler src, BlockPos srcContainerPos, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
             int n = 0;
             for (int di : dests) {
                 if (fluidHandler(di) != null) {
@@ -516,6 +726,7 @@ public final class PipeTransferHandler {
                 return false;
             }
             boolean moved = false;
+            ResourceKey<Level> dim = level.dimension();
             for (int tank = 0; tank < src.getTanks(); tank++) {
                 FluidStack stack = src.getFluidInTank(tank);
                 if (!stack.isEmpty() && filter.matchesFluid(stack)) {
@@ -553,6 +764,9 @@ public final class PipeTransferHandler {
                     if (totalAccepted > 0L) {
                         FluidStack drained = src.drain((int) Math.min(totalAccepted, Integer.MAX_VALUE), IFluidHandler.FluidAction.EXECUTE);
                         if (!drained.isEmpty()) {
+                            statFluidDrained += drained.getAmount();
+                            // t3 守恒修复：先补投本源上挂账的历史余量（不置 netMoved）。
+                            parkedFluidRetry(level, dim, srcContainerPos);
                             FluidStack moving = drained;
                             for (int k = 0; k < n && !moving.isEmpty(); k++) {
                                 long want = accept[k];
@@ -566,6 +780,9 @@ public final class PipeTransferHandler {
                                         int filled = handler.fill(part, IFluidHandler.FluidAction.EXECUTE);
                                         if (filled > 0) {
                                             moving.shrink(filled);
+                                            statFluidInserted += filled;
+                                            netMoved = true; // 步骤 4.3：仅净插入计移动
+                                            itemBudget = Math.max(0, itemBudget - Math.max(1, filled / 1000));
                                             long reProbe = caps[ci];
                                             caps[ci] = reProbe > 0 ? reProbe - filled : reProbe;
                                         }
@@ -577,17 +794,62 @@ public final class PipeTransferHandler {
                                 }
                             }
                             if (!moving.isEmpty()) {
-                                src.fill(moving, IFluidHandler.FluidAction.EXECUTE);
+                                // t3 守恒修复（原缺陷 :682-684）：回源 fill 返回的实际回填量被丢弃。
+                                // 现在：先补投未竟目标，再回源（消费返回值 shrink），
+                                // 源也塞不下则按源容器挂账，下个 pass 补投，绝不静默消失。
+                                FluidStack back = moving;
+                                for (int k = 0; k < n && !back.isEmpty(); k++) {
+                                    int ci = active[(k + offset) % n];
+                                    IFluidHandler handler = fluidHandler(ci);
+                                    if (handler != null) {
+                                        int filled = handler.fill(back, IFluidHandler.FluidAction.EXECUTE);
+                                        if (filled > 0) {
+                                            back.shrink(filled);
+                                            statFluidInserted += filled;
+                                            netMoved = true;
+                                            itemBudget = Math.max(0, itemBudget - Math.max(1, filled / 1000));
+                                        }
+                                    }
+                                }
+                                if (!back.isEmpty()) {
+                                    int refilled = src.fill(back, IFluidHandler.FluidAction.EXECUTE);
+                                    if (refilled > 0) {
+                                        statFluidReturned += refilled;
+                                        ModLog.LOGGER.debug("[GL] fluid return-to-source at {}: {} mB {}",
+                                                srcContainerPos.toShortString(), refilled,
+                                                BuiltInRegistries.FLUID.getKey(back.getFluid()));
+                                        back.shrink(refilled);
+                                    }
+                                    if (!back.isEmpty()) {
+                                        // 真正的最后一道防线：余量挂账，下个 pass 优先补投
+                                        FluidStack merged = PENDING_FLUID_RETURNS
+                                                .computeIfAbsent(dim, k -> new HashMap<>())
+                                                .merge(new PendingFluidKey(dim, srcContainerPos.immutable(), back.getFluid()),
+                                                        back.copy(), (a, b) -> {
+                                                            a.grow(b.getAmount());
+                                                            return a;
+                                                        });
+                                        statFluidParked += back.getAmount();
+                                        ModLog.LOGGER.warn("[GL] fluid conservation: return-to-source FULL at {} — parked {} mB {} for retry ({} mB in ledger)",
+                                                srcContainerPos.toShortString(), back.getAmount(),
+                                                BuiltInRegistries.FLUID.getKey(back.getFluid()), merged.getAmount());
+                                    }
+                                }
                             }
                             moved = true;
                         }
                     }
                 }
             }
+            if (statFluidDrained > 0) {
+                ModLog.LOGGER.debug("[GL] fluid pass @{}: drained={} inserted={} returned={} parked={} budget={}",
+                        srcContainerPos.toShortString(), statFluidDrained, statFluidInserted,
+                        statFluidReturned, statFluidParked, itemBudget);
+            }
             return moved;
         }
 
-        boolean transferChemical(IChemicalHandler src, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
+        boolean transferChemical(IChemicalHandler src, BlockPos srcContainerPos, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
             int n = 0;
             for (int di : dests) {
                 if (chemHandler(di) != null) {
@@ -598,6 +860,7 @@ public final class PipeTransferHandler {
                 return false;
             }
             boolean moved = false;
+            ResourceKey<Level> dim = level.dimension();
             for (int tank = 0; tank < src.getChemicalTanks(); tank++) {
                 ChemicalStack stack = src.getChemicalInTank(tank);
                 if (!stack.isEmpty() && filter.matchesChemical(stack)) {
@@ -635,6 +898,9 @@ public final class PipeTransferHandler {
                     if (totalAccepted > 0L) {
                         ChemicalStack drained = src.extractChemical(totalAccepted, Action.EXECUTE);
                         if (!drained.isEmpty()) {
+                            statChemExtracted += drained.getAmount();
+                            // t3 守恒修复：先补投本源上挂账的历史余量（不置 netMoved）。
+                            parkedChemicalRetry(level, dim, srcContainerPos);
                             ChemicalStack moving = drained;
                             for (int k = 0; k < n && !moving.isEmpty(); k++) {
                                 long want = accept[k];
@@ -649,6 +915,9 @@ public final class PipeTransferHandler {
                                         long inserted = part.getAmount() - left.getAmount();
                                         if (inserted > 0L) {
                                             moving.shrink(inserted);
+                                            statChemInserted += inserted;
+                                            netMoved = true; // 步骤 4.3：仅净插入计移动
+                                            itemBudget = Math.max(0, itemBudget - (int) Math.max(1, inserted / 1000));
                                             long reProbe = caps[ci];
                                             caps[ci] = reProbe > 0 ? reProbe - inserted : reProbe;
                                         }
@@ -660,12 +929,59 @@ public final class PipeTransferHandler {
                                 }
                             }
                             if (!moving.isEmpty()) {
-                                src.insertChemical(moving, Action.EXECUTE);
+                                // t3 守恒修复（原缺陷 :767-769）：回源 insertChemical 返回的
+                                // 余量被直接丢弃。现在：先补投未竟目标，再回源（消费返回值 shrink），
+                                // 源也塞不下则按源容器挂账，下个 pass 补投，绝不静默消失。
+                                ChemicalStack back = moving;
+                                for (int k = 0; k < n && !back.isEmpty(); k++) {
+                                    int ci = active[(k + offset) % n];
+                                    IChemicalHandler handler = chemHandler(ci);
+                                    if (handler != null) {
+                                        ChemicalStack left = handler.insertChemical(back, Action.EXECUTE);
+                                        long inserted = back.getAmount() - left.getAmount();
+                                        if (inserted > 0L) {
+                                            back = left;
+                                            statChemInserted += inserted;
+                                            netMoved = true;
+                                            itemBudget = Math.max(0, itemBudget - (int) Math.max(1, inserted / 1000));
+                                        }
+                                    }
+                                }
+                                if (!back.isEmpty()) {
+                                    ChemicalStack left = src.insertChemical(back, Action.EXECUTE);
+                                    long returned = back.getAmount() - left.getAmount();
+                                    if (returned > 0L) {
+                                        statChemReturned += returned;
+                                        ModLog.LOGGER.debug("[GL] chemical return-to-source at {}: {} of {}",
+                                                srcContainerPos.toShortString(), returned,
+                                                back.getChemical().getTranslationKey());
+                                        back = left;
+                                    }
+                                    if (!back.isEmpty()) {
+                                        // 真正的最后一道防线：余量挂账，下个 pass 优先补投
+                                        ChemicalStack merged = PENDING_CHEMICAL_RETURNS
+                                                .computeIfAbsent(dim, k -> new HashMap<>())
+                                                .merge(new PendingChemicalKey(dim, srcContainerPos.immutable(), back.getChemical()),
+                                                        back.copy(), (a, b) -> {
+                                                            a.grow(b.getAmount());
+                                                            return a;
+                                                        });
+                                        statChemParked += back.getAmount();
+                                        ModLog.LOGGER.warn("[GL] chemical conservation: return-to-source FULL at {} — parked {} of {} for retry ({} in ledger)",
+                                                srcContainerPos.toShortString(), back.getAmount(),
+                                                back.getChemical().getTranslationKey(), merged.getAmount());
+                                    }
+                                }
                             }
                             moved = true;
                         }
                     }
                 }
+            }
+            if (statChemExtracted > 0) {
+                ModLog.LOGGER.debug("[GL] chemical pass @{}: extracted={} inserted={} returned={} parked={} budget={}",
+                        srcContainerPos.toShortString(), statChemExtracted, statChemInserted,
+                        statChemReturned, statChemParked, itemBudget);
             }
             return moved;
         }
@@ -732,6 +1048,135 @@ public final class PipeTransferHandler {
         }
 
         record ChemicalKey(Chemical chemical) {
+        }
+
+        // ---- t3 守恒修复：挂账余量补投（按源容器坐标消费 PENDING_*_RETURNS）----
+
+        /**
+         * 抽取前优先消化本源容器的挂账物品余量（按 slot 升序逐条回灌）：
+         * 与"先抽后发"语义对齐，挂账清空后本轮照常搬运。挂账消耗不置
+         * {@code netMoved}（对账为"归还"，非净搬运），也不扣本轮 itemBudget。
+         */
+        private void parkedItemRetry(Level lvl, ResourceKey<Level> dim, BlockPos srcContainerPos, int slot) {
+            Map<PendingItemKey, ItemStack> ledger = PENDING_ITEM_RETURNS.get(dim);
+            if (ledger == null || ledger.isEmpty()) {
+                return;
+            }
+            List<PendingItemKey> keys = new ArrayList<>();
+            for (PendingItemKey key : ledger.keySet()) {
+                if (key.pos().equals(srcContainerPos)) {
+                    keys.add(key);
+                }
+            }
+            if (keys.isEmpty()) {
+                return;
+            }
+            keys.sort(Comparator.comparingInt(PendingItemKey::slot));
+            IItemHandler dst = CapabilityCache.item(lvl, srcContainerPos, null);
+            if (dst == null) {
+                return;
+            }
+            for (PendingItemKey key : keys) {
+                ItemStack parked = ledger.get(key);
+                if (parked == null || parked.isEmpty()) {
+                    continue;
+                }
+                ItemStack left = insertInto(dst, parked, false);
+                int settled = parked.getCount() - left.getCount();
+                if (settled > 0) {
+                    statItemParked -= settled;
+                    ModLog.LOGGER.debug("[GL] item ledger retry at {} slot {}: settled {}x {}",
+                            srcContainerPos.toShortString(), key.slot(), settled,
+                            BuiltInRegistries.ITEM.getKey(parked.getItem()));
+                }
+                if (left.isEmpty()) {
+                    ledger.remove(key, parked);
+                } else if (settled > 0) {
+                    ledger.put(key, left);
+                }
+            }
+        }
+
+        /** 流体挂账余量补投（同 {@link #parkedItemRetry} 语义，按源容器整批消化）。 */
+        private void parkedFluidRetry(Level lvl, ResourceKey<Level> dim, BlockPos srcContainerPos) {
+            Map<PendingFluidKey, FluidStack> ledger = PENDING_FLUID_RETURNS.get(dim);
+            if (ledger == null || ledger.isEmpty()) {
+                return;
+            }
+            // key 快照后再消费，避免迭代 entrySet 期间 remove（HashMap 结构性修改=CME）。
+            List<PendingFluidKey> keys = new ArrayList<>();
+            for (PendingFluidKey key : ledger.keySet()) {
+                if (key.pos().equals(srcContainerPos)) {
+                    keys.add(key);
+                }
+            }
+            if (keys.isEmpty()) {
+                return;
+            }
+            IFluidHandler dst = CapabilityCache.fluid(lvl, srcContainerPos, null);
+            if (dst == null) {
+                return;
+            }
+            for (PendingFluidKey key : keys) {
+                FluidStack parked = ledger.get(key);
+                if (parked == null || parked.isEmpty()) {
+                    ledger.remove(key);
+                    continue;
+                }
+                int filled = dst.fill(parked, IFluidHandler.FluidAction.EXECUTE);
+                if (filled > 0) {
+                    statFluidParked -= filled;
+                    parked.shrink(filled);
+                    ModLog.LOGGER.debug("[GL] fluid ledger retry at {}: settled {} mB {}",
+                            srcContainerPos.toShortString(), filled,
+                            BuiltInRegistries.FLUID.getKey(parked.getFluid()));
+                }
+                if (parked.isEmpty()) {
+                    ledger.remove(key, parked);
+                }
+            }
+        }
+
+        /** 化学品挂账余量补投（同 {@link #parkedItemRetry} 语义，按源容器整批消化）。 */
+        private void parkedChemicalRetry(Level lvl, ResourceKey<Level> dim, BlockPos srcContainerPos) {
+            Map<PendingChemicalKey, ChemicalStack> ledger = PENDING_CHEMICAL_RETURNS.get(dim);
+            if (ledger == null || ledger.isEmpty()) {
+                return;
+            }
+            // key 快照后再消费，避免迭代 entrySet 期间 remove（HashMap 结构性修改=CME）。
+            List<PendingChemicalKey> keys = new ArrayList<>();
+            for (PendingChemicalKey key : ledger.keySet()) {
+                if (key.pos().equals(srcContainerPos)) {
+                    keys.add(key);
+                }
+            }
+            if (keys.isEmpty()) {
+                return;
+            }
+            Object dstObj = CapabilityCache.chemical(lvl, srcContainerPos, null);
+            if (!(dstObj instanceof IChemicalHandler dst)) {
+                return;
+            }
+            for (PendingChemicalKey key : keys) {
+                ChemicalStack parked = ledger.get(key);
+                if (parked == null || parked.isEmpty()) {
+                    ledger.remove(key);
+                    continue;
+                }
+                ChemicalStack left = dst.insertChemical(parked, Action.EXECUTE);
+                long settled = parked.getAmount() - left.getAmount();
+                if (settled > 0L) {
+                    statChemParked -= settled;
+                    ModLog.LOGGER.debug("[GL] chemical ledger retry at {}: settled {} of {}",
+                            srcContainerPos.toShortString(), settled,
+                            parked.getChemical().getTranslationKey());
+                }
+                if (left.isEmpty()) {
+                    ledger.remove(key, parked);
+                } else if (settled > 0L) {
+                    ledger.put(key, left);
+                }
+            }
         }
     }
 }

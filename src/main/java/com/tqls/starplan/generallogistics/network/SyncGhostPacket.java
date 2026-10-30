@@ -1,5 +1,6 @@
 package com.tqls.starplan.generallogistics.network;
 
+import com.tqls.starplan.StarPlan;
 import com.tqls.starplan.generallogistics.logic.RouterGhostStorage;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
@@ -11,7 +12,7 @@ import org.jetbrains.annotations.NotNull;
 
 public record SyncGhostPacket(CompoundTag data) implements CustomPacketPayload {
     public static final Type<SyncGhostPacket> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath("general_logistics", "sync_ghost"));
+            ResourceLocation.fromNamespaceAndPath(StarPlan.MODID, "sync_ghost"));
 
     public static final StreamCodec<FriendlyByteBuf, SyncGhostPacket> STREAM_CODEC =
         StreamCodec.ofMember(SyncGhostPacket::write, SyncGhostPacket::decode);

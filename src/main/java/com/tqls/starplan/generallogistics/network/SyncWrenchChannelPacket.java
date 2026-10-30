@@ -1,5 +1,6 @@
 package com.tqls.starplan.generallogistics.network;
 
+import com.tqls.starplan.StarPlan;
 import com.tqls.starplan.generallogistics.items.FactoryWrenchItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -13,7 +14,7 @@ import org.jetbrains.annotations.NotNull;
 
 public record SyncWrenchChannelPacket(BlockPos pos, int channel) implements CustomPacketPayload {
     public static final Type<SyncWrenchChannelPacket> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath("general_logistics", "sync_wrench_channel"));
+            ResourceLocation.fromNamespaceAndPath(StarPlan.MODID, "sync_wrench_channel"));
 
     public static final StreamCodec<FriendlyByteBuf, SyncWrenchChannelPacket> STREAM_CODEC =
         StreamCodec.ofMember(SyncWrenchChannelPacket::write, SyncWrenchChannelPacket::decode);

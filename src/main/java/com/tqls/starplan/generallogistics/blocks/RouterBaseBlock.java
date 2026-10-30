@@ -3,6 +3,7 @@ package com.tqls.starplan.generallogistics.blocks;
 import com.tqls.starplan.generallogistics.logic.RouterNetwork;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
@@ -27,12 +28,10 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 public abstract class RouterBaseBlock extends Block implements SimpleWaterloggedBlock, EntityBlock {
-    public static final BooleanProperty DOWN = BooleanProperty.create("down");
-    public static final BooleanProperty UP = BooleanProperty.create("up");
-    public static final BooleanProperty NORTH = BooleanProperty.create("north");
-    public static final BooleanProperty SOUTH = BooleanProperty.create("south");
-    public static final BooleanProperty WEST = BooleanProperty.create("west");
-    public static final BooleanProperty EAST = BooleanProperty.create("east");
+    // 步骤 3.1（C 方案）：删除 6 个零消费者 conns 布尔（UP/DOWN/NORTH/SOUTH/WEST/EAST）。
+    // 逻辑侧 RouterNetwork 不读连接位（connectsTo 走 BFS 实时探测）；渲染侧 4 个
+    // blockstate JSON 只有 blocked_* / machine_* part。每方块状态从 2^19 降至 2^13=8192，
+    // 3 个继承方块合计 24,576。1.0.3 发布后本方块态 schema 冻结（§4.3.6）。
     public static final BooleanProperty BLOCKED_DOWN = BooleanProperty.create("blocked_down");
     public static final BooleanProperty BLOCKED_UP = BooleanProperty.create("blocked_up");
     public static final BooleanProperty BLOCKED_NORTH = BooleanProperty.create("blocked_north");
@@ -50,9 +49,6 @@ public abstract class RouterBaseBlock extends Block implements SimpleWaterlogged
     protected RouterBaseBlock() {
         super(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_BLACK).strength(0.5F).sound(SoundType.METAL).pushReaction(PushReaction.BLOCK));
         this.registerDefaultState(this.stateDefinition.any()
-                .setValue(UP, false).setValue(DOWN, false)
-                .setValue(NORTH, false).setValue(SOUTH, false)
-                .setValue(EAST, false).setValue(WEST, false)
                 .setValue(BLOCKED_UP, false).setValue(BLOCKED_DOWN, false)
                 .setValue(BLOCKED_NORTH, false).setValue(BLOCKED_SOUTH, false)
                 .setValue(BLOCKED_EAST, false).setValue(BLOCKED_WEST, false)
@@ -71,17 +67,6 @@ public abstract class RouterBaseBlock extends Block implements SimpleWaterlogged
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(@NotNull Level level, @NotNull BlockState state, @NotNull BlockEntityType<T> type) {
         return null;
-    }
-
-    public BooleanProperty getProperty(Direction side) {
-        return switch (side) {
-            case NORTH -> NORTH;
-            case SOUTH -> SOUTH;
-            case EAST -> EAST;
-            case WEST -> WEST;
-            case UP -> UP;
-            default -> DOWN;
-        };
     }
 
     public BooleanProperty getBlockedProperty(Direction side) {
@@ -108,13 +93,6 @@ public abstract class RouterBaseBlock extends Block implements SimpleWaterlogged
 
     public boolean isBlocked(BlockState state, Direction side) {
         return state.getValue(getBlockedProperty(side));
-    }
-
-    public boolean isConnected(BlockState state, LevelAccessor world, BlockPos pos, Direction side) {
-        if (isBlocked(state, side)) return false;
-        BlockState neighbor = world.getBlockState(pos.relative(side));
-        if (!(neighbor.getBlock() instanceof RouterBaseBlock)) return false;
-        return !isBlocked(neighbor, side.getOpposite());
     }
 
     @Override
@@ -144,12 +122,6 @@ public abstract class RouterBaseBlock extends Block implements SimpleWaterlogged
                 .setValue(BLOCKED_EAST, blockedEast).setValue(BLOCKED_WEST, blockedWest)
                 .setValue(WATERLOGGED, fluidState.is(FluidTags.WATER) && fluidState.getAmount() == 8);
         return base
-                .setValue(UP, isConnected(base, world, pos, Direction.UP))
-                .setValue(DOWN, isConnected(base, world, pos, Direction.DOWN))
-                .setValue(NORTH, isConnected(base, world, pos, Direction.NORTH))
-                .setValue(SOUTH, isConnected(base, world, pos, Direction.SOUTH))
-                .setValue(EAST, isConnected(base, world, pos, Direction.EAST))
-                .setValue(WEST, isConnected(base, world, pos, Direction.WEST))
                 .setValue(MACHINE_UP, serverSide ? isMachineConnected(base, world, pos, Direction.UP) : keepMachine(oldState, MACHINE_UP))
                 .setValue(MACHINE_DOWN, serverSide ? isMachineConnected(base, world, pos, Direction.DOWN) : keepMachine(oldState, MACHINE_DOWN))
                 .setValue(MACHINE_NORTH, serverSide ? isMachineConnected(base, world, pos, Direction.NORTH) : keepMachine(oldState, MACHINE_NORTH))
@@ -163,20 +135,34 @@ public abstract class RouterBaseBlock extends Block implements SimpleWaterlogged
         if (state.getValue(WATERLOGGED)) {
             world.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
         }
-        BlockState newState = state.setValue(getProperty(facing), isConnected(state, world, pos, facing));
+        // 步骤 3.1：conns 位已删——连接边由 RouterNetwork BFS 实时判定，不再落方块属性。
         if (!world.isClientSide()) {
-            newState = newState.setValue(getMachineProperty(facing), isMachineConnected(state, world, pos, facing));
+            BlockState newState = state.setValue(getMachineProperty(facing), isMachineConnected(state, world, pos, facing));
+            return newState;
         }
-        return newState;
+        return state;
     }
 
     @Override
     public void neighborChanged(@NotNull BlockState state, @NotNull Level world, @NotNull BlockPos pos, @NotNull Block block, @NotNull BlockPos fromPos, boolean isMoving) {
         super.neighborChanged(state, world, pos, block, fromPos, isMoving);
-        BlockState newState = getState(world, pos, state);
-        if (state != newState) {
-            world.setBlockAndUpdate(pos, newState);
-            invalidateRouterCache(world, pos);
+        // 步骤 4.7（X19）：machine 位刷新合并到 tick 末——旧版每个邻居更新都立即
+        // 全态重算 + setBlockAndUpdate（一次爆炸/机器摆放触发 N 次重算 + N 次客户端同步）。
+        // 改为 scheduleTick(1) + hasScheduledTick 去重：同一 tick 内 N 次更新合并成
+        // tick 末 1 次重算。machine_* 位仅供客户端渲染模型，1 tick 延迟无功能影响
+        // （RouterNetwork 机器发现走实时 BFS，不读这些位）。
+        if (!world.isClientSide && !world.getBlockTicks().hasScheduledTick(pos, this)) {
+            world.scheduleTick(pos, this, 1);
+        }
+    }
+
+    /** 步骤 4.7（X19）：tick 末合并重算 machine 位（单次 setBlockAndUpdate）。 */
+    @Override
+    protected void tick(@NotNull BlockState state, @NotNull ServerLevel level, @NotNull BlockPos pos, @NotNull net.minecraft.util.RandomSource random) {
+        BlockState newState = getState(level, pos, state);
+        if (newState != state) {
+            level.setBlockAndUpdate(pos, newState);
+            invalidateRouterCache(level, pos);
         }
     }
 
@@ -195,9 +181,14 @@ public abstract class RouterBaseBlock extends Block implements SimpleWaterlogged
     }
 
     protected void toggleBlocked(Level world, BlockPos pos, BlockState state, Direction side) {
-        BlockState base = state.setValue(getBlockedProperty(side), !isBlocked(state, side));
-        world.setBlockAndUpdate(pos, base);
-        world.setBlockAndUpdate(pos, getState(world, pos, base));
+        // 步骤 4.7（X19，双写合一）：旧版两次 setBlockAndUpdate（先 blocked 位、
+        // 再整态重算）——同一 tick 两次客户端同步 + 两次邻居形状更新。合一为一次：
+        // 先在内存里算好最终态（保留旧 blocked 位再翻转），单次落盘。
+        BlockState flipped = state.setValue(getBlockedProperty(side), !isBlocked(state, side));
+        BlockState finalState = getState(world, pos, flipped);
+        if (finalState != state) {
+            world.setBlockAndUpdate(pos, finalState);
+        }
         BlockPos neighbor = pos.relative(side);
         BlockState neighborState = world.getBlockState(neighbor);
         if (neighborState.getBlock() instanceof RouterBaseBlock) {
@@ -216,8 +207,7 @@ public abstract class RouterBaseBlock extends Block implements SimpleWaterlogged
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(UP, DOWN, NORTH, SOUTH, EAST, WEST,
-                BLOCKED_UP, BLOCKED_DOWN, BLOCKED_NORTH, BLOCKED_SOUTH, BLOCKED_EAST, BLOCKED_WEST,
+        builder.add(BLOCKED_UP, BLOCKED_DOWN, BLOCKED_NORTH, BLOCKED_SOUTH, BLOCKED_EAST, BLOCKED_WEST,
                 MACHINE_UP, MACHINE_DOWN, MACHINE_NORTH, MACHINE_SOUTH, MACHINE_EAST, MACHINE_WEST,
                 WATERLOGGED);
     }

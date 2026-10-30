@@ -1,6 +1,8 @@
 package com.tqls.starplan.generallogistics.blocks.tileentity;
 
 import com.tqls.starplan.generallogistics.logic.PipeFilter;
+import com.tqls.starplan.generallogistics.logic.WirelessManagerTransferHandler;
+import com.tqls.starplan.generallogistics.utils.ModLog;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -164,7 +166,80 @@ public class WirelessManagerTileEntity extends BlockEntity {
         return ClientboundBlockEntityDataPacket.create(this);
     }
 
+    /**
+     * 步骤 3.3：GUI payload（频道配置）——1.20.1 {@code getChannelConfigNbt} 语义平移。
+     * {@code Filters.<0/1/2>} 子表 + {@code Mode} + {@code Faces}（extracts/outputs）。
+     */
+    public CompoundTag getChannelConfigNbt(int channel) {
+        CompoundTag cfg = new CompoundTag();
+        cfg.putInt("Channel", channel);
+        ChannelConfig c = channels.get(channel);
+        if (c != null) {
+            CompoundTag filters = new CompoundTag();
+            for (int i = 0; i < 3; i++) {
+                filters.put(String.valueOf(i), c.filters[i].save(new CompoundTag(), level != null ? level.registryAccess() : null));
+            }
+            cfg.put("Filters", filters);
+            cfg.putInt("Mode", c.transferMode);
+        }
+        cfg.put("Faces", facesTag(channel));
+        return cfg;
+    }
+
+    /**
+     * 步骤 3.5（X34 顺手项）：按 1.20.1 {@code applyChannelConfig} 语义回写频道过滤/模式。
+     */
+    public void applyChannelConfig(int channel, CompoundTag cfg) {
+        if (channel < 1 || channel > 64) return;
+        ChannelConfig c = ensureChannel(channel);
+        CompoundTag filters = cfg.getCompound("Filters");
+        for (int i = 0; i < 3; i++) {
+            if (filters.contains(String.valueOf(i), Tag.TAG_COMPOUND)) {
+                c.filters[i].load(filters.getCompound(String.valueOf(i)), level != null ? level.registryAccess() : null);
+            }
+        }
+        if (cfg.contains("Mode")) {
+            c.transferMode = Math.max(0, Math.min(2, cfg.getInt("Mode")));
+        }
+        setChanged();
+    }
+
+    private ListTag facesTag(int channel) {
+        ListTag faces = new ListTag();
+        ChannelConfig c = channels.get(channel);
+        if (c == null) return faces;
+        for (FaceRef ref : c.extracts) {
+            CompoundTag e = new CompoundTag();
+            e.putLong("P", ref.pos.asLong());
+            e.putString("S", ref.side.getName());
+            e.putBoolean("E", true);
+            faces.add(e);
+        }
+        for (FaceRef ref : c.outputs) {
+            CompoundTag e = new CompoundTag();
+            e.putLong("P", ref.pos.asLong());
+            e.putString("S", ref.side.getName());
+            e.putBoolean("E", false);
+            faces.add(e);
+        }
+        return faces;
+    }
+
+    /**
+     * 步骤 3.4（X10 第三断）：无线引擎唯一入口——每 tick 对每个有源频道跑一次
+     * {@link WirelessManagerTransferHandler#runChannel}。预算/退避属阶段 4（X18 模式）。
+     */
     public static void serverTick(Level level, BlockPos pos, BlockState state, WirelessManagerTileEntity te) {
+        if (level.isClientSide || te.channels.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<Integer, ChannelConfig> entry : te.channels.entrySet()) {
+            try {
+                WirelessManagerTransferHandler.runChannel(level, pos, te, entry.getKey(), entry.getValue());
+            } catch (Throwable t) {
+                ModLog.LOGGER.warn("Wireless channel {} pass failed at {}", entry.getKey(), pos, t);
+            }
+        }
     }
 
     public static class FaceRef {

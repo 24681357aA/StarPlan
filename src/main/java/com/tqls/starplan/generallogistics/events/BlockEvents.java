@@ -1,5 +1,6 @@
 package com.tqls.starplan.generallogistics.events;
 
+import com.tqls.starplan.StarPlan;
 import com.tqls.starplan.generallogistics.GLRegistries;
 import com.tqls.starplan.generallogistics.blocks.PipeBlock;
 import com.tqls.starplan.generallogistics.blocks.RouterBaseBlock;
@@ -204,7 +205,7 @@ public class BlockEvents {
             } else if (level instanceof ServerLevel && RouterGhostStorage.get((ServerLevel) level).has(pos)) {
                 if (!level.isClientSide()) {
                     serverLevel = (ServerLevel) level;
-                    revealRouter(serverLevel, pos);
+                    revealRouter(serverLevel, pos, player);
                 }
                 event.setUseBlock(TriState.FALSE);
                 event.setUseItem(TriState.FALSE);
@@ -219,7 +220,7 @@ public class BlockEvents {
                     double dist = eye.distanceTo(hit);
                     BlockPos ghostPos = findGhostOnRay(serverLevel, eye, hit.subtract(eye).normalize(), dist, 0.3D);
                     if (ghostPos != null) {
-                        revealRouter(serverLevel, ghostPos);
+                        revealRouter(serverLevel, ghostPos, player);
                         event.setUseBlock(TriState.FALSE);
                         event.setUseItem(TriState.FALSE);
                         event.setCancellationResult(InteractionResult.SUCCESS);
@@ -267,7 +268,7 @@ public class BlockEvents {
                     Vec3 look = player.getLookAngle();
                     BlockPos ghostPos = findGhostOnRay(serverLevel, eye, look, GHOST_REACH, 0.0D);
                     if (ghostPos != null) {
-                        revealRouter(serverLevel, ghostPos);
+                        revealRouter(serverLevel, ghostPos, event.getEntity());
                         event.setCanceled(true);
                         event.setCancellationResult(InteractionResult.SUCCESS);
                     }
@@ -320,28 +321,56 @@ public class BlockEvents {
         }
     }
 
-    private static void revealRouter(ServerLevel level, BlockPos pos) {
+    /**
+     * ghost 还原（步骤 3.0b，X9 前半 + 3.0c/X2）。重建逻辑随 3.2 恢复注册一并解封；
+     * 清障条件收紧：仅当现方块是 starplan 方块或空气才允许清除，普通玩家方块
+     * （其他 mod / 原版建筑方块）拒绝还原并提示，ghost 数据保留不丢。
+     */
+    private static void revealRouter(ServerLevel level, BlockPos pos, @Nullable Player player) {
         RouterGhostStorage storage = RouterGhostStorage.get(level);
-        RouterGhostStorage.GhostData ghost = storage.remove(pos);
-        if (ghost != null) {
-            if (!level.getBlockState(pos).isAir()) {
-                level.destroyBlock(pos, true);
-            }
-            // C 方案：路由器方块暂摘除注册（GLRegistries.ROUTER 已删），无法从 ghost 重建实体路由器。
-            // 仅失效组缓存 + 广播幽灵同步（该位置方块若被上面 destroyBlock 清掉则留空气）。
-            // 治本（A/B）恢复 4 路由方块注册后，还原下方被注释的重建逻辑：
-            //   RouterBaseBlock router = GLRegistries.ROUTER.get();
-            //   BlockState state = router.defaultBlockState();
-            //   for (Direction dir : Direction.values()) state = state.setValue(router.getBlockedProperty(dir), ghost.isBlocked(dir));
-            //   level.setBlock(pos, state, 3);
-            //   RouterTileEntity te = new RouterTileEntity(null, pos, state);
-            //   te.load(ghost.getTeTag());
-            //   level.setBlockEntity(te);
-            //   level.setBlockAndUpdate(pos, router.refreshState(level, pos, state));
-            //   ... 刷新 6 邻居 refreshState + te.syncData() ...
-            RouterNetwork.invalidateGroupCaches(level, pos);
-            broadcastGhosts(level);
+        RouterGhostStorage.GhostData ghost = storage.get(pos);
+        if (ghost == null) {
+            return;
         }
+        BlockState current = level.getBlockState(pos);
+        if (!current.isAir()) {
+            boolean starplan = StarPlan.MODID.equals(
+                    net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(current.getBlock()).getNamespace());
+            if (!starplan) {
+                if (player != null) {
+                    player.displayClientMessage(Component.translatable("msg.general_logistics.reveal_blocked"), true);
+                }
+                return;
+            }
+            // starplan 方块占据 ghost 位（异常放置/旧档残留）：清障后从 ghost 重建
+            level.destroyBlock(pos, true);
+        }
+        storage.remove(pos);
+        RouterBaseBlock router = GLRegistries.ROUTER.get();
+        BlockState state = router.defaultBlockState();
+        for (Direction dir : Direction.values()) {
+            state = state.setValue(router.getBlockedProperty(dir), ghost.isBlocked(dir));
+        }
+        level.setBlock(pos, state, 3);
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be instanceof RouterTileEntity te) {
+            // 步骤 3.0c（X2）：显式传 level.registryAccess()，避免新建 TE 的
+            // level 尚未就绪时 PipeFilter.load 收到 null provider 即 NPE。
+            te.loadAdditional(ghost.getTeTag(), level.registryAccess());
+            te.setChanged();
+            te.syncData();
+        }
+        // 重算本方块 machine/连接位，并刷新 6 邻居的连接位
+        level.setBlockAndUpdate(pos, router.refreshState(level, pos, level.getBlockState(pos)));
+        for (Direction dir : Direction.values()) {
+            BlockPos npos = pos.relative(dir);
+            BlockState nstate = level.getBlockState(npos);
+            if (nstate.getBlock() instanceof RouterBaseBlock neighbor) {
+                level.setBlockAndUpdate(npos, neighbor.refreshState(level, npos, nstate));
+            }
+        }
+        RouterNetwork.invalidateGroupCaches(level, pos);
+        broadcastGhosts(level);
     }
 
     private static void broadcastGhosts(ServerLevel level) {
@@ -389,25 +418,37 @@ public class BlockEvents {
 
     private void onPipeClick(PlayerInteractEvent.RightClickBlock event) {
         Level level = event.getLevel();
+        // 步骤 1.2（X3）：双端守卫——RightClickBlock 双端都派发，状态变更只允许服务端执行，
+        // 否则客户端会在客户端 Level 上 setBlockAndUpdate/建客户端 BE，双端各自用本地
+        // getSelection/isShiftKeyDown 重算 → 持久 desync。客户端反馈走 S→C 同步（步骤 1.3/1.4）。
+        if (level.isClientSide()) {
+            return;
+        }
         BlockState state = level.getBlockState(event.getPos());
-        Block var5 = state.getBlock();
-        if (var5 instanceof PipeBlock pipe) {
+        if (state.getBlock() instanceof PipeBlock pipe) {
             Player player = event.getEntity();
+            // 面选择：先走射线选面；选不中（连接位 false 的断开面，MAX_VALUE 自锁）时用
+            // hit 面兜底（X7②），使 onWrenchClicked 的 side==null 恢复分支重新可达。
             Direction side = pipe.getSelection(state, level, event.getPos(), player).key();
-            if (side != null) {
-                ItemStack held = player.getItemInHand(event.getHand());
-                boolean shiftWrench = player.isShiftKeyDown() && WrenchItem.isWrench(held);
-                if (!shiftWrench && pipe.isExtracting(level, event.getPos(), side) && player instanceof ServerPlayer serverPlayer) {
-                    openFilterGui(serverPlayer, event, side);
-                } else {
-                    InteractionResult result = pipe.onPipeSideForceActivated(state, level, event.getPos(), player, event.getHand(), event.getHitVec(), side);
+            if (side == null) {
+                side = event.getHitVec().getDirection();
+            }
+            ItemStack held = player.getItemInHand(event.getHand());
+            if (WrenchItem.isWrench(held)) {
+                if (player instanceof ServerPlayer serverPlayer && level instanceof ServerLevel serverLevel) {
+                    InteractionResult result = pipe.onWrenchClicked(state, level, event.getPos(), player, event.getHand(), event.getHitVec(), side);
                     if (result.consumesAction()) {
-                        event.setUseBlock(TriState.FALSE);
-                        event.setUseItem(TriState.FALSE);
-                        event.setCancellationResult(result);
-                        event.setCanceled(true);
+                        // 扳手成功 → 粒子反馈（X4③，复用工厂扳手的既有效果）
+                        spawnFaceParticles(serverLevel, event.getPos(), side, pipe.isExtracting(level, event.getPos(), side));
                     }
                 }
+                // GUI 分支与扳手分支都无条件吞掉本次交互（保持双端预测一致，对照 openFilterGui）
+                event.setUseBlock(TriState.FALSE);
+                event.setUseItem(TriState.FALSE);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+                event.setCanceled(true);
+            } else if (pipe.isExtracting(level, event.getPos(), side) && player instanceof ServerPlayer serverPlayer) {
+                openFilterGui(serverPlayer, event, side);
             }
         }
     }

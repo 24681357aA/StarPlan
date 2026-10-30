@@ -1,5 +1,6 @@
 package com.tqls.starplan.generallogistics.network;
 
+import com.tqls.starplan.StarPlan;
 import com.tqls.starplan.generallogistics.blocks.tileentity.WirelessManagerTileEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -14,7 +15,7 @@ import org.jetbrains.annotations.NotNull;
 
 public record SyncWirelessChannelPacket(int channel) implements CustomPacketPayload {
     public static final Type<SyncWirelessChannelPacket> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath("general_logistics", "sync_wireless_channel"));
+            ResourceLocation.fromNamespaceAndPath(StarPlan.MODID, "sync_wireless_channel"));
 
     public static final StreamCodec<FriendlyByteBuf, SyncWirelessChannelPacket> STREAM_CODEC =
         StreamCodec.ofMember(SyncWirelessChannelPacket::write, SyncWirelessChannelPacket::decode);

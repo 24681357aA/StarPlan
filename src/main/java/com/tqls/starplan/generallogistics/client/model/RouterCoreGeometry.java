@@ -1,22 +1,13 @@
 package com.tqls.starplan.generallogistics.client.model;
 
-import java.util.function.Function;
-import net.minecraft.client.renderer.block.model.ItemOverrides;
-import net.minecraft.client.resources.model.BakedModel;
-import net.minecraft.client.resources.model.ModelBaker;
-import net.minecraft.client.resources.model.ModelState;
-import net.minecraft.resources.ResourceLocation;
-import net.neoforged.neoforge.client.model.geometry.IGeometryBakingContext;
-import net.neoforged.neoforge.client.model.geometry.IUnbakedGeometry;
-import org.jetbrains.annotations.NotNull;
-
-public class RouterCoreGeometry implements IUnbakedGeometry<RouterCoreGeometry> {
-    @Override
-    public @NotNull BakedModel bake(@NotNull IGeometryBakingContext context, @NotNull ModelBaker baker, @NotNull Function<net.minecraft.client.resources.model.Material, net.minecraft.client.renderer.texture.TextureAtlasSprite> spriteGetter, @NotNull ModelState modelState, @NotNull ItemOverrides overrides) {
-        return null;
-    }
-
-    @Override
-    public void resolveParents(@NotNull Function<ResourceLocation, net.minecraft.client.resources.model.UnbakedModel> modelGetter, @NotNull IGeometryBakingContext context) {
+/**
+ * @deprecated 已废弃（2026-10-25）：原 {@code IUnbakedGeometry} 委托实现随
+ * {@link RouterCoreLoader} 一并废弃（自引用递归导致 StackOverflowError → mod broken state，
+ * 见 trae/GL_卡住不加载_问题分析_2026-10-25.md §4.1）。三个 {@code *_core.json} 已还原为
+ * 纯 vanilla 模型，无需自定义几何。全仓无引用，可安全删除。
+ */
+@Deprecated(forRemoval = true)
+public final class RouterCoreGeometry {
+    private RouterCoreGeometry() {
     }
 }

@@ -1,5 +1,6 @@
 {
   "itemGroup.starplan": "General Logistics",
+  "itemGroup.starplan.general_logistics": "General Logistics",
   "block.starplan.item_pipe": "Item Pipe",
   "block.starplan.fluid_pipe": "Fluid Pipe",
   "block.starplan.gas_pipe": "Gas Pipe",
@@ -85,6 +86,7 @@
   "item.starplan.ghost_wrench": "Ghost Wrench",
   "tooltip.general_logistics.ghost_wrench": "Right-click a router to hide it as a projection. The position becomes air and accepts any block except General Logistics blocks (those are destroyed and dropped). At least one physical router must remain per group. Right-click the projection again to restore.",
   "msg.general_logistics.hide_denied": "Cannot hide: at least one physical router must remain in the group.",
+  "msg.general_logistics.reveal_blocked": "Cannot restore here: the position is occupied by a non-GL block.",
   "block.starplan.wireless_connector": "Wireless Connector",
   "gui.general_logistics.wireless_title": "Wireless Connector",
   "gui.general_logistics.wireless_sub": "Channel · %s",

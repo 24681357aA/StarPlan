@@ -1,5 +1,6 @@
 package com.tqls.starplan.generallogistics.network;
 
+import com.tqls.starplan.StarPlan;
 import com.tqls.starplan.generallogistics.blocks.tileentity.WirelessManagerTileEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -18,7 +19,7 @@ import java.util.List;
 
 public record SyncWrenchBatchFacePacket(List<BlockPos> positions, Direction face, boolean blocked) implements CustomPacketPayload {
     public static final Type<SyncWrenchBatchFacePacket> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath("general_logistics", "sync_wrench_batch_face"));
+            ResourceLocation.fromNamespaceAndPath(StarPlan.MODID, "sync_wrench_batch_face"));
 
     public static final StreamCodec<FriendlyByteBuf, SyncWrenchBatchFacePacket> STREAM_CODEC =
         StreamCodec.ofMember(SyncWrenchBatchFacePacket::write, SyncWrenchBatchFacePacket::decode);

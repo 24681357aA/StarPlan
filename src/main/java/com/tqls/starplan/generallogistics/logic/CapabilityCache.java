@@ -60,8 +60,10 @@ public final class CapabilityCache {
         if (level == null || pos == null) {
             return null;
         }
+        // 步骤 4.1（X16 对照锚点）：未加载区块直接返回 null，不同步加载、不解析、不缓存。
+        // 旧版 !isLoaded 时仍强 resolve——同步加载区块正是 TPS 尖峰根因之一。
         if (level.isClientSide || !level.isLoaded(pos)) {
-            return resolve(level, level.getBlockEntity(pos), facing, type);
+            return null;
         }
 
         Map<Long, Map<Long, CapEntry[]>> dimCache = CACHE.computeIfAbsent(level, k -> new ConcurrentHashMap<>());

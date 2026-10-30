@@ -3,6 +3,7 @@ package com.tqls.starplan.generallogistics.blocks.tileentity;
 import com.tqls.starplan.generallogistics.logic.CapabilityCache;
 import com.tqls.starplan.generallogistics.logic.PipeFilter;
 import com.tqls.starplan.generallogistics.logic.RouterNetwork;
+import com.tqls.starplan.generallogistics.utils.ModLog;
 import mekanism.api.Action;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.IChemicalHandler;
@@ -87,6 +88,13 @@ public class RouterTileEntity extends BlockEntity {
 
     public void invalidateGroup() { lastGroup = null; }
 
+    /**
+     * 步骤 3.0c（X2）：危险重载——{@code this.level} 未就绪（ghost 还原路径先 new 再 load）
+     * 时 provider 为 null，PipeFilter.load 解析 ItemStack 即 NPE。ghost 还原已改走
+     * {@link #loadAdditional(CompoundTag, HolderLookup.Provider)} 显式传
+     * {@code level.registryAccess()}；保留本方法仅为序列化框架兼容，勿在新代码调用。
+     */
+    @Deprecated
     public void load(CompoundTag tag) {
         loadAdditional(tag, level != null ? level.registryAccess() : null);
     }
@@ -161,11 +169,22 @@ public class RouterTileEntity extends BlockEntity {
                     Level w = machineLevel(m);
                     if (w != null) {
                         IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
-                        if (h != null) s = h.insertItem(0, s, simulate);
+                        // t3 守恒修复（G3 附带）：原为 h.insertItem(0, ...) 只投第 0 槽，
+                        // 其余槽全空的目标（如 Inventory 大箱早期 mod 实现）会被误判拒收。
+                        // 改为逐槽转发，与 GL 引擎 insertInto 语义一致。
+                        if (h != null) {
+                            for (int targetSlot = 0; targetSlot < h.getSlots() && !s.isEmpty(); targetSlot++) {
+                                s = h.insertItem(targetSlot, s, simulate);
+                            }
+                        }
                     }
                 }
                 return s;
             }
+            // t3 守恒修复（附带）：模式 1/2 转发链未实现，物品在输入面被原样拒收。
+            // 拒收本身守恒（物品留原处），但打 warn 标记该功能缺口，防"配了不生效"静默。
+            ModLog.LOGGER.warn("[GL] router item input mode {} not implemented at {} — insert rejected",
+                    inputTransferMode, getBlockPos().toShortString());
             return stack;
         }
         @Override
@@ -237,7 +256,28 @@ public class RouterTileEntity extends BlockEntity {
         public @NotNull ChemicalStack insertChemical(ChemicalStack stack, @NotNull Action action) {
             if (stack.isEmpty()) return ChemicalStack.EMPTY;
             if (!inputFilters[2].matchesChemical(stack)) return stack;
-            return ChemicalStack.EMPTY;
+            // t3 守恒修复（G3，原缺陷 :244-248）：过滤匹配后原样 return EMPTY（=声称全部
+            // 接受）但无任何转发——化学品进路由器即凭空消失。现在对齐同类
+            // RouterItemHandler/RouterFluidHandler：按 CAP_CHEMICAL 机器列表逐个真转发，
+            // 返回未接收余量（余量留在调用方，谁调用谁负责，不静默吞）。
+            refreshIfNeeded();
+            List<RouterNetwork.Machine> list = new ArrayList<>();
+            for (RouterNetwork.Machine m : machines) {
+                if ((m.caps & RouterNetwork.CAP_CHEMICAL) != 0) list.add(m);
+            }
+            ChemicalStack remaining = stack.copy();
+            for (RouterNetwork.Machine m : list) {
+                Level w = machineLevel(m);
+                if (w != null) {
+                    Object hObj = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
+                    if (hObj instanceof IChemicalHandler h) {
+                        ChemicalStack left = h.insertChemical(remaining, action);
+                        remaining = left;
+                        if (remaining.isEmpty()) break;
+                    }
+                }
+            }
+            return remaining;
         }
         @Override
         public @NotNull ChemicalStack extractChemical(long amount, @NotNull Action action) { return ChemicalStack.EMPTY; }

@@ -1,11 +1,15 @@
 package com.tqls.starplan.generallogistics.blocks.tileentity;
 
+import com.tqls.starplan.generallogistics.GLRegistries;
+import com.tqls.starplan.generallogistics.logic.PipeConfigSchema;
 import com.tqls.starplan.generallogistics.logic.PipeFilter;
+import com.tqls.starplan.generallogistics.utils.ModLog;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
@@ -25,11 +29,20 @@ public class UniversalPipeTileEntity extends PipeTileEntity implements IItemHand
 
     private final PipeFilter[] filters = new PipeFilter[3];
 
-    public UniversalPipeTileEntity(@Nullable BlockPos pos, @Nullable BlockState state) {
-        super(null, pos, state);
+    /**
+     * 主构造器：由注册工厂以真实 BE type 调用（{@code super(type,…)} 修复旧实现在构造器里传 null
+     * type、首次建实体即 NPE 的缺陷，X1）。
+     */
+    public UniversalPipeTileEntity(@NotNull BlockEntityType<?> type, BlockPos pos, BlockState state) {
+        super(type, pos, state);
         for (int i = 0; i < filters.length; i++) {
             filters[i] = new PipeFilter();
         }
+    }
+
+    /** 兼容旧签名（方块 createTileEntity 等既有调用点）；委托到真实 BE type。 */
+    public UniversalPipeTileEntity(@Nullable BlockPos pos, @Nullable BlockState state) {
+        this(GLRegistries.UNIVERSAL_PIPE_BE.get(), pos, state);
     }
 
     public PipeFilter getFilter(int type) {
@@ -142,9 +155,43 @@ public class UniversalPipeTileEntity extends PipeTileEntity implements IItemHand
     @Nullable
     @Override
     public CompoundTag getConfigNbt() {
-        CompoundTag cfg = new CompoundTag();
-        filters[TYPE_ITEM].save(cfg, level != null ? level.registryAccess() : null);
-        cfg.putInt("TransferMode", transferMode);
+        // 步骤 1.7b（X14）：三套过滤器齐备导出（旧实现只导出 filters[0]，流体/气体页
+        // 打开 GUI 时拿不到服务端现值）。统一 schema：{GLConfigVersion, TransferMode, Filters:{0,1,2}}。
+        HolderLookup.Provider provider = level != null ? level.registryAccess() : null;
+        CompoundTag cfg = PipeConfigSchema.newConfig(transferMode);
+        for (int i = 0; i < filters.length; i++) {
+            PipeConfigSchema.putFilter(cfg, i, filters[i].save(new CompoundTag(), provider));
+        }
         return cfg;
+    }
+
+    /**
+     * 步骤 1.7b：覆写基类 {@code applyConfig}——旧继承实现把整包写进基类 {@code filter}，
+     * 而引擎读的是 {@link #filterFor}（{@code filters[0/1/2]}），GUI 改动永远不生效。
+     * 统一 schema 下按 {@code Filters.0/1/2} 分发到对应过滤器；缺失下标保持现值。
+     */
+    @Override
+    public void applyConfig(CompoundTag cfg) {
+        if (cfg == null) {
+            return;
+        }
+        PipeConfigSchema.warnIfUnknownVersion(cfg);
+        HolderLookup.Provider provider = level != null ? level.registryAccess() : null;
+        if (PipeConfigSchema.hasFilters(cfg)) {
+            for (int i = 0; i < filters.length; i++) {
+                CompoundTag filterTag = PipeConfigSchema.filter(cfg, i);
+                if (filterTag != null) {
+                    filters[i].load(filterTag, provider);
+                }
+            }
+        } else {
+            ModLog.LOGGER.debug("[GL] universal pipe applyConfig at {} ignored config without Filters sub-compound", getBlockPos());
+        }
+        if (cfg.contains(PipeConfigSchema.KEY_TRANSFER_MODE)) {
+            transferMode = PipeConfigSchema.clampTransferMode(cfg.getInt(PipeConfigSchema.KEY_TRANSFER_MODE));
+        }
+        setChanged();
+        // 与基类一致：GUI 写回后立即下发客户端（步骤 1.3，X4①）。
+        syncData();
     }
 }

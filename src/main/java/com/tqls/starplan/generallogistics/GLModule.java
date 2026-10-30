@@ -3,6 +3,8 @@ package com.tqls.starplan.generallogistics;
 import com.tqls.starplan.StarPlan;
 import com.tqls.starplan.generallogistics.events.BlockEvents;
 import com.tqls.starplan.generallogistics.logic.PipeTransferHandler;
+import com.tqls.starplan.generallogistics.logic.RouterNetwork;
+import com.tqls.starplan.generallogistics.logic.RouterWirelessStorage;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
@@ -58,6 +60,19 @@ public class GLModule {
         NeoForge.EVENT_BUS.addListener((LevelEvent.Unload evt) -> {
             if (evt.getLevel() instanceof ServerLevel serverLevel) {
                 PipeTransferHandler.unloadLevel(serverLevel);
+                // 步骤 4.6（X25）：路由组缓存同样按维度清理——旧版漏掉 RouterNetwork，
+                // 维度卸载后 CachedGroup 里持有失效 Level 引用（泄漏 + 过期组残留）。
+                RouterNetwork.unloadDimension(serverLevel.dimension());
+            }
+        });
+        // 步骤 3.4（X10）：服务器启动即加载 overworld 单一无线 SavedData（懒加载兜底存在，
+        // 这里显式预热并留启动日志，频道断线问题排查有锚点）
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartingEvent evt) -> {
+            try {
+                RouterWirelessStorage storage = RouterWirelessStorage.get(evt.getServer().overworld());
+                log.info("GLModule: wireless channels loaded at startup: {}", storage.allChannels().size());
+            } catch (Throwable t) {
+                log.warn("GLModule: failed to preload wireless storage", t);
             }
         });
         // 登录 / 换维 → 推送幽灵隐藏 + 无线频道同步到该玩家

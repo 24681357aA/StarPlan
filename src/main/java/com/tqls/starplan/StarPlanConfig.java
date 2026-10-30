@@ -15,10 +15,9 @@ public class StarPlanConfig {
             .comment("Whether to log the dirt block on common setup")
             .define("logDirtBlock", true);
 
-    public static final ModConfigSpec.BooleanValue GL_ENABLED = BUILDER
-            .comment("Enable General Logistics module (default off for isolation; other modules unaffected)")
-            .define("generallogistics.enabled", false);
-
+    // 步骤 4.8（X23）：GL_ENABLED 死配置已删除（开放项 5 默认案）——
+    // GLModule 构造器无条件注册（GL 常开是既成事实），配置项从未被读取。
+    // 注意：Toml 文件里的 generallogistics.enabled 旧键由 NeoForge 静默忽略，无需迁移。
 
     public static final ModConfigSpec.IntValue MAGIC_NUMBER = BUILDER
             .comment("A magic number")

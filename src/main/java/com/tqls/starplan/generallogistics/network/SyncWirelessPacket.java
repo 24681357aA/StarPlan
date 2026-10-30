@@ -1,5 +1,6 @@
 package com.tqls.starplan.generallogistics.network;
 
+import com.tqls.starplan.StarPlan;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -10,7 +11,7 @@ import org.jetbrains.annotations.NotNull;
 
 public record SyncWirelessPacket(CompoundTag data) implements CustomPacketPayload {
     public static final Type<SyncWirelessPacket> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath("general_logistics", "sync_wireless"));
+            ResourceLocation.fromNamespaceAndPath(StarPlan.MODID, "sync_wireless"));
 
     public static final StreamCodec<FriendlyByteBuf, SyncWirelessPacket> STREAM_CODEC =
         StreamCodec.ofMember(SyncWirelessPacket::write, SyncWirelessPacket::decode);

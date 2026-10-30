@@ -1,5 +1,6 @@
 package com.tqls.starplan.generallogistics.client.gui;
 
+import com.tqls.starplan.generallogistics.blocks.tileentity.RouterTileEntity;
 import com.tqls.starplan.generallogistics.network.GuiPayloads;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -11,6 +12,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
 import org.jetbrains.annotations.NotNull;
 
@@ -74,7 +76,18 @@ public class RouterMenu extends AbstractContainerMenu {
     }
 
     @Override
-    public boolean stillValid(@NotNull Player player) { return true; }
+    public boolean stillValid(@NotNull Player player) {
+        // 步骤 3.3（X6 后半，阶段 3 范围）：与 PipeMenu 同款三重判定——
+        // 区块已加载 + 距离 ≤8 格 + 目标方块仍是路由器实体。
+        Level level = player.level();
+        if (!level.isLoaded(pos)) {
+            return false;
+        }
+        if (player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > 64.0D) {
+            return false;
+        }
+        return level.getBlockEntity(pos) instanceof RouterTileEntity;
+    }
     
     @Override
     public @NotNull ItemStack quickMoveStack(@NotNull Player player, int index) { return ItemStack.EMPTY; }

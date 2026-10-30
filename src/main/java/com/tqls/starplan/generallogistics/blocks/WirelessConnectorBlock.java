@@ -1,23 +1,38 @@
 package com.tqls.starplan.generallogistics.blocks;
 
+import com.tqls.starplan.generallogistics.GLRegistries;
 import com.tqls.starplan.generallogistics.blocks.tileentity.WirelessConnectorTileEntity;
+import com.tqls.starplan.generallogistics.client.gui.WirelessConnectorMenu;
+import com.tqls.starplan.generallogistics.items.WrenchItem;
 import com.tqls.starplan.generallogistics.logic.RouterNetwork;
 import com.tqls.starplan.generallogistics.logic.RouterWirelessStorage;
+import com.tqls.starplan.generallogistics.network.GuiPayloads;
 import com.tqls.starplan.generallogistics.utils.GasUtils;
 import com.tqls.starplan.generallogistics.utils.MekanismUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 无线连接器方块（S7，Q1 保留跨区）。把本方块按 {@code channel} 拉进同一组
@@ -27,7 +42,7 @@ public class WirelessConnectorBlock extends RouterBaseBlock {
     @Nullable
     @Override
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
-        return new WirelessConnectorTileEntity(pos, state);
+        return new WirelessConnectorTileEntity(GLRegistries.WIRELESS_CONNECTOR_BE.get(), pos, state);
     }
 
     @Override
@@ -60,9 +75,50 @@ public class WirelessConnectorBlock extends RouterBaseBlock {
         }
     }
 
-    /** 右键 → P5 打开无线频道配置 GUI。P0b 返回 PASS。 */
-    public InteractionResult use(BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+    /**
+     * 步骤 3.3（X11）：手持管道扳手点面 = 阻断/解封该面（1.20.1 语义平移）。
+     * 工厂扳手（无线面绑定）由 {@code BlockEvents.onFactoryWrenchClick} 先行分派。
+     */
+    @Override
+    protected @NotNull ItemInteractionResult useItemOn(@NotNull ItemStack stack, @NotNull BlockState state, @NotNull Level world, @NotNull BlockPos pos, @NotNull Player player, @NotNull InteractionHand hand, @NotNull BlockHitResult hit) {
+        if (WrenchItem.isWrench(stack)) {
+            this.toggleBlocked(world, pos, state, hit.getDirection());
+            return ItemInteractionResult.sidedSuccess(world.isClientSide());
+        }
+        return super.useItemOn(stack, state, world, pos, player, hand, hit);
+    }
+
+    /** 步骤 3.3（X11）：空手右键 → 打开无线频道配置 GUI（{@code WirelessConnectorMenu} 已注册）。 */
+    @Override
+    protected @NotNull InteractionResult useWithoutItem(@NotNull BlockState state, @NotNull Level world, @NotNull BlockPos pos, @NotNull Player player, @NotNull BlockHitResult hit) {
+        if (player.getItemInHand(InteractionHand.MAIN_HAND).isEmpty()) {
+            if (!world.isClientSide && player instanceof ServerPlayer serverPlayer && world instanceof ServerLevel serverLevel) {
+                openConnectorGui(serverPlayer, serverLevel, pos);
+            }
+            return InteractionResult.sidedSuccess(world.isClientSide());
+        }
         return InteractionResult.PASS;
+    }
+
+    /** 打开连接器 GUI：下发当前频道 + 全频道列表（1.20.1 openGui 语义平移）。 */
+    private static void openConnectorGui(ServerPlayer player, ServerLevel level, final BlockPos pos) {
+        BlockEntity be = level.getBlockEntity(pos);
+        WirelessConnectorTileEntity te = be instanceof WirelessConnectorTileEntity wte ? wte : null;
+        final String channel = te == null ? "" : te.getChannelRaw();
+        final List<String> channels = new ArrayList<>(RouterWirelessStorage.get(level).allChannels());
+        player.openMenu(new MenuProvider() {
+            @Override
+            public @NotNull Component getDisplayName() {
+                return Component.translatable("gui.general_logistics.wireless_title");
+            }
+            @Override
+            public AbstractContainerMenu createMenu(int id, @NotNull Inventory inv, @NotNull Player p) {
+                return new WirelessConnectorMenu(id, inv, pos, channel, channels);
+            }
+        }, buf -> {
+            buf.writeBlockPos(pos);
+            GuiPayloads.writeNbt(buf, WirelessConnectorMenu.buildPayload(channel, channels));
+        });
     }
 
     @Override
@@ -72,6 +128,8 @@ public class WirelessConnectorBlock extends RouterBaseBlock {
             BlockEntity be = world.getBlockEntity(pos);
             WirelessConnectorTileEntity te = be instanceof WirelessConnectorTileEntity ? (WirelessConnectorTileEntity) be : null;
             RouterWirelessStorage.get(serverLevel).setChannel(new RouterNetwork.DimPos(serverLevel, pos), te == null ? null : te.getChannel());
+            // 步骤 3.4：频道注册变化 → 全服广播（1.20.1 平移），客户端列表保持新鲜
+            com.tqls.starplan.generallogistics.events.BlockEvents.broadcastWireless(serverLevel);
         }
     }
 
@@ -80,6 +138,7 @@ public class WirelessConnectorBlock extends RouterBaseBlock {
         super.onRemove(state, world, pos, newState, isMoving);
         if (!state.is(newState.getBlock()) && !world.isClientSide && world instanceof ServerLevel serverLevel) {
             RouterWirelessStorage.get(serverLevel).remove(new RouterNetwork.DimPos(serverLevel, pos));
+            com.tqls.starplan.generallogistics.events.BlockEvents.broadcastWireless(serverLevel);
         }
     }
 }

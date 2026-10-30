@@ -51,13 +51,16 @@ public class WirelessConnectorScreen extends AbstractContainerScreen<WirelessCon
         
         int x = (this.width - this.imageWidth) / 2;
         int y = (this.height - this.imageHeight) / 2;
-        gg.blit(TEXTURE, x, y, 0, 0, this.imageWidth, this.imageHeight);
+        // 9 参 blit 显式纹理尺寸（256×360）：7 参版本硬编码 256×256 基准，
+        // v=360/256>1 超界 + REPEAT 回卷导致下半区重复显示上半区（t1 核实定论）。
+        gg.blit(TEXTURE, x, y, 0, 0, this.imageWidth, this.imageHeight, GUI_WIDTH, GUI_HEIGHT);
     }
 
     @Override
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
-        gg.drawString(this.font, this.title, this.titleLabelX, 6, 0x404040, false);
-        gg.drawString(this.font, this.playerInventoryTitle, 8, this.imageHeight - 96 + 2, 0x404040);
+        // 背景贴图为深色面板（t2 重绘），标签用浅色保证可读。
+        gg.drawString(this.font, this.title, this.titleLabelX, 6, 0xE8E8E8, false);
+        gg.drawString(this.font, this.playerInventoryTitle, 8, this.imageHeight - 96 + 2, 0xE8E8E8);
     }
 
     @Override

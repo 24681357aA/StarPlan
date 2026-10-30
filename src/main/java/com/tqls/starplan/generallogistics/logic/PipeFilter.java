@@ -48,7 +48,8 @@ public class PipeFilter {
     }
 
     public void setMode(int mode) {
-        this.mode = mode;
+        // 步骤 4.9（X32）：FilterMode 钳位到 [0,1]——非法值（损坏 NBT/越权包）落到 LIST。
+        this.mode = (mode == MODE_TAG) ? MODE_TAG : MODE_LIST;
     }
 
     public boolean isBlacklist() {
@@ -195,7 +196,9 @@ public class PipeFilter {
     }
 
     public void load(CompoundTag tag, HolderLookup.Provider lookupProvider) {
-        mode = tag.getInt("FilterMode");
+        // 步骤 4.9（X32）：读档钳位——getInt 缺键返回 0（LIST，兼容旧档），
+        // 损坏/越权值经 setMode 落回 LIST。
+        setMode(tag.getInt("FilterMode"));
         blacklist = !tag.contains("Blacklist") || tag.getBoolean("Blacklist");
         ignoreNbt = !tag.contains("IgnoreNbt") || tag.getBoolean("IgnoreNbt");
         ignoreDurability = !tag.contains("IgnoreDurability") || tag.getBoolean("IgnoreDurability");

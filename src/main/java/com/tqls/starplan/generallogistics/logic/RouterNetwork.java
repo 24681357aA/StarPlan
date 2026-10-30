@@ -1,5 +1,6 @@
 package com.tqls.starplan.generallogistics.logic;
 
+import com.tqls.starplan.generallogistics.blocks.RouterBaseBlock;
 import com.tqls.starplan.generallogistics.utils.GasUtils;
 import com.tqls.starplan.generallogistics.utils.MekanismUtils;
 import net.minecraft.core.BlockPos;
@@ -93,6 +94,12 @@ public final class RouterNetwork {
             group.add(dp);
             Level world = levelFor(level, dp.dim);
             if (world != null) {
+                // 步骤 4.6（X25 伴生）：组成员位置未加载时跳过扩展（getBlockState 会同步
+                // 加载区块——跨维路由 BFS 是潜在 TPS 杀手）；位置本身仍保留在组内，
+                // 等区块加载后下一轮缓存重建（TTL 20t）自然纳入。
+                if (!world.isLoaded(dp.pos)) {
+                    continue;
+                }
                 RouterGhostStorage ghosts = null;
                 if (world instanceof ServerLevel) {
                     ghosts = ghostCache.computeIfAbsent(dp.dim, d -> RouterGhostStorage.get(world));
@@ -133,9 +140,6 @@ public final class RouterNetwork {
 
             BlockState state = world.getBlockState(dp.pos);
             RouterGhostStorage.GhostData ghost = ghosts.get(dp.pos);
-            boolean isGhost = ghost != null;
-
-            if (!isGhost) continue;
 
             for (Direction dir : Direction.values()) {
                 if (!isBlockedAt(world, ghosts, dp.pos, state, ghost, dir)) {
@@ -175,9 +179,6 @@ public final class RouterNetwork {
 
             BlockState state = world.getBlockState(dp.pos);
             RouterGhostStorage.GhostData ghost = ghosts.get(dp.pos);
-            boolean isGhost = ghost != null;
-
-            if (!isGhost) continue;
 
             for (Direction dir : Direction.values()) {
                 if (!isBlockedAt(world, ghosts, dp.pos, state, ghost, dir)) {
@@ -277,16 +278,26 @@ public final class RouterNetwork {
         }
     }
 
+    /**
+     * 组成员判定（步骤 3.0a，X8）：物理路由方块与隐藏 ghost 都是合法组成员。
+     * 旧实现只认 {@code ghosts.has(pos)} —— 组发现恒 1 元素、机器发现恒空、
+     * {@code hideRouter} 永远 hide_denied，ghost 死锁无法自愈。
+     */
     private static boolean isRouter(Level level, RouterGhostStorage ghosts, BlockPos pos, BlockState state) {
-        return ghosts.has(pos);
+        return state.getBlock() instanceof RouterBaseBlock || ghosts.has(pos);
     }
 
+    /**
+     * 面封锁判定（步骤 3.0a 伴生，对齐 1.20.1 参考实现）：物理路由读 blocked_* 方块属性，
+     * ghost 读 hideRouter 快照位；两者任一为真即封锁该面（不连、不发现机器）。
+     * 旧实现对 ghost==null 恒 false——物理路由的 blocked 面在组发现里等于没封。
+     */
     private static boolean isBlockedAt(Level level, RouterGhostStorage ghosts, BlockPos pos, BlockState state,
             @Nullable RouterGhostStorage.GhostData ghost, Direction dir) {
-        if (ghost != null) {
-            return ghost.isBlocked(dir);
+        if (state.getBlock() instanceof RouterBaseBlock router) {
+            return router.isBlocked(state, dir);
         }
-        return false;
+        return ghost != null && ghost.isBlocked(dir);
     }
 
     private static boolean connectsTo(Level level, RouterGhostStorage ghosts, BlockPos pos, BlockState state, Direction dir) {
@@ -296,7 +307,10 @@ public final class RouterNetwork {
         if (!level.isLoaded(neighbor)) return false;
         BlockState nState = level.getBlockState(neighbor);
         RouterGhostStorage.GhostData nGhost = ghosts.get(neighbor);
-        if (nState.isAir() && nGhost == null) return false;
+        // 对齐 1.20.1：邻居必须是路由方块或 ghost，才构成组内边。
+        // 旧实现 `nState.isAir() && nGhost == null` 弱判——物理路由入组后会把
+        // 任意非空气方块（箱子/地形/机器）吸进组，BFS 泛滥到 MAX_GROUP_SIZE。
+        if (!(nState.getBlock() instanceof RouterBaseBlock) && nGhost == null) return false;
         return !isBlockedAt(level, ghosts, neighbor, nState, nGhost, dir.getOpposite());
     }
 

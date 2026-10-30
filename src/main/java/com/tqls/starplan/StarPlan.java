@@ -54,8 +54,12 @@ public class StarPlan {
         // 注册模组的 ModConfigSpec，以便 FML 为我们创建并加载配置文件
         modContainer.registerConfig(ModConfig.Type.COMMON, StarPlanConfig.SPEC);
 
-        // General Logistics 在配置实例化之后接入，保证 GLModule 读到的 GL_ENABLED 是真实配置值
+        // General Logistics 模块（步骤 4.8：GL_ENABLED 死配置已删，注册无条件是既成事实）
         new GLModule(modEventBus, modContainer);
+
+        // 阶段 2 步骤 2.1：GL 数据生成挂点（GatherDataEvent → loot/recipe/tags 4 provider）。
+        // 挂 mod 总线；仅 ./gradlew runData 时触发，正常游戏启动零开销。
+        com.tqls.starplan.generallogistics.datagen.GLDataGen.init(modEventBus);
 
         outInfo();
     }

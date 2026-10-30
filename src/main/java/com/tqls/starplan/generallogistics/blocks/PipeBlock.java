@@ -104,11 +104,9 @@ public abstract class PipeBlock extends Block implements SimpleWaterloggedBlock,
         };
     }
 
-    public InteractionResult use(BlockState state, Level worldIn, BlockPos pos, Player player, InteractionHand handIn, BlockHitResult hit) {
-        Direction side = getSelection(state, worldIn, pos, player).key();
-        return side != null ? onPipeSideActivated(state, worldIn, pos, player, handIn, hit, side)
-                : InteractionResult.PASS;
-    }
+    // 步骤 1.5：删除三处死方法（原 use / 侧激活 / 强制侧激活）——
+    // 1.21.1 的交互 API 是 useWithoutItem/useItemOn，这三个方法无 @Override、无调用者
+    // （旧 onPipeClick 里对"强制侧激活"空壳的调用点已在步骤 1.2 重写中移除）。
 
     public InteractionResult onWrenchClicked(BlockState state, Level worldIn, BlockPos pos, Player player, InteractionHand handIn, BlockHitResult hit, Direction side) {
         boolean sneak = player.isShiftKeyDown();
@@ -137,20 +135,13 @@ public abstract class PipeBlock extends Block implements SimpleWaterloggedBlock,
                     setDisconnected(worldIn, pos, side, false);
                 }
             } else {
+                // 步骤 1.6 后 setDisconnected 自身已镜像对侧（原 1.20.1 这里还要额外
+                // setDisconnected(pos.relative(side), opposite, false)，现已冗余，去重以免双份刷块）。
                 setDisconnected(worldIn, pos, side, false);
-                setDisconnected(worldIn, pos.relative(side), side.getOpposite(), false);
             }
         }
         PipeTileEntity.markPipesDirty(worldIn, pos);
         return InteractionResult.SUCCESS;
-    }
-
-    public InteractionResult onPipeSideActivated(BlockState state, Level worldIn, BlockPos pos, Player player, InteractionHand handIn, BlockHitResult hit, Direction direction) {
-        return InteractionResult.PASS;
-    }
-
-    public InteractionResult onPipeSideForceActivated(BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit, @Nullable Direction side) {
-        return InteractionResult.PASS;
     }
 
     public BooleanProperty getProperty(Direction side) {
@@ -190,17 +181,34 @@ public abstract class PipeBlock extends Block implements SimpleWaterloggedBlock,
             }
         } else {
             pipe.setExtracting(side, extracting);
+            // 步骤 1.3（X4①）：TE 字段变化立即下发客户端 BE 数据（extractingSides 进 getUpdateTag），
+            // 不再依赖区块整包/重进存档才可见。
+            pipe.syncData();
             if (!pipe.hasReasonToStay()) setHasData(world, pos, false);
         }
+        // 步骤 1.3（X4①/X27）：删除旧"取反再取反"双写（3~5 次 setBlockAndUpdate + 双倍邻居刷新）。
+        // 抽取面状态的真相源在 TE（extractingSides），连接位属性本身不因开关抽取面而改变
+        // （vanilla StateHolder#setValue 值相同直接返回 this，setBlockAndUpdate 会因等值提前返回、
+        // 既不刷新也不发 BE 包），因此这里不再写属性，改为 sendBlockUpdated 把位置标脏：
+        // 它触发客户端方块刷新 + TE 的 getUpdateTag 数据包下发，客户端 extractingSides 即刻翻转。
         BlockState blockState = world.getBlockState(pos);
-        BooleanProperty sideProperty = getProperty(side);
-        boolean connected = blockState.getValue(sideProperty);
-        world.setBlockAndUpdate(pos, blockState.setValue(sideProperty, !connected));
-        world.setBlockAndUpdate(pos, blockState.setValue(sideProperty, connected));
+        world.sendBlockUpdated(pos, blockState, blockState, Block.UPDATE_CLIENTS);
         PipeTransferHandler.bumpStructure(world, pos);
     }
 
     public void setDisconnected(Level world, BlockPos pos, Direction side, boolean disconnected) {
+        setDisconnectedSingle(world, pos, side, disconnected);
+        // 步骤 1.6（X7②）：双侧断开——邻居也是同类管道时，同步置/清对侧断开位，
+        // 使 discover() 对该边的双向连接位都断（旧实现只断本侧，邻居那条边仍在，
+        // 有环路时"切断"不断网；恢复同理双侧同清，对齐 onWrenchClicked:141 的既有写法）。
+        if (world.getBlockState(pos.relative(side)).getBlock() == this) {
+            setDisconnectedSingle(world, pos.relative(side), side.getOpposite(), disconnected);
+        }
+        PipeTransferHandler.bumpStructure(world, pos);
+    }
+
+    /** 单侧断开（不镜像对侧）；由 {@link #setDisconnected} 负责双侧语义与结构失效。 */
+    private void setDisconnectedSingle(Level world, BlockPos pos, Direction side, boolean disconnected) {
         PipeTileEntity pipe = getTileEntity(world, pos);
         if (pipe == null) {
             if (disconnected) {
@@ -213,10 +221,12 @@ public abstract class PipeBlock extends Block implements SimpleWaterloggedBlock,
             }
         } else {
             pipe.setDisconnected(side, disconnected);
+            // 步骤 1.3（X4①）：断开面状态同样立即同步客户端（disconnectedSides 进 getUpdateTag）。
+            pipe.syncData();
             if (!pipe.hasReasonToStay()) setHasData(world, pos, false);
             world.setBlockAndUpdate(pos, world.getBlockState(pos).setValue(getProperty(side), !disconnected));
         }
-        PipeTransferHandler.bumpStructure(world, pos);
+        world.sendBlockUpdated(pos, world.getBlockState(pos), world.getBlockState(pos), Block.UPDATE_CLIENTS);
     }
 
     @Nullable

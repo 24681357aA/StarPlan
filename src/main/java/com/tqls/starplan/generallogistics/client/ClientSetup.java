@@ -2,21 +2,14 @@ package com.tqls.starplan.generallogistics.client;
 
 import com.tqls.starplan.generallogistics.GLRegistries;
 import com.tqls.starplan.generallogistics.client.gui.*;
-import com.tqls.starplan.generallogistics.client.model.RouterCoreLoader;
-import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
-import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
-import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
-import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
 public class ClientSetup {
     public static void init(IEventBus modEventBus) {
-        // mod bus：几何加载器（router_core 模型；ModelEvent.RegisterGeometryLoaders 是 IModBusEvent）
-        modEventBus.addListener(ClientSetup::onRegisterGeometryLoaders);
         // mod bus：渲染器（EntityRenderersEvent.RegisterRenderers 是 IModBusEvent，必须挂 mod bus；
         // 挂 NeoForge common bus 会被守卫拒绝 "IModBusEvent events are not allowed on the common bus"）
         modEventBus.addListener(ClientSetup::onRegisterRenderers);
@@ -68,8 +61,4 @@ public class ClientSetup {
         event.register(WirelessChannelMenu.TYPE, WirelessChannelScreen::new);
     }
 
-    @SubscribeEvent
-    public static void onRegisterGeometryLoaders(ModelEvent.RegisterGeometryLoaders event) {
-        event.register(ResourceLocation.fromNamespaceAndPath("starplan", "router_core"), RouterCoreLoader.INSTANCE);
     }
-}

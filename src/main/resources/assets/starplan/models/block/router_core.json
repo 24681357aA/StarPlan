@@ -1,14 +1,9 @@
-﻿{
-	"loader": "starplan:router_core",
-	"type": "connecting",
+{
 	"parent": "block/block",
 	"textures": {
-		"0": "starplan:block/router_ctm",
+		"0": "starplan:block/router",
 		"particle": "starplan:block/router"
 	},
-	"connections": [
-		{ "type": "starplan:router_connect" }
-	],
 	"elements": [
 		{
 			"from": [0, 0, 0],

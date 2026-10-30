@@ -1,6 +1,9 @@
 package com.tqls.starplan.generallogistics.blocks;
 
+import com.tqls.starplan.generallogistics.GLRegistries;
 import com.tqls.starplan.generallogistics.blocks.tileentity.WirelessManagerTileEntity;
+import com.tqls.starplan.generallogistics.client.gui.WirelessChannelMenu;
+import com.tqls.starplan.generallogistics.network.GuiPayloads;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -35,7 +38,7 @@ public class WirelessManagerBlock extends Block implements EntityBlock {
     @Nullable
     @Override
     public BlockEntity newBlockEntity(@NotNull BlockPos pos, @NotNull BlockState state) {
-        return new WirelessManagerTileEntity(null, pos, state);
+        return new WirelessManagerTileEntity(GLRegistries.WIRELESS_MANAGER_BE.get(), pos, state);
     }
 
     @Nullable
@@ -53,19 +56,27 @@ public class WirelessManagerBlock extends Block implements EntityBlock {
         return RenderShape.MODEL;
     }
 
-    public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
-        if (!player.getItemInHand(hand).isEmpty()) return InteractionResult.PASS;
-        if (!level.isClientSide && player instanceof ServerPlayer) {
-            openChannelGui((ServerPlayer) player, pos, 1);
+    /** 步骤 3.3（X11）：原 {@code use} 非 1.21.1 重载不可达——改 {@code useWithoutItem}。 */
+    @Override
+    protected @NotNull InteractionResult useWithoutItem(@NotNull BlockState state, @NotNull Level level, @NotNull BlockPos pos, @NotNull Player player, @NotNull BlockHitResult hit) {
+        if (!player.getItemInHand(InteractionHand.MAIN_HAND).isEmpty()) return InteractionResult.PASS;
+        if (!level.isClientSide && player instanceof ServerPlayer serverPlayer) {
+            openChannelGui(serverPlayer, pos, 1);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
 
+    /**
+     * 步骤 3.3（X11）：createMenu 返回真实 {@link WirelessChannelMenu}（旧实现返回 null
+     * → {@code openMenu} 静默失败）；config 下发当前频道的过滤/面清单（1.20.1
+     * {@code getChannelConfigNbt} 语义平移）。
+     */
     public static void openChannelGui(ServerPlayer player, BlockPos pos, int channel) {
         BlockEntity be = player.level().getBlockEntity(pos);
         if (be instanceof WirelessManagerTileEntity te) {
             te.ensureChannel(channel);
             te.setChanged();
+            final CompoundTag config = te.getChannelConfigNbt(channel);
             player.openMenu(new MenuProvider() {
                 @Override
                 public @NotNull Component getDisplayName() {
@@ -73,11 +84,12 @@ public class WirelessManagerBlock extends Block implements EntityBlock {
                 }
                 @Override
                 public AbstractContainerMenu createMenu(int id, @NotNull Inventory inv, @NotNull Player p) {
-                    return null;
+                    return new WirelessChannelMenu(id, inv, pos, channel, config);
                 }
             }, buf -> {
                 buf.writeBlockPos(pos);
                 buf.writeInt(channel);
+                GuiPayloads.writeNbt(buf, config);
             });
         }
     }

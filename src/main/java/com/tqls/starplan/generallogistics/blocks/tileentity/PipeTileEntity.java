@@ -1,5 +1,6 @@
 package com.tqls.starplan.generallogistics.blocks.tileentity;
 
+import com.tqls.starplan.generallogistics.logic.PipeConfigSchema;
 import com.tqls.starplan.generallogistics.logic.PipeFilter;
 import com.tqls.starplan.generallogistics.logic.PipeTransferHandler;
 import net.minecraft.core.BlockPos;
@@ -48,6 +49,11 @@ public class PipeTileEntity extends BlockEntity {
 
     public boolean isExtracting(Direction side) {
         return extractingSides[side.get3DDataValue()];
+    }
+
+    /** 只读视图（渲染器读取，步骤 1.4）；索引见 {@link Direction#get3DDataValue()}。 */
+    public boolean[] extractingSides() {
+        return extractingSides;
     }
 
     public boolean isExtracting() {
@@ -124,21 +130,45 @@ public class PipeTileEntity extends BlockEntity {
         return rrIndex++;
     }
 
-    /** 供 GUI/网络包写过滤配置。 */
+    /**
+     * 供 GUI 打开时读取现值 / 网络包回传配置。统一 schema 见 {@link PipeConfigSchema}：
+     * {@code {GLConfigVersion:1, TransferMode:int, Filters:{0:…}}}。
+     *
+     * <p>S1-S3 单一过滤器只导出 {@code Filters.0}；S4 通用管道在子类覆写为三套齐备。</p>
+     */
     @Nullable
     public CompoundTag getConfigNbt() {
-        CompoundTag cfg = new CompoundTag();
-        filter.save(cfg, level != null ? level.registryAccess() : null);
-        cfg.putInt("TransferMode", transferMode);
+        HolderLookup.Provider provider = level != null ? level.registryAccess() : null;
+        CompoundTag cfg = PipeConfigSchema.newConfig(transferMode);
+        PipeConfigSchema.putFilter(cfg, PipeConfigSchema.MEDIA_ITEM, filter.save(new CompoundTag(), provider));
         return cfg;
     }
 
+    /**
+     * 写回 GUI 配置（步骤 1.7b/1.8）。只认 {@link PipeConfigSchema} 整包：{@code Filters.<media>}
+     * 按下标分发；缺失的下标保持现值（空包/半包不会清空过滤）。
+     */
     public void applyConfig(CompoundTag cfg) {
-        if (cfg != null) {
-            filter.load(cfg, level != null ? level.registryAccess() : null);
-            transferMode = cfg.getInt("TransferMode");
-            setChanged();
+        if (cfg == null) {
+            return;
         }
+        PipeConfigSchema.warnIfUnknownVersion(cfg);
+        HolderLookup.Provider provider = level != null ? level.registryAccess() : null;
+        if (PipeConfigSchema.hasFilters(cfg)) {
+            for (int media = 0; media <= PipeConfigSchema.MEDIA_CHEMICAL; media++) {
+                CompoundTag filterTag = PipeConfigSchema.filter(cfg, media);
+                if (filterTag != null) {
+                    filterFor(media).load(filterTag, provider);
+                }
+            }
+        }
+        if (cfg.contains(PipeConfigSchema.KEY_TRANSFER_MODE)) {
+            transferMode = PipeConfigSchema.clampTransferMode(cfg.getInt(PipeConfigSchema.KEY_TRANSFER_MODE));
+        }
+        setChanged();
+        // 步骤 1.3（X4①）：让 syncData() 不再是死代码——GUI/包写回配置后立即下发客户端，
+        // 客户端 TE 的过滤器/模式与渲染读取的数据保持一致。
+        syncData();
     }
 
     public void serverTick(Level level, BlockPos pos, BlockState state) {

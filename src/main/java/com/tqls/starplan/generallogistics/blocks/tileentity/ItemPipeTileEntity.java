@@ -1,7 +1,9 @@
 package com.tqls.starplan.generallogistics.blocks.tileentity;
 
+import com.tqls.starplan.generallogistics.GLRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.items.IItemHandler;
 import org.jetbrains.annotations.NotNull;
@@ -14,8 +16,18 @@ import org.jetbrains.annotations.Nullable;
  * 真实搬运由引擎 {@code PipeTransferHandler} 在相邻容器之间完成。</p>
  */
 public class ItemPipeTileEntity extends PipeTileEntity implements IItemHandler {
+    /**
+     * 主构造器：由注册工厂（{@code BlockEntityType.Builder.of(ItemPipeTileEntity::new, …)}）以真实
+     * BE type 调用。{@code super(type, …)} 保证 {@link BlockEntityType#isValid(BlockState)} 在
+     * {@code BlockEntity} 构造器内通过（旧实现传 null type，首次建实体即 NPE，X1）。
+     */
+    public ItemPipeTileEntity(@NotNull BlockEntityType<?> type, BlockPos pos, BlockState state) {
+        super(type, pos, state);
+    }
+
+    /** 兼容旧签名（方块/资源等既有调用点）；委托到真实 BE type。 */
     public ItemPipeTileEntity(@Nullable BlockPos pos, @Nullable BlockState state) {
-        super(null, pos, state);
+        this(GLRegistries.ITEM_PIPE_BE.get(), pos, state);
     }
 
     @Override
