@@ -1,8 +1,8 @@
 package com.tqls.starplan.generallogistics.blocks;
 
-import com.tqls.starplan.generallogistics.GLRegistries;
-import com.tqls.starplan.generallogistics.blocks.tileentity.WirelessConnectorTileEntity;
-import com.tqls.starplan.generallogistics.client.gui.WirelessConnectorMenu;
+import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.blockentity.WirelessConnectorTileEntity;
+import com.tqls.starplan.generallogistics.menu.WirelessConnectorMenu;
 import com.tqls.starplan.generallogistics.items.WrenchItem;
 import com.tqls.starplan.generallogistics.logic.RouterNetwork;
 import com.tqls.starplan.generallogistics.logic.RouterWirelessStorage;
@@ -127,7 +127,14 @@ public class WirelessConnectorBlock extends RouterBaseBlock {
         if (!world.isClientSide && world instanceof ServerLevel serverLevel) {
             BlockEntity be = world.getBlockEntity(pos);
             WirelessConnectorTileEntity te = be instanceof WirelessConnectorTileEntity ? (WirelessConnectorTileEntity) be : null;
-            RouterWirelessStorage.get(serverLevel).setChannel(new RouterNetwork.DimPos(serverLevel, pos), te == null ? null : te.getChannel());
+            // 修复：新放置的连接器 channel 为空，旧实现 setChannel(dp,"") 会把空串登记进
+            // channelConnectors（空键条目污染 allChannels/GUI 列表）——空频道应直接 remove。
+            String ch = te == null ? "" : te.getChannel();
+            if (ch == null || ch.isEmpty()) {
+                RouterWirelessStorage.get(serverLevel).remove(new RouterNetwork.DimPos(serverLevel, pos));
+            } else {
+                RouterWirelessStorage.get(serverLevel).setChannel(new RouterNetwork.DimPos(serverLevel, pos), ch);
+            }
             // 步骤 3.4：频道注册变化 → 全服广播（1.20.1 平移），客户端列表保持新鲜
             com.tqls.starplan.generallogistics.events.BlockEvents.broadcastWireless(serverLevel);
         }

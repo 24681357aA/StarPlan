@@ -58,6 +58,18 @@ public final class ModNetwork {
             SyncWrenchBatchFacePacket.STREAM_CODEC,
             SyncWrenchBatchFacePacket::handle);
 
+        // 问题8（P-8/RC-11）：无线连接器频道关窗回传（C2S）。
+        registrar.playToServer(
+            SyncConnectorChannelPacket.TYPE,
+            SyncConnectorChannelPacket.STREAM_CODEC,
+            SyncConnectorChannelPacket::handle);
+
+        // 遗留项 A8：无线频道 GUI 频道切换（C2S，服务端校验后重开目标频道 GUI）。
+        registrar.playToServer(
+            SwitchManagerChannelPacket.TYPE,
+            SwitchManagerChannelPacket.STREAM_CODEC,
+            SwitchManagerChannelPacket::handle);
+
         // S→C packets (服务端发送到客户端)
         registrar.playToClient(
             SyncGhostPacket.TYPE,

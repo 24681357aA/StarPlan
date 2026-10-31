@@ -1,7 +1,7 @@
 package com.tqls.starplan.generallogistics.datagen;
 
 import com.tqls.starplan.StarPlan;
-import com.tqls.starplan.generallogistics.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.GLRegistries;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.PackOutput;

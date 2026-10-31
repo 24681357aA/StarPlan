@@ -1,9 +1,9 @@
 package com.tqls.starplan.generallogistics.network;
 
 import com.tqls.starplan.StarPlan;
-import com.tqls.starplan.generallogistics.blocks.tileentity.PipeTileEntity;
-import com.tqls.starplan.generallogistics.client.gui.PipeMenu;
-import com.tqls.starplan.generallogistics.client.gui.UniversalPipeMenu;
+import com.tqls.starplan.generallogistics.blockentity.PipeTileEntity;
+import com.tqls.starplan.generallogistics.menu.PipeMenu;
+import com.tqls.starplan.generallogistics.menu.UniversalPipeMenu;
 import com.tqls.starplan.generallogistics.logic.PipeConfigSchema;
 import com.tqls.starplan.generallogistics.utils.ModLog;
 import net.minecraft.core.BlockPos;

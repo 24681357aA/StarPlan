@@ -28,6 +28,7 @@ public final class ChemicalFilterSupport {
             return filter.isBlacklist();
         }
         String name = stack.getChemicalHolder().getRegisteredName();
+        // 参考版语义：任一 tag 命中即通过（OR）；旧实现要求全部命中（AND），多 tag 时行为反转。
         for (String tag : tags) {
             boolean hit = name.equals(tag) || stack.getTags().anyMatch((tk) -> {
                 if (tk instanceof TagKey) {
@@ -35,10 +36,10 @@ public final class ChemicalFilterSupport {
                 }
                 return false;
             });
-            if (!hit) {
-                return filter.isBlacklist();
+            if (hit) {
+                return !filter.isBlacklist();
             }
         }
-        return !filter.isBlacklist();
+        return filter.isBlacklist();
     }
 }

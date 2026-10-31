@@ -1,7 +1,7 @@
 package com.tqls.starplan.generallogistics.blocks;
 
-import com.tqls.starplan.generallogistics.GLRegistries;
-import com.tqls.starplan.generallogistics.blocks.tileentity.RouterEnergyTileEntity;
+import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.blockentity.RouterEnergyTileEntity;
 import com.tqls.starplan.generallogistics.items.WrenchItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;

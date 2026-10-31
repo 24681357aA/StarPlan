@@ -1,8 +1,8 @@
 package com.tqls.starplan.generallogistics.blocks;
 
-import com.tqls.starplan.generallogistics.blocks.tileentity.PipeTileEntity;
-import com.tqls.starplan.generallogistics.helpers.Pair;
-import com.tqls.starplan.generallogistics.helpers.Triple;
+import com.tqls.starplan.generallogistics.blockentity.PipeTileEntity;
+import com.tqls.starplan.generallogistics.utils.Pair;
+import com.tqls.starplan.generallogistics.utils.Triple;
 import com.tqls.starplan.generallogistics.logic.PipeTransferHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -108,40 +108,71 @@ public abstract class PipeBlock extends Block implements SimpleWaterloggedBlock,
     // 1.21.1 的交互 API 是 useWithoutItem/useItemOn，这三个方法无 @Override、无调用者
     // （旧 onPipeClick 里对"强制侧激活"空壳的调用点已在步骤 1.2 重写中移除）。
 
+    /**
+     * 扳手交互矩阵（P-2 / RC-6 + RC-9/LP-2 + LP-3 重构）：
+     * <ul>
+     *   <li>容器面（邻居≠同类管道）：非 shift=连接/断开 toggle（旧版此处 PASS，"普通连接"无入口——S3 归因）；
+     *       shift=抽取开/关（开=连接+抽取；关=只关抽取、<b>连接保留</b>，过滤器内容不丢）；</li>
+     *   <li>管道面（邻居=同类）：非 shift=toggle，shift=断开（现状保留）；</li>
+     *   <li>面选不中（side==null 兜底）：非 shift=PASS；shift=恢复连接（不再强制关抽取）。</li>
+     * </ul>
+     * 每次操作 actionbar 反馈；恢复连接前对称校验（{@link #setDisconnected} 返回值），不变量
+     * {@code extracting ⇒ !disconnected} 保持。
+     */
     public InteractionResult onWrenchClicked(BlockState state, Level worldIn, BlockPos pos, Player player, InteractionHand handIn, BlockHitResult hit, Direction side) {
         boolean sneak = player.isShiftKeyDown();
         if (side != null) {
             if (worldIn.getBlockState(pos.relative(side)).getBlock() != this) {
-                if (!sneak) return InteractionResult.PASS;
-                boolean extracting = isExtracting(worldIn, pos, side);
-                if (extracting) {
-                    setExtracting(worldIn, pos, side, false);
-                    setDisconnected(worldIn, pos, side, true);
+                if (sneak) {
+                    // 容器面 shift = 抽取开关：只切抽取不强制断开（删旧"关抽取连带断开"——
+                    // 二态循环副作用根因）；开抽取隐含恢复连接；过滤器不因关抽取丢失。
+                    boolean extracting = isExtracting(worldIn, pos, side);
+                    setExtracting(worldIn, pos, side, !extracting);
+                    if (!extracting && isAbleToConnect(worldIn, pos, side)) {
+                        setDisconnected(worldIn, pos, side, false);
+                    }
+                    wrenchFeedback(player, extracting ? "extract_off" : "extract_on");
                 } else {
-                    setExtracting(worldIn, pos, side, true);
-                    setDisconnected(worldIn, pos, side, false);
+                    // 容器面非 shift = 连接/断开 toggle（补齐旧 !sneak→PASS 的缺失入口）。
+                    // 断开时自动清该面抽取态（过滤器保留）；恢复时校验可连性。
+                    boolean targetDisconnected = !isDisconnected(worldIn, pos, side);
+                    if (targetDisconnected) {
+                        if (isExtracting(worldIn, pos, side)) {
+                            setExtracting(worldIn, pos, side, false);
+                        }
+                        setDisconnected(worldIn, pos, side, true);
+                        wrenchFeedback(player, "disconnected");
+                    } else {
+                        boolean restored = setDisconnected(worldIn, pos, side, false);
+                        wrenchFeedback(player, restored ? "connected" : "cannot_connect");
+                    }
                 }
             } else if (sneak) {
+                // 管道面 shift = 断开（现状保留）
                 setDisconnected(worldIn, pos, side, true);
+                wrenchFeedback(player, "disconnected");
             } else {
-                setDisconnected(worldIn, pos, side, !isDisconnected(worldIn, pos, side));
+                // 管道面非 shift = 连接/断开 toggle（现状保留 + actionbar 反馈）
+                boolean targetDisconnected = !isDisconnected(worldIn, pos, side);
+                boolean ok = setDisconnected(worldIn, pos, side, targetDisconnected);
+                wrenchFeedback(player, !ok ? "cannot_connect" : targetDisconnected ? "disconnected" : "connected");
             }
         } else {
             if (!sneak) return InteractionResult.PASS;
             side = hit.getDirection();
-            if (worldIn.getBlockState(pos.relative(side)).getBlock() != this) {
-                setExtracting(worldIn, pos, side, false);
-                if (isAbleToConnect(worldIn, pos, side)) {
-                    setDisconnected(worldIn, pos, side, false);
-                }
-            } else {
-                // 步骤 1.6 后 setDisconnected 自身已镜像对侧（原 1.20.1 这里还要额外
-                // setDisconnected(pos.relative(side), opposite, false)，现已冗余，去重以免双份刷块）。
-                setDisconnected(worldIn, pos, side, false);
-            }
+            // 兜底恢复连接（P-2：删旧"强制关抽取"；恢复可连性校验由 setDisconnected 内部承担，
+            // 被拒绝时 actionbar 明示，不再产生假连接位——LP-3）。
+            boolean ok = setDisconnected(worldIn, pos, side, false);
+            wrenchFeedback(player, ok ? "connected" : "cannot_connect");
         }
         PipeTileEntity.markPipesDirty(worldIn, pos);
         return InteractionResult.SUCCESS;
+    }
+
+    /** 扳手操作 actionbar 反馈（P-2⑤）；keySuffix 为 {@code msg.general_logistics.pipe.*} 尾段。 */
+    private void wrenchFeedback(Player player, String keySuffix) {
+        player.displayClientMessage(
+                net.minecraft.network.chat.Component.translatable("msg.general_logistics.pipe." + keySuffix), true);
     }
 
     public BooleanProperty getProperty(Direction side) {
@@ -196,15 +227,32 @@ public abstract class PipeBlock extends Block implements SimpleWaterloggedBlock,
         PipeTransferHandler.bumpStructure(world, pos);
     }
 
-    public void setDisconnected(Level world, BlockPos pos, Direction side, boolean disconnected) {
+    /**
+     * 双侧断开/恢复（P-2 重构：恢复方向加对称校验，LP-3）。
+     *
+     * @return 实际是否生效：断开恒 true；恢复方向被可连性校验拒绝时返回 false
+     *         （本侧 {@link #isAbleToConnect} 失败，或邻居为同类管道且其对侧不可连——
+     *         杜绝"连接位亮但物理上连不上"的假连接位）。
+     */
+    public boolean setDisconnected(Level world, BlockPos pos, Direction side, boolean disconnected) {
+        if (!disconnected) {
+            if (!isAbleToConnect(world, pos, side)) {
+                return false;
+            }
+            if (world.getBlockState(pos.relative(side)).getBlock() == this
+                    && !isAbleToConnect(world, pos.relative(side), side.getOpposite())) {
+                return false;
+            }
+        }
         setDisconnectedSingle(world, pos, side, disconnected);
         // 步骤 1.6（X7②）：双侧断开——邻居也是同类管道时，同步置/清对侧断开位，
         // 使 discover() 对该边的双向连接位都断（旧实现只断本侧，邻居那条边仍在，
-        // 有环路时"切断"不断网；恢复同理双侧同清，对齐 onWrenchClicked:141 的既有写法）。
+        // 有环路时"切断"不断网；恢复同理双侧同清）。
         if (world.getBlockState(pos.relative(side)).getBlock() == this) {
             setDisconnectedSingle(world, pos.relative(side), side.getOpposite(), disconnected);
         }
         PipeTransferHandler.bumpStructure(world, pos);
+        return true;
     }
 
     /** 单侧断开（不镜像对侧）；由 {@link #setDisconnected} 负责双侧语义与结构失效。 */
@@ -282,6 +330,29 @@ public abstract class PipeBlock extends Block implements SimpleWaterloggedBlock,
     @Override
     public void neighborChanged(@NotNull BlockState state, @NotNull Level world, @NotNull BlockPos pos, @NotNull Block block, @NotNull BlockPos pos1, boolean b) {
         super.neighborChanged(state, world, pos, block, pos1, b);
+        // 用户实测（真正根因）：容器被破坏后管道的抽取面不收回。extractingSides 是 BE 字段，
+        // 旧实现没有任何逻辑随邻居消失而清除——残留抽取口导致：①视觉上抽取管嘴/贴图不收回；
+        // ②引擎不断对空位探测（黑名单/冷却护栏每 60s 重试）；③玩家再用扳手去关残留抽取面时
+        // 走异常路径（此前表现为"卡住 / 所有 GUI 打不开"）。
+        // 修复：邻居变化时自检——某面仍标记抽取、但该面已不可连（isPipe 与 canConnectTo 皆 false），
+        // 立即清除该面抽取状态并同步客户端。isLoaded 守卫：邻居区块未加载时 getBlockEntity 恒 null
+        // 会让 canConnectTo 误判 false，绝不能在未加载时清（否则区块边缘抽取面被误清）。
+        PipeTileEntity selfPipe = getTileEntity(world, pos);
+        if (selfPipe != null) {
+            boolean cleared = false;
+            for (Direction dir : Direction.values()) {
+                if (selfPipe.isExtracting(dir)
+                        && world.isLoaded(pos.relative(dir))
+                        && !isAbleToConnect(world, pos, dir)) {
+                    selfPipe.setExtracting(dir, false);
+                    cleared = true;
+                }
+            }
+            if (cleared) {
+                selfPipe.syncData();
+                PipeTransferHandler.bumpStructure(world, pos);
+            }
+        }
         BlockState newState = getState(world, pos, state);
         boolean changed = !state.getProperties().stream().allMatch(p -> state.getValue(p).equals(newState.getValue(p)));
         if (changed) {

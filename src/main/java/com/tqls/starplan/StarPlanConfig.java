@@ -29,10 +29,27 @@ public class StarPlanConfig {
 
     // a list of strings that are treated as resource locations for items
     public static final ModConfigSpec.ConfigValue<List<? extends String>> ITEM_STRINGS = BUILDER
-            .comment("A list of items to log on common setup.")
+            .comment("A list of items to log on setup.")
             .defineListAllowEmpty("items", List.of("minecraft:iron_ingot"), () -> "", StarPlanConfig::validateItemName);
 
-    static final ModConfigSpec SPEC = BUILDER.build();
+    // ---- 问题4（P-4 / 决策 B）：GL 管道引擎配置（COMMON 段，config/starplan-common.toml）----
+    /** 对抽语义：true=旧玩法双向对抽（默认，主选）；false=strict 单向（抽取面只出不进，X24 原裁决）。 */
+    public static final ModConfigSpec.BooleanValue PIPE_BIDIRECTIONAL = BUILDER
+            .comment("Pipe extract-face directionality. true = legacy bidirectional (extract faces may push into other extract faces, tug-of-war allowed, v1.0.3 behavior); false = strict one-way (extract faces only output).")
+            .define("pipeBidirectional", true);
+
+    /** 每 pass 最多处理的抽取源数量（round-robin 未跑完的源顺延下一 pass）。 */
+    public static final ModConfigSpec.IntValue PIPE_PASS_SOURCES = BUILDER
+            .comment("Max extraction sources processed per pipe engine pass (round-robin resumes next pass). Legacy no-budget setup: 256.")
+            .defineInRange("pipePassSources", 8, 1, 256);
+
+    /** 每 pass 物品预算（件）；流体按 1000mB/件折算、化学同数量级。 */
+    public static final ModConfigSpec.IntValue PIPE_PASS_BUDGET = BUILDER
+            .comment("Max items moved per pipe engine pass (fluids counted as 1000mB per item, chemicals equivalent). Legacy no-budget setup: 4096.")
+            .defineInRange("pipePassBudget", 64, 1, 4096);
+
+    /** P-4：public 化——GLModule 的 ModConfigEvent.Reloading 监听按 spec 判等过滤。 */
+    public static final ModConfigSpec SPEC = BUILDER.build();
 
     private static boolean validateItemName(final Object obj) {
         return obj instanceof String itemName && BuiltInRegistries.ITEM.containsKey(ResourceLocation.parse(itemName));

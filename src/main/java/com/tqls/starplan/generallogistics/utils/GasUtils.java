@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.utils;
 
-import com.tqls.starplan.generallogistics.GLCapabilities;
+import com.tqls.starplan.generallogistics.api.GLCapabilities;
 import mekanism.api.chemical.IChemicalHandler;
 import mekanism.common.capabilities.Capabilities;
 import net.minecraft.core.Direction;
@@ -27,6 +27,17 @@ import org.jetbrains.annotations.Nullable;
  * 静态签名已按 mekanism-268560 javap 核实。</p>
  */
 public final class GasUtils {
+    /**
+     * 异常 warn 节流（用户实测：扳手操作气体管道后游戏卡住/日志疑似刷屏）。
+     * 主查 {@code Capabilities.CHEMICAL.block()} 在部分方块（如 Mek 创造气体储罐）上
+     * 可能抛异常；该查询处于邻居更新/能力解析热路径（每次 getState/neighborChanged 都调），
+     * 无节流时每个位置每 tick 打一条带完整堆栈的 warn → 磁盘 IO 阻塞主线程。
+     * 按 {@code pos|face} 限流：同一位置 30s 内只打首条，其余静默；表过大自动清空。
+     */
+    private static final java.util.Map<String, Long> WARN_THROTTLE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long WARN_THROTTLE_MS = 30_000L;
+    private static final int WARN_THROTTLE_MAX = 2048;
+
     private GasUtils() {
     }
 
@@ -54,13 +65,28 @@ public final class GasUtils {
                 return mekanism;
             }
         } catch (Throwable e) {
-            return null;
+            // 问题13（P-13 / RC-2）：主查抛异常 ≠「无能力」。旧实现 catch 后直接
+            // return null，把「官方抛异常」与「官方正常返回 null」合并短路——导致
+            // GL 自有 gas_handler 桥兜底永远不落，GL 管道/路由器自连失效。
+            // 三态显式化：官方非 null → 官方；官方正常 null → 兜底；官方抛异常 → warn 后兜底。
+            // 用户实测卡死修正：warn 必须节流（此路径在邻居更新热循环里，见 WARN_THROTTLE 注释）。
+            String key = be.getBlockPos().asLong() + "|" + facing;
+            long now = System.currentTimeMillis();
+            Long last = WARN_THROTTLE.get(key);
+            if (last == null || now - last >= WARN_THROTTLE_MS) {
+                if (WARN_THROTTLE.size() > WARN_THROTTLE_MAX) {
+                    WARN_THROTTLE.clear();
+                }
+                WARN_THROTTLE.put(key, now);
+                ModLog.LOGGER.warn("[GL] mekanism chemical capability probe threw at {} {} — falling back to gas_handler bridge (throttled: same pos/face <=1/{}s)",
+                        be.getBlockPos(), facing, WARN_THROTTLE_MS / 1000L, e);
+            }
         }
         try {
             // 兜底：GL 自有桥（gas_handler）——历史行为保留（GL 管道/路由器实体即 handler，
             // 部分场景未挂 Mekanism 官方能力时仍可自连）。
             return be.getLevel().getCapability(
-                    GLCapabilities.GAS_HANDLER,
+                    GLCapabilities.gasHandler(),
                     be.getBlockPos(),
                     be.getLevel().getBlockState(be.getBlockPos()),
                     be,

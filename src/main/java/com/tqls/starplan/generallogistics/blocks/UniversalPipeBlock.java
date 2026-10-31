@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.blocks;
 
-import com.tqls.starplan.generallogistics.blocks.tileentity.UniversalPipeTileEntity;
+import com.tqls.starplan.generallogistics.blockentity.UniversalPipeTileEntity;
 import com.tqls.starplan.generallogistics.utils.GasUtils;
 import com.tqls.starplan.generallogistics.utils.MekanismUtils;
 import net.minecraft.core.BlockPos;

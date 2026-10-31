@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.logic;
 
-import com.tqls.starplan.generallogistics.blocks.tileentity.WirelessManagerTileEntity;
+import com.tqls.starplan.generallogistics.blockentity.WirelessManagerTileEntity;
 import com.tqls.starplan.generallogistics.utils.ModLog;
 import mekanism.api.Action;
 import mekanism.api.chemical.ChemicalStack;

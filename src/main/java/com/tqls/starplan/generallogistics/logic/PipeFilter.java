@@ -6,10 +6,12 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -88,6 +90,31 @@ public class PipeFilter {
         ghosts[index] = ghost;
     }
 
+    /**
+     * 是否存有过滤内容（P-2 / RC-9：{@code PipeTileEntity.hasReasonToStay} 据此保留 BE，
+     * 防关抽取后配置丢失）。tags 非空或任一 ghost 非空即 true；模式位/黑白名单不算内容。
+     */
+    public boolean hasContent() {
+        if (tags != null && !tags.isEmpty()) {
+            return true;
+        }
+        if (ghosts != null) {
+            for (Object ghost : ghosts) {
+                if (ghost == null) {
+                    continue;
+                }
+                if (ghost instanceof ItemStack g && g.isEmpty()) {
+                    continue;
+                }
+                if (ghost instanceof FluidStack f && f.isEmpty()) {
+                    continue;
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
     // ---- 匹配 ----
 
     public boolean matchesItem(ItemStack stack) {
@@ -141,24 +168,26 @@ public class PipeFilter {
         if (tags.isEmpty()) {
             return blacklist;
         }
+        // 参考版语义：任一 tag 命中即通过（OR）。旧实现要求全部命中（AND），多 tag 时行为反转。
         for (String tag : tags) {
-            if (!itemHasTag(stack, tag)) {
-                return blacklist;
+            if (itemHasTag(stack, tag)) {
+                return !blacklist;
             }
         }
-        return !blacklist;
+        return blacklist;
     }
 
     private boolean matchesFluidTag(FluidStack stack) {
         if (tags.isEmpty()) {
             return blacklist;
         }
+        // 参考版语义：任一 tag 命中即通过（OR）。
         for (String tag : tags) {
-            if (!fluidHasTag(stack, tag)) {
-                return blacklist;
+            if (fluidHasTag(stack, tag)) {
+                return !blacklist;
             }
         }
-        return !blacklist;
+        return blacklist;
     }
 
     private static boolean itemHasTag(ItemStack stack, String tag) {
@@ -213,6 +242,44 @@ public class PipeFilter {
         ListTag ghostsTag = tag.getList("Ghosts", 10);
         for (int i = 0; i < ghostsTag.size() && i < MAX_SLOTS; i++) {
             ghosts[i] = readGhost(ghostsTag.getCompound(i), lookupProvider);
+        }
+    }
+
+    /**
+     * 问题12（P-12 / RC-15 止血）：GUI 回传专用<b>部分加载</b>——与 {@link #load} 的语义差异：
+     * <ul>
+     *   <li>4 开关 {@code contains} 才写（缺键 = 无意图，现值不动）；</li>
+     *   <li>Tags/Ghosts <b>键存在才 clear+读</b>——空列表 = 故意清空的合法表达，缺键 = 现值保留；</li>
+     *   <li>{@code load} 是 BE 主档全量加载（读档时完整 schema 是不变式），<b>仅 GUI 回传路径
+     *       走本方法</b>——两处调用点注释交叉指明，防将来误换（误换 = RC-15 关窗清数据复发）。</li>
+     * </ul>
+     */
+    public void loadPartial(CompoundTag tag, @Nullable HolderLookup.Provider lookupProvider) {
+        if (tag.contains("FilterMode")) {
+            setMode(tag.getInt("FilterMode"));
+        }
+        if (tag.contains("Blacklist")) {
+            blacklist = tag.getBoolean("Blacklist");
+        }
+        if (tag.contains("IgnoreNbt")) {
+            ignoreNbt = tag.getBoolean("IgnoreNbt");
+        }
+        if (tag.contains("IgnoreDurability")) {
+            ignoreDurability = tag.getBoolean("IgnoreDurability");
+        }
+        if (tag.contains("Tags", Tag.TAG_LIST)) {
+            tags.clear();
+            ListTag tagsTag = tag.getList("Tags", 8);
+            for (int i = 0; i < tagsTag.size() && i < MAX_TAGS; i++) {
+                tags.add(tagsTag.getString(i));
+            }
+        }
+        if (tag.contains("Ghosts", Tag.TAG_LIST)) {
+            Arrays.fill(ghosts, null);
+            ListTag ghostsTag = tag.getList("Ghosts", 10);
+            for (int i = 0; i < ghostsTag.size() && i < MAX_SLOTS; i++) {
+                ghosts[i] = readGhost(ghostsTag.getCompound(i), lookupProvider);
+            }
         }
     }
 

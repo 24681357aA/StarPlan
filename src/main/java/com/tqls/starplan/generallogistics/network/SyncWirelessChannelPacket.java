@@ -1,7 +1,7 @@
 package com.tqls.starplan.generallogistics.network;
 
 import com.tqls.starplan.StarPlan;
-import com.tqls.starplan.generallogistics.blocks.tileentity.WirelessManagerTileEntity;
+import com.tqls.starplan.generallogistics.blockentity.WirelessManagerTileEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;

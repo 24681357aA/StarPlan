@@ -1,10 +1,10 @@
 package com.tqls.starplan.generallogistics.network;
 
 import com.tqls.starplan.StarPlan;
-import com.tqls.starplan.generallogistics.blocks.tileentity.RouterTileEntity;
-import com.tqls.starplan.generallogistics.blocks.tileentity.WirelessManagerTileEntity;
-import com.tqls.starplan.generallogistics.client.gui.RouterMenu;
-import com.tqls.starplan.generallogistics.client.gui.WirelessChannelMenu;
+import com.tqls.starplan.generallogistics.blockentity.RouterTileEntity;
+import com.tqls.starplan.generallogistics.blockentity.WirelessManagerTileEntity;
+import com.tqls.starplan.generallogistics.menu.RouterMenu;
+import com.tqls.starplan.generallogistics.menu.WirelessChannelMenu;
 import com.tqls.starplan.generallogistics.utils.ModLog;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;

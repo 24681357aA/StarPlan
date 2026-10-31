@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.blocks;
 
-import com.tqls.starplan.generallogistics.blocks.tileentity.FluidPipeTileEntity;
+import com.tqls.starplan.generallogistics.blockentity.FluidPipeTileEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;

@@ -1,8 +1,10 @@
 package com.tqls.starplan.generallogistics.logic;
 
+import com.tqls.starplan.generallogistics.blocks.PipeBlock;
 import com.tqls.starplan.generallogistics.blocks.RouterBaseBlock;
 import com.tqls.starplan.generallogistics.utils.GasUtils;
 import com.tqls.starplan.generallogistics.utils.MekanismUtils;
+import com.tqls.starplan.generallogistics.utils.ModLog;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
@@ -80,6 +82,21 @@ public final class RouterNetwork {
         }
     }
 
+    /** 路由组 BFS 跳过未加载成员的节流 debug（P-3 可观测；TTL 自愈已有，不加重试）。 */
+    private static final long SKIP_LOG_INTERVAL_TICKS = 200L;
+    private static final java.util.concurrent.ConcurrentHashMap<ResourceKey<Level>, Long> LAST_SKIP_LOG =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static void noteSkipLog(Level world, BlockPos pos) {
+        long now = world.getGameTime();
+        Long last = LAST_SKIP_LOG.get(world.dimension());
+        if (last == null || now - last >= SKIP_LOG_INTERVAL_TICKS) {
+            LAST_SKIP_LOG.put(world.dimension(), now);
+            ModLog.LOGGER.debug("[GL] router group BFS skipped unloaded member {} — dormant, TTL rebuild will pick it up",
+                    pos.toShortString());
+        }
+    }
+
     private static List<DimPos> findGroupUncached(Level level, BlockPos start) {
         Map<ResourceKey<Level>, RouterGhostStorage> ghostCache = new HashMap<>();
         List<DimPos> group = new ArrayList<>();
@@ -94,10 +111,11 @@ public final class RouterNetwork {
             group.add(dp);
             Level world = levelFor(level, dp.dim);
             if (world != null) {
-                // 步骤 4.6（X25 伴生）：组成员位置未加载时跳过扩展（getBlockState 会同步
-                // 加载区块——跨维路由 BFS 是潜在 TPS 杀手）；位置本身仍保留在组内，
-                // 等区块加载后下一轮缓存重建（TTL 20t）自然纳入。
+                // 步骤 4.6（X25 伴生）→ 问题3（P-3）：组成员位置未加载时跳过扩展（getBlockState
+                // 会同步加载区块——跨维路由 BFS 是潜在 TPS 杀手）；位置本身仍保留在组内，
+                // 等区块加载后下一轮缓存重建（TTL 20t）自然纳入。跳过可观测（节流 debug）。
                 if (!world.isLoaded(dp.pos)) {
+                    noteSkipLog(world, dp.pos);
                     continue;
                 }
                 RouterGhostStorage ghosts = null;
@@ -146,7 +164,9 @@ public final class RouterNetwork {
                     BlockPos mpos = dp.pos.relative(dir);
                     if (world.isLoaded(mpos)) {
                         BlockState mstate = world.getBlockState(mpos);
-                        if (!mstate.isAir() && !ghosts.has(mpos) && seen.add(new DimPos(dp.dim, mpos))) {
+                        if (!mstate.isAir() && !(mstate.getBlock() instanceof RouterBaseBlock)
+                                && !(mstate.getBlock() instanceof PipeBlock)
+                                && !ghosts.has(mpos) && seen.add(new DimPos(dp.dim, mpos))) {
                             BlockEntity be = world.getBlockEntity(mpos);
                             int caps = 0;
                             if (be != null) {
@@ -185,7 +205,7 @@ public final class RouterNetwork {
                     BlockPos mpos = dp.pos.relative(dir);
                     if (world.isLoaded(mpos)) {
                         BlockState mstate = world.getBlockState(mpos);
-                        if (!mstate.isAir() && !ghosts.has(mpos) && seen.add(new DimPos(dp.dim, mpos))) {
+                        if (!mstate.isAir() && !(mstate.getBlock() instanceof RouterBaseBlock) && !(mstate.getBlock() instanceof PipeBlock) && !ghosts.has(mpos) && seen.add(new DimPos(dp.dim, mpos))) {
                             BlockEntity be = world.getBlockEntity(mpos);
                             if (be != null) {
                                 Direction facing = dir.getOpposite();

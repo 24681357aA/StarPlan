@@ -1,6 +1,8 @@
 package com.tqls.starplan.generallogistics;
 
 import com.tqls.starplan.StarPlan;
+import com.tqls.starplan.generallogistics.api.GLCapabilities;
+import com.tqls.starplan.generallogistics.registry.GLRegistries;
 import com.tqls.starplan.generallogistics.events.BlockEvents;
 import com.tqls.starplan.generallogistics.logic.PipeTransferHandler;
 import com.tqls.starplan.generallogistics.logic.RouterNetwork;
@@ -9,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -41,11 +44,41 @@ public class GLModule {
         GLRegistries.registerAll(modEventBus);
 
         // 纯 setup（不做 registry 注册）
-        modEventBus.addListener(GLCommonSetup::onCommonSetup);
+        modEventBus.addListener(this::onCommonSetup);
 
         // S3/S5: 气体（Mekanism IChemicalHandler）方块能力注册（RegisterCapabilitiesEvent，mod 总线）
         // 回调内部按 Mekanism 是否安装守卫（无 Mekanism 不挂化学能力，0 跨界副作用）
         modEventBus.addListener(GLCapabilities::registerGasHandlers);
+        // 问题1（P-1/RC-1）：官方物流能力注册（item/fluid → ROUTER_BE，energy → ENERGY_ROUTER_BE）。
+        // 无 Mekanism 依赖，无条件注册——路由器从"只有气管能连"变为 item/fluid/energy 管道可连。
+        modEventBus.addListener(GLCapabilities::registerLogisticsHandlers);
+
+        // 问题4（P-4/决策 B）：COMMON 配置运行中 reload → 引擎快照热重载。
+        // 构造器纪律不破坏：这里只挂监听，读配置发生在事件回调（配置此时必然已加载）。
+        modEventBus.addListener((net.neoforged.fml.event.config.ModConfigEvent.Reloading evt) -> {
+            if (evt.getConfig().getSpec() == com.tqls.starplan.StarPlanConfig.SPEC) {
+                PipeTransferHandler.applyEngineConfig();
+                log.info("GLModule: pipe engine config reloaded (bidirectional/sources/budget)");
+            }
+        });
+
+        // 问题3（P-3/决策 A）：区块加载 → 消费断边重试登记簿 → 触发网络缓存重建自愈。
+        // （NeoForge 1.21.1 为 ChunkEvent.Load——方案草案的 ChunkEvent.Loaded 不存在，
+        // 按编译为准条款采用实际类名；javap 已核 getChunk()/isNewChunk() 签名。）
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.level.ChunkEvent.Load evt) -> {
+            if (evt.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk lc
+                    && !lc.getLevel().isClientSide) {
+                var roots = PipeTransferHandler.consumePendingForChunk(
+                        lc.getLevel().dimension(), lc.getPos().toLong());
+                if (roots != null) {
+                    for (long root : roots) {
+                        PipeTransferHandler.bumpStructure(lc.getLevel(), net.minecraft.core.BlockPos.of(root));
+                    }
+                    log.debug("GLModule: chunk load self-heal bumped {} pending network(s) at chunk {}",
+                            roots.size(), lc.getPos());
+                }
+            }
+        });
         // P5: 网络包（ModNetwork 自身 @EventBusSubscriber 自动注册 RegisterPayloadHandlersEvent，无需手动挂）
 
         // P5: 玩家交互（右键/扳手/幽灵同步）—— 游戏运行事件，挂 NeoForge 事件总线
@@ -93,5 +126,12 @@ public class GLModule {
 
         StarPlan.moduleLoaded(MODULE_ID);
         log.info("GLModule: constructor completed, module ready.");
+    }
+
+    private void onCommonSetup(FMLCommonSetupEvent event) {
+        // 问题4（P-4/决策 B）：COMMON 配置此时已加载完成，把管道引擎三项
+        // （pipeBidirectional/pipePassSources/pipePassBudget）快照进引擎 volatile 字段。
+        // 运行中改 toml 的热重载由 GLModule 构造器的 ModConfigEvent.Reloading 监听覆盖。
+        event.enqueueWork(PipeTransferHandler::applyEngineConfig);
     }
 }

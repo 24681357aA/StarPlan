@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.logic;
 
-import com.tqls.starplan.generallogistics.blocks.tileentity.PipeTileEntity;
+import com.tqls.starplan.generallogistics.blockentity.PipeTileEntity;
 import mekanism.api.Action;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.IChemicalHandler;

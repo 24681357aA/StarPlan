@@ -193,5 +193,18 @@
   "gui.general_logistics.tip.face_row": "%s面 · %s · 点击移除",
   "gui.general_logistics.wrench_unbound": "未绑定管理器 · 右键管理器绑定",
   "gui.general_logistics.channel_unused": "（未使用）",
-  "msg.general_logistics.batch_done": "批量设置：%s 个面"
+  "msg.general_logistics.batch_done": "批量设置：%s 个面",
+  "msg.general_logistics.pipe.connected": "管道：已连接",
+  "msg.general_logistics.pipe.disconnected": "管道：已断开",
+  "msg.general_logistics.pipe.extract_on": "抽取面：开（连接保留）",
+  "msg.general_logistics.pipe.extract_off": "抽取面：关（连接保留）",
+  "msg.general_logistics.pipe.cannot_connect": "管道：该面无法连接（目标无对应能力）",
+  "jade.starplan.channel": "频道: %s",
+  "jade.starplan.no_channel": "未设置频道",
+  "jade.starplan.items_empty": "网络内无物品",
+  "jade.starplan.items_more": "……等共 %s 种",
+  "jade.starplan.fluid_entry": "流体：%s mB %s",
+  "jade.starplan.gas_entry": "气体：%s mB %s",
+  "jade.starplan.fluid_title": "液体：%s",
+  "jade.starplan.chem_title": "化学品：%s"
 }

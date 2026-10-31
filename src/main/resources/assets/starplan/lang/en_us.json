@@ -121,6 +121,11 @@
   "gui.general_logistics.wrench_unbound": "Not bound · right-click a manager to bind",
   "gui.general_logistics.channel_unused": "(unused)",
   "msg.general_logistics.batch_done": "Batch toggled %s faces",
+  "msg.general_logistics.pipe.connected": "Pipe: connected",
+  "msg.general_logistics.pipe.disconnected": "Pipe: disconnected",
+  "msg.general_logistics.pipe.extract_on": "Extracting: on (connection kept)",
+  "msg.general_logistics.pipe.extract_off": "Extracting: off (connection kept)",
+  "msg.general_logistics.pipe.cannot_connect": "Pipe: face not connectable (no matching capability)",
   "block.starplan.computation_cooling_controller_l13": "Cooling System Controller - C13",
   "block.starplan.computation_cooling_controller_l18": "Cooling System Controller - C18",
   "block.starplan.computation_cooling_controller_l24": "Cooling System Controller - C24",
@@ -193,5 +198,13 @@
   "item.starplan.eco_quantum_omni_cell_1g": "ECO - LE13 Storage Matrix (Quantum Omni)",
   "item.starplan.eco_quantum_omni_cell_4g": "ECO - LE18 Storage Matrix (Quantum Omni)",
   "item.starplan.eco_quantum_omni_cell_64g": "ECO - LE31 Storage Matrix (Quantum Omni)",
-  "itemGroup.starplan.main": "Neo ECO AE Addon"
+  "itemGroup.starplan.main": "Neo ECO AE Addon",
+  "jade.starplan.channel": "Channel: %s",
+  "jade.starplan.no_channel": "No channel",
+  "jade.starplan.items_empty": "No items in network",
+  "jade.starplan.items_more": "…and %s more kinds",
+  "jade.starplan.fluid_entry": "Fluid: %s mB %s",
+  "jade.starplan.gas_entry": "Gas: %s mB %s",
+  "jade.starplan.fluid_title": "Fluid: %s",
+  "jade.starplan.chem_title": "Chemical: %s"
 }

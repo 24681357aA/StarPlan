@@ -35,8 +35,9 @@ public record SyncWrenchChannelPacket(BlockPos pos, int channel) implements Cust
         ctx.enqueueWork(() -> {
             if (ctx.player() instanceof ServerPlayer player) {
                 ItemStack stack = player.getMainHandItem();
-                if (FactoryWrenchItem.isFactoryWrench(stack)) {
-                    FactoryWrenchItem.setChannel(stack, msg.channel());
+                // 遗留项 A9：补「必须已绑定管理器」前置守卫（t3 修复提示落地）+ 频道钳位 1..64。
+                if (FactoryWrenchItem.isFactoryWrench(stack) && FactoryWrenchItem.isBound(stack)) {
+                    FactoryWrenchItem.setChannel(stack, Math.max(1, Math.min(64, msg.channel())));
                 }
             }
         });

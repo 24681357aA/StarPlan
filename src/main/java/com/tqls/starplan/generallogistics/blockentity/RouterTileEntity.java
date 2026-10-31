@@ -1,0 +1,882 @@
+package com.tqls.starplan.generallogistics.blockentity;
+
+import com.tqls.starplan.generallogistics.logic.CapabilityCache;
+import com.tqls.starplan.generallogistics.logic.PipeFilter;
+import com.tqls.starplan.generallogistics.logic.RouterNetwork;
+import com.tqls.starplan.generallogistics.logic.RouterWirelessStorage;
+import com.tqls.starplan.generallogistics.utils.ModLog;
+import mekanism.api.Action;
+import mekanism.api.chemical.ChemicalStack;
+import mekanism.api.chemical.IChemicalHandler;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.items.IItemHandler;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class RouterTileEntity extends BlockEntity {
+    public static final int TYPE_ITEM = 0;
+    public static final int TYPE_FLUID = 1;
+    public static final int TYPE_GAS = 2;
+
+    private final PipeFilter[] inputFilters = new PipeFilter[3];
+    private final PipeFilter[] outputFilters = new PipeFilter[3];
+    private int inputTransferMode = 0;
+    private int outputTransferMode = 0;
+    private RouterNetwork.CachedGroup lastGroup = null;
+    private List<RouterNetwork.Machine> machines = List.of();
+    private int structVersion = 0;
+
+    /**
+     * 无线桥接结果缓存（用户实测「卡住 / 保存并退出卡在保存界面」根因修复）。
+     * 旧实现 {@code bridgedMachines(cap)} 每次被 handler 热方法（getSlots/getChemicalInTank/
+     * insertChemical…）调用时都重做「路由器组 BFS + 无线频道查询 + 全机器能力扫描」，
+     * 多组同频道时每 tick 就是 O(槽数×组数×机器数) 次世界访问 → 服务端线程被拖死。
+     * 改为缓存：仅组结构变化或每 {@link #BRIDGE_TTL_TICKS} tick 重算一次，热路径只读三份列表（O(1)）。
+     */
+    private List<RouterNetwork.Machine> bridgedItem = List.of();
+    private List<RouterNetwork.Machine> bridgedFluid = List.of();
+    private List<RouterNetwork.Machine> bridgedChemical = List.of();
+    private long bridgeStamp = -1L;
+    private static final int BRIDGE_TTL_TICKS = 20;
+
+    private final IItemHandler itemHandler = new RouterItemHandler();
+    private final IFluidHandler fluidHandler = new RouterFluidHandler();
+    // 软依赖 Mekanism：不在字段初始化时 new RouterChemicalHandler()（其 implements IChemicalHandler，
+    // 无 Mekanism 时会类加载即崩）。改为懒创建，仅 getChemicalHandler() 首次调用时实例化，
+    // 而调用方（GLCapabilities.registerGasHandlers）已由 isMekanismInstalled() 守卫。
+    private Object chemicalHandler;
+
+    public RouterTileEntity(@Nullable BlockEntityType<?> type, BlockPos pos, BlockState state) {
+        super(type, pos, state);
+        for (int i = 0; i < 3; i++) {
+            inputFilters[i] = new PipeFilter();
+            outputFilters[i] = new PipeFilter();
+        }
+    }
+
+    public PipeFilter getInputFilter(int type) { return inputFilters[type]; }
+    public PipeFilter getOutputFilter(int type) { return outputFilters[type]; }
+    public int getInputTransferMode() { return inputTransferMode; }
+    public int getOutputTransferMode() { return outputTransferMode; }
+
+    public IItemHandler getItemHandler() { return itemHandler; }
+    public IFluidHandler getFluidHandler() { return fluidHandler; }
+    public IChemicalHandler getChemicalHandler() {
+        if (chemicalHandler == null) {
+            chemicalHandler = new RouterChemicalHandler();
+        }
+        return (IChemicalHandler) chemicalHandler;
+    }
+
+    /**
+     * 问题7（P-7a / RC-10）：GUI 下发扩展为完整配置——{@code InputMode/OutputMode} +
+     * {@code Input.0/1/2} + {@code Output.0/1/2} 六键（旧版只有两个模式键，GUI 全幽灵值根因）。
+     * {@code save} 需要 registryAccess（ghost 编解码）；level 未就绪时 provider 为 null，
+     * PipeFilter.save 对 null 安全（只写开关位与空列表）。
+     */
+    @Nullable
+    public CompoundTag getConfigNbt() {
+        CompoundTag cfg = new CompoundTag();
+        cfg.putInt("InputMode", inputTransferMode);
+        cfg.putInt("OutputMode", outputTransferMode);
+        var provider = level != null ? level.registryAccess() : null;
+        CompoundTag inputTag = new CompoundTag();
+        CompoundTag outputTag = new CompoundTag();
+        for (int i = 0; i < 3; i++) {
+            inputTag.put(String.valueOf(i), inputFilters[i].save(new CompoundTag(), provider));
+            outputTag.put(String.valueOf(i), outputFilters[i].save(new CompoundTag(), provider));
+        }
+        cfg.put("Input", inputTag);
+        cfg.put("Output", outputTag);
+        return cfg;
+    }
+
+    /**
+     * 问题7（P-7a）：GUI 回传统一入口（SyncRouterPacket.handle 调用）。
+     * 模式键 contains 才写并钳位 0..2；回传协议双轨——
+     * ①优先 {@code Config.Input/.Output.<type>}（新协议：六视图 4 开关+Tags+Ghosts 全量，
+     * 键存在即完整意图，缺子键安全）；②缺省回落 {@code Filters.<i> + Dir}（旧单视图语义，
+     * 兼容既有调用方）。Dir/Type 为 GUI 焦点态，不持久化到 BE。
+     * 主档读档走 loadAdditional（勿混淆，RC-15 交叉指认纪律）。
+     */
+    public void applyConfig(CompoundTag cfg) {
+        if (cfg == null) {
+            return;
+        }
+        if (cfg.contains("InputMode")) {
+            inputTransferMode = Math.max(0, Math.min(2, cfg.getInt("InputMode")));
+        }
+        if (cfg.contains("OutputMode")) {
+            outputTransferMode = Math.max(0, Math.min(2, cfg.getInt("OutputMode")));
+        }
+        var provider = level != null ? level.registryAccess() : null;
+        if (cfg.contains("Config", Tag.TAG_COMPOUND)) {
+            // 新协议：双侧六视图全量（RouterMenu.buildConfig 键完备性契约）。
+            CompoundTag cfgRoot = cfg.getCompound("Config");
+            for (int d = 0; d < 2; d++) {
+                PipeFilter[] target = d == 0 ? inputFilters : outputFilters;
+                CompoundTag side = cfgRoot.getCompound(d == 0 ? "Input" : "Output");
+                for (int t = 0; t < 3; t++) {
+                    CompoundTag sub = side.getCompound(String.valueOf(t));
+                    if (!sub.isEmpty()) {
+                        target[t].loadPartial(sub, provider);
+                    }
+                }
+            }
+        } else {
+            // 旧协议回落：Filters.<i> 按 Dir 定侧。
+            CompoundTag filters = cfg.getCompound("Filters");
+            if (!filters.isEmpty()) {
+                int dir = Math.max(0, Math.min(1, cfg.getInt("Dir")));
+                PipeFilter[] target = dir == 0 ? inputFilters : outputFilters;
+                for (int i = 0; i < 3; i++) {
+                    if (filters.contains(String.valueOf(i), Tag.TAG_COMPOUND)) {
+                        target[i].loadPartial(filters.getCompound(String.valueOf(i)), provider);
+                    }
+                }
+            }
+        }
+        structVersion++;
+        setChanged();
+    }
+
+    private void refreshIfNeeded() {
+        if (level == null) return;
+        RouterNetwork.CachedGroup cached = RouterNetwork.cachedGroup(level, getBlockPos());
+        boolean groupChanged = cached != lastGroup;
+        if (groupChanged) {
+            lastGroup = cached;
+            machines = RouterNetwork.findMachines(level, cached.group, getBlockPos());
+        }
+        // 桥接缓存：组变化即时重算；否则每 BRIDGE_TTL_TICKS 重算一次（吸收跨组/频道变化）。
+        long now = level.getGameTime();
+        if (groupChanged || bridgeStamp < 0 || now - bridgeStamp >= BRIDGE_TTL_TICKS) {
+            bridgeStamp = now;
+            recomputeBridged();
+        }
+    }
+
+    public void invalidateGroup() { lastGroup = null; }
+
+    /**
+     * 步骤 3.0c（X2）：危险重载——{@code this.level} 未就绪（ghost 还原路径先 new 再 load）
+     * 时 provider 为 null，PipeFilter.load 解析 ItemStack 即 NPE。ghost 还原已改走
+     * {@link #loadAdditional(CompoundTag, HolderLookup.Provider)} 显式传
+     * {@code level.registryAccess()}；保留本方法仅为序列化框架兼容，勿在新代码调用。
+     */
+    @Deprecated
+    public void load(CompoundTag tag) {
+        loadAdditional(tag, level != null ? level.registryAccess() : null);
+    }
+
+    @Override
+    public void loadAdditional(CompoundTag compound, HolderLookup.@NotNull Provider provider) {
+        inputTransferMode = compound.getInt("InputMode");
+        outputTransferMode = compound.getInt("OutputMode");
+        if (compound.contains("Input", Tag.TAG_COMPOUND)) {
+            CompoundTag tag = compound.getCompound("Input");
+            for (int i = 0; i < 3; i++) {
+                if (tag.contains(String.valueOf(i), Tag.TAG_COMPOUND)) {
+                    inputFilters[i].load(tag.getCompound(String.valueOf(i)), provider);
+                }
+            }
+        }
+        if (compound.contains("Output", Tag.TAG_COMPOUND)) {
+            CompoundTag tag = compound.getCompound("Output");
+            for (int i = 0; i < 3; i++) {
+                if (tag.contains(String.valueOf(i), Tag.TAG_COMPOUND)) {
+                    outputFilters[i].load(tag.getCompound(String.valueOf(i)), provider);
+                }
+            }
+        }
+    }
+
+    @Override
+    public void saveAdditional(CompoundTag compound, HolderLookup.@NotNull Provider provider) {
+        compound.putInt("InputMode", inputTransferMode);
+        compound.putInt("OutputMode", outputTransferMode);
+        CompoundTag inputTag = new CompoundTag();
+        for (int i = 0; i < 3; i++) inputTag.put(String.valueOf(i), inputFilters[i].save(new CompoundTag(), provider));
+        CompoundTag outputTag = new CompoundTag();
+        for (int i = 0; i < 3; i++) outputTag.put(String.valueOf(i), outputFilters[i].save(new CompoundTag(), provider));
+        compound.put("Input", inputTag);
+        compound.put("Output", outputTag);
+    }
+
+    @Override
+    public @NotNull CompoundTag getUpdateTag(HolderLookup.@NotNull Provider provider) {
+        CompoundTag tag = new CompoundTag();
+        saveAdditional(tag, provider);
+        return tag;
+    }
+
+    @Nullable
+    @Override
+    public ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    // ---- Inner Handler Classes ----
+
+    /** 按介质能力位过滤的机器列表（提取侧聚合用；调用前先 refreshIfNeeded）。 */
+    private List<RouterNetwork.Machine> machinesWithCap(int cap) {
+        List<RouterNetwork.Machine> list = new ArrayList<>();
+        for (RouterNetwork.Machine m : machines) {
+            if ((m.caps & cap) != 0) {
+                list.add(m);
+            }
+        }
+        return list;
+    }
+
+    /**
+     * 无线组级桥接（用户诉求：同频道无线连接器把两堆路由器"算同一堆"）——<b>只读缓存版</b>。
+     *
+     * <p>实际计算在 {@link #recomputeBridged()}（由 {@link #refreshIfNeeded()} 按「组结构变化
+     * 或每 {@link #BRIDGE_TTL_TICKS} tick」节流触发）；本方法仅按介质返回对应缓存列表，
+     * 热路径零世界访问（旧版每次现算 BFS/能力扫描导致服务端线程被拖死，见字段注释）。</p>
+     */
+    private List<RouterNetwork.Machine> bridgedMachines(int cap) {
+        // 兜底：尚未构建过（正常路径各 handler 已先 refreshIfNeeded）时补一次；之后纯读缓存。
+        if (bridgeStamp < 0 && level != null) {
+            refreshIfNeeded();
+        }
+        if (cap == RouterNetwork.CAP_ITEM) {
+            return bridgedItem;
+        }
+        if (cap == RouterNetwork.CAP_FLUID) {
+            return bridgedFluid;
+        }
+        if (cap == RouterNetwork.CAP_CHEMICAL) {
+            return bridgedChemical;
+        }
+        return List.of();
+    }
+
+    /**
+     * 按传输模式排序的机器列表（补齐参考版 orderedMachines）：
+     * mode0=原顺序（直接返回缓存，零分配）；mode1=距离升序（最近优先）；mode2=降序（最远优先）。
+     * 跨组桥接机器 distance=0 视为未知距离，排 mode1 末尾 / mode2 最前。
+     */
+    private List<RouterNetwork.Machine> orderedMachines(int capBit, boolean input) {
+        List<RouterNetwork.Machine> base = bridgedMachines(capBit);
+        int mode = input ? inputTransferMode : outputTransferMode;
+        if (mode != 1 && mode != 2) {
+            return base;
+        }
+        List<RouterNetwork.Machine> list = new java.util.ArrayList<>(base);
+        java.util.Comparator<RouterNetwork.Machine> cmp = java.util.Comparator.comparingInt(
+                (RouterNetwork.Machine m) -> m.distance <= 0 ? Integer.MAX_VALUE : m.distance);
+        list.sort(mode == 2 ? cmp.reversed() : cmp);
+        return list;
+    }
+
+    /** 重算三份桥接机器列表（仅在组变化 / TTL 到期时调用）。 */
+    private void recomputeBridged() {
+        List<RouterNetwork.Machine> extra = collectBridgedMachines();
+        bridgedItem = mergeWithCap(machines, extra, RouterNetwork.CAP_ITEM);
+        bridgedFluid = mergeWithCap(machines, extra, RouterNetwork.CAP_FLUID);
+        bridgedChemical = mergeWithCap(machines, extra, RouterNetwork.CAP_CHEMICAL);
+    }
+
+    private static List<RouterNetwork.Machine> mergeWithCap(
+            List<RouterNetwork.Machine> base, List<RouterNetwork.Machine> extra, int cap) {
+        List<RouterNetwork.Machine> out = new ArrayList<>();
+        for (RouterNetwork.Machine m : base) {
+            if ((m.caps & cap) != 0) {
+                out.add(m);
+            }
+        }
+        for (RouterNetwork.Machine m : extra) {
+            if ((m.caps & cap) != 0) {
+                out.add(m);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 收集「同频道其它连接器所在路由器组」的机器（不含本组已有，按 DimPos 去重）。
+     * 仅服务端执行：客户端/JEI 查询返回空（同旧行为）。连接器须贴着路由器（6 邻接）才归属该组。
+     */
+    private List<RouterNetwork.Machine> collectBridgedMachines() {
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return List.of();
+        }
+        RouterNetwork.CachedGroup own = lastGroup;
+        if (own == null) {
+            return List.of();
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (RouterNetwork.Machine m : machines) {
+            seen.add(m.dim.location() + "|" + m.pos.asLong());
+        }
+        // 1. 本组邻接的无线连接器频道集合。
+        java.util.Set<String> channels = new java.util.LinkedHashSet<>();
+        for (RouterNetwork.DimPos member : own.group) {
+            if (!member.dim.equals(level.dimension())) {
+                continue;
+            }
+            for (Direction dir : Direction.values()) {
+                BlockPos near = member.pos.relative(dir);
+                if (level.getBlockEntity(near) instanceof WirelessConnectorTileEntity conn) {
+                    String ch = conn.getChannel();
+                    if (ch != null && !ch.isEmpty()) {
+                        channels.add(ch);
+                    }
+                }
+            }
+        }
+        if (channels.isEmpty()) {
+            return List.of();
+        }
+        // 2. 各频道 → 同频道其它连接器 → 邻接路由器组 → 机器（去重）。
+        List<RouterNetwork.Machine> extras = new ArrayList<>();
+        RouterWirelessStorage storage = RouterWirelessStorage.get(serverLevel);
+        for (String channel : channels) {
+            for (RouterNetwork.DimPos connPos : storage.connectorsOn(channel)) {
+                Level w = connPos.dim.equals(level.dimension()) ? level
+                        : serverLevel.getServer().getLevel(connPos.dim);
+                if (w == null) {
+                    continue;
+                }
+                for (Direction dir : Direction.values()) {
+                    BlockPos near = connPos.pos.relative(dir);
+                    if (!(w.getBlockState(near).getBlock()
+                            instanceof com.tqls.starplan.generallogistics.blocks.RouterBaseBlock)) {
+                        continue;
+                    }
+                    RouterNetwork.CachedGroup group = RouterNetwork.cachedGroup(w, near);
+                    if (group == null) {
+                        continue;
+                    }
+                    for (RouterNetwork.Machine mm : RouterNetwork.findMachines(w, group.group, null)) {
+                        if (seen.add(mm.dim.location() + "|" + mm.pos.asLong())) {
+                            extras.add(mm);
+                        }
+                    }
+                }
+            }
+        }
+        return extras;
+    }
+
+    private final class RouterItemHandler implements IItemHandler {
+        @Override
+        public int getSlots() { refreshIfNeeded(); return bridgedMachines(RouterNetwork.CAP_ITEM).size(); }
+        @Override
+        public net.minecraft.world.item.@NotNull ItemStack getStackInSlot(int slot) {
+            // P-1 后续（用户实测"管道无法从路由器抽取"）：提取侧聚合实装——
+            // slot 语义 = 第 slot 台 item 机器（一台机器一个聚合槽），返回其第一个非空槽的只读视图。
+            refreshIfNeeded();
+            List<RouterNetwork.Machine> list = orderedMachines(RouterNetwork.CAP_ITEM, false);
+            if (slot < 0 || slot >= list.size()) {
+                return net.minecraft.world.item.ItemStack.EMPTY;
+            }
+            Level w = machineLevel(list.get(slot));
+            if (w == null) {
+                return net.minecraft.world.item.ItemStack.EMPTY;
+            }
+            IItemHandler h = CapabilityCache.item(w, list.get(slot).pos, list.get(slot).side.getOpposite());
+            if (h == null) {
+                return net.minecraft.world.item.ItemStack.EMPTY;
+            }
+            for (int s = 0; s < h.getSlots(); s++) {
+                net.minecraft.world.item.ItemStack st = h.getStackInSlot(s);
+                if (!st.isEmpty()) {
+                    return st;
+                }
+            }
+            return net.minecraft.world.item.ItemStack.EMPTY;
+        }
+        @Override
+        public net.minecraft.world.item.@NotNull ItemStack insertItem(int slot, net.minecraft.world.item.ItemStack stack, boolean simulate) {
+            if (stack.isEmpty()) return stack;
+            if (!inputFilters[0].matchesItem(stack)) return stack;
+            refreshIfNeeded();
+            List<RouterNetwork.Machine> list = bridgedMachines(RouterNetwork.CAP_ITEM);
+            if (list.isEmpty()) return stack;
+            if (inputTransferMode == 0) {
+                // 用户诉求（均分）：单轮均分——每台机器投 total/机器数（至少 1 件），剩余返回调用方
+                // 下个 pass 再分。旧 while 轮转在机器列表含大量 0 容量项（如被误当机器的气体管道）
+                // 时退化为 O(N²) 迭代，实测把服务端线程卡死（jstack 已证实 insertChemical 循环）。
+                net.minecraft.world.item.ItemStack remaining = stack.copy();
+                int share = Math.max(1, remaining.getCount() / Math.max(1, list.size()));
+                for (RouterNetwork.Machine m : list) {
+                    if (remaining.isEmpty()) break;
+                    Level w = machineLevel(m);
+                    if (w == null) continue;
+                    IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
+                    if (h == null) continue;
+                    int wantCount = Math.min(share, remaining.getCount());
+                    net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
+                    for (int targetSlot = 0; targetSlot < h.getSlots() && !offer.isEmpty(); targetSlot++) {
+                        offer = h.insertItem(targetSlot, offer, simulate);
+                    }
+                    remaining.shrink(wantCount - offer.getCount());
+                }
+                return remaining;
+            }
+            // 模式 1/2：按距离排序顺序灌满（最近/最远优先，每台塞满再下一台）。
+            net.minecraft.world.item.ItemStack remaining = stack.copy();
+            for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_ITEM, true)) {
+                if (remaining.isEmpty()) break;
+                Level w = machineLevel(m);
+                if (w == null) continue;
+                IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
+                if (h == null) continue;
+                for (int targetSlot = 0; targetSlot < h.getSlots() && !remaining.isEmpty(); targetSlot++) {
+                    remaining = h.insertItem(targetSlot, remaining, simulate);
+                }
+            }
+            return remaining;
+        }
+        /**
+         * 提取侧聚合（用户实测缺陷回填）：从第 slot 台 item 机器提取。
+         * 该机器内部逐槽找首个非空槽；受 {@code outputFilters[0]}（输出过滤）约束——
+         * 与输入侧 {@code inputFilters[0]} 对称（GUI 输入/输出过滤语义成立）。
+         * simulate 全程透传，守恒由机器 handler 保证。
+         */
+        @Override
+        public net.minecraft.world.item.@NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
+            if (amount <= 0) {
+                return net.minecraft.world.item.ItemStack.EMPTY;
+            }
+            refreshIfNeeded();
+            List<RouterNetwork.Machine> list = orderedMachines(RouterNetwork.CAP_ITEM, false);
+            if (slot < 0 || slot >= list.size()) {
+                return net.minecraft.world.item.ItemStack.EMPTY;
+            }
+            Level w = machineLevel(list.get(slot));
+            if (w == null) {
+                return net.minecraft.world.item.ItemStack.EMPTY;
+            }
+            IItemHandler h = CapabilityCache.item(w, list.get(slot).pos, list.get(slot).side.getOpposite());
+            if (h == null) {
+                return net.minecraft.world.item.ItemStack.EMPTY;
+            }
+            for (int s = 0; s < h.getSlots(); s++) {
+                net.minecraft.world.item.ItemStack probe = h.extractItem(s, amount, true);
+                if (!probe.isEmpty()) {
+                    if (!outputFilters[0].matchesItem(probe)) {
+                        continue; // 输出过滤拒绝该物品 → 试机器的下一槽
+                    }
+                    return h.extractItem(s, amount, simulate);
+                }
+            }
+            return net.minecraft.world.item.ItemStack.EMPTY;
+        }
+        @Override
+        public int getSlotLimit(int slot) { return 64; }
+        @Override
+        public boolean isItemValid(int slot, net.minecraft.world.item.@NotNull ItemStack stack) { return true; }
+    }
+
+    private final class RouterFluidHandler implements IFluidHandler {
+        @Override
+        public int getTanks() { refreshIfNeeded(); return bridgedMachines(RouterNetwork.CAP_FLUID).size(); }
+        @Override
+        public @NotNull FluidStack getFluidInTank(int tank) {
+            // 聚合只读视图：第 tank 台流体机器的首个非空罐内容。
+            refreshIfNeeded();
+            List<RouterNetwork.Machine> list = orderedMachines(RouterNetwork.CAP_FLUID, false);
+            if (tank < 0 || tank >= list.size()) {
+                return FluidStack.EMPTY;
+            }
+            Level w = machineLevel(list.get(tank));
+            if (w == null) {
+                return FluidStack.EMPTY;
+            }
+            IFluidHandler h = CapabilityCache.fluid(w, list.get(tank).pos, list.get(tank).side.getOpposite());
+            if (h == null) {
+                return FluidStack.EMPTY;
+            }
+            for (int t = 0; t < h.getTanks(); t++) {
+                FluidStack f = h.getFluidInTank(t);
+                if (!f.isEmpty()) {
+                    return f;
+                }
+            }
+            return FluidStack.EMPTY;
+        }
+        @Override
+        public int getTankCapacity(int tank) { return 0; }
+        @Override
+        public boolean isFluidValid(int tank, @NotNull FluidStack stack) { return true; }
+        @Override
+        public int fill(FluidStack resource, @NotNull FluidAction action) {
+            if (resource.isEmpty()) return 0;
+            if (!inputFilters[1].matchesFluid(resource)) return 0;
+            refreshIfNeeded();
+            List<RouterNetwork.Machine> list = bridgedMachines(RouterNetwork.CAP_FLUID);
+            if (list.isEmpty()) return 0;
+            // 模式 1/2：按距离排序顺序灌满（最近/最远优先）。
+            if (inputTransferMode != 0) {
+                FluidStack rem = resource.copy();
+                for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_FLUID, true)) {
+                    if (rem.isEmpty()) break;
+                    Level w = machineLevel(m);
+                    if (w == null) continue;
+                    IFluidHandler h = CapabilityCache.fluid(w, m.pos, m.side.getOpposite());
+                    if (h == null) continue;
+                    int filled = h.fill(rem, action);
+                    if (filled > 0) rem.shrink(filled);
+                }
+                return resource.getAmount() - rem.getAmount();
+            }
+            // 用户诉求（均分）：比例轮转——每轮每台投 remaining/机器数（至少 1mB），
+            // 收敛到各容器近似等量（旧实现逐台灌满）。
+            FluidStack remaining = resource.copy();
+            // 单轮均分（O(N)）：旧 while 轮转在含 0 容量假机器时退化为 O(N²)，实测卡死服务端线程。
+            int share = Math.max(1, remaining.getAmount() / Math.max(1, list.size()));
+            for (RouterNetwork.Machine m : list) {
+                if (remaining.isEmpty()) break;
+                Level w = machineLevel(m);
+                if (w == null) continue;
+                IFluidHandler h = CapabilityCache.fluid(w, m.pos, m.side.getOpposite());
+                if (h == null) continue;
+                FluidStack offer = remaining.copy();
+                offer.setAmount(Math.min(share, remaining.getAmount()));
+                int filled = h.fill(offer, action);
+                if (filled > 0) {
+                    remaining.shrink(filled);
+                }
+            }
+            return resource.getAmount() - remaining.getAmount();
+        }
+        /**
+         * 提取侧聚合（用户实测缺陷回填）：遍历组内流体机器，首个匹配请求的机器 drain。
+         * 受 {@code outputFilters[1]}（输出过滤）约束——匹配该机器可提供的内容才放行；
+         * simulate 透传。空机器列表/无匹配 = EMPTY（引擎继续试其它槽/源）。
+         */
+        @Override
+        public @NotNull FluidStack drain(@NotNull FluidStack resource, @NotNull FluidAction action) {
+            if (resource.isEmpty()) return FluidStack.EMPTY;
+            refreshIfNeeded();
+            for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_FLUID, false)) {
+                Level w = machineLevel(m);
+                if (w == null) {
+                    continue;
+                }
+                IFluidHandler h = CapabilityCache.fluid(w, m.pos, m.side.getOpposite());
+                if (h == null) {
+                    continue;
+                }
+                for (int t = 0; t < h.getTanks(); t++) {
+                    FluidStack available = h.getFluidInTank(t);
+                    if (available.isEmpty() || !outputFilters[1].matchesFluid(available)) {
+                        continue;
+                    }
+                    FluidStack drained = h.drain(resource, action);
+                    if (!drained.isEmpty()) {
+                        return drained;
+                    }
+                }
+            }
+            return FluidStack.EMPTY;
+        }
+        /** 提取侧聚合：对组内机器逐个按容量请求 drain（同 outputFilters[1] 约束）。 */
+        @Override
+        public @NotNull FluidStack drain(int maxDrain, @NotNull FluidAction action) {
+            if (maxDrain <= 0) return FluidStack.EMPTY;
+            refreshIfNeeded();
+            for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_FLUID, false)) {
+                Level w = machineLevel(m);
+                if (w == null) {
+                    continue;
+                }
+                IFluidHandler h = CapabilityCache.fluid(w, m.pos, m.side.getOpposite());
+                if (h == null) {
+                    continue;
+                }
+                for (int t = 0; t < h.getTanks(); t++) {
+                    FluidStack available = h.getFluidInTank(t);
+                    if (available.isEmpty() || !outputFilters[1].matchesFluid(available)) {
+                        continue;
+                    }
+                    FluidStack drained = h.drain(Math.min(maxDrain, available.getAmount()), action);
+                    if (!drained.isEmpty()) {
+                        return drained;
+                    }
+                }
+            }
+            return FluidStack.EMPTY;
+        }
+    }
+
+    private final class RouterChemicalHandler implements IChemicalHandler {
+        @Override
+        public int getChemicalTanks() { refreshIfNeeded(); return bridgedMachines(RouterNetwork.CAP_CHEMICAL).size(); }
+        @Override
+        public @NotNull ChemicalStack getChemicalInTank(int tank) {
+            // 聚合只读视图：第 tank 台化学机器的首个非空罐内容。
+            refreshIfNeeded();
+            List<RouterNetwork.Machine> list = orderedMachines(RouterNetwork.CAP_CHEMICAL, false);
+            if (tank < 0 || tank >= list.size()) {
+                return ChemicalStack.EMPTY;
+            }
+            Level w = machineLevel(list.get(tank));
+            if (w == null) {
+                return ChemicalStack.EMPTY;
+            }
+            Object hObj = CapabilityCache.chemical(w, list.get(tank).pos, list.get(tank).side.getOpposite());
+            if (hObj instanceof IChemicalHandler h) {
+                for (int t = 0; t < h.getChemicalTanks(); t++) {
+                    ChemicalStack c = h.getChemicalInTank(t);
+                    if (!c.isEmpty()) {
+                        return c;
+                    }
+                }
+            }
+            return ChemicalStack.EMPTY;
+        }
+        @Override
+        public void setChemicalInTank(int tank, @NotNull ChemicalStack stack) { }
+        @Override
+        public long getChemicalTankCapacity(int tank) { return 0; }
+        @Override
+        public boolean isValid(int tank, @NotNull ChemicalStack stack) { return true; }
+        @Override
+        public @NotNull ChemicalStack insertChemical(int tank, @NotNull ChemicalStack stack, @NotNull Action action) {
+            return insertChemical(stack, action);
+        }
+        @Override
+        public @NotNull ChemicalStack extractChemical(int tank, long amount, @NotNull Action action) {
+            if (amount <= 0) return ChemicalStack.EMPTY;
+            refreshIfNeeded();
+            List<RouterNetwork.Machine> list = orderedMachines(RouterNetwork.CAP_CHEMICAL, false);
+            if (tank < 0 || tank >= list.size()) {
+                return ChemicalStack.EMPTY;
+            }
+            Level w = machineLevel(list.get(tank));
+            if (w == null) {
+                return ChemicalStack.EMPTY;
+            }
+            Object hObj = CapabilityCache.chemical(w, list.get(tank).pos, list.get(tank).side.getOpposite());
+            if (!(hObj instanceof IChemicalHandler h)) {
+                return ChemicalStack.EMPTY;
+            }
+            for (int t = 0; t < h.getChemicalTanks(); t++) {
+                ChemicalStack probe = h.extractChemical(t, amount, Action.SIMULATE);
+                if (!probe.isEmpty()) {
+                    if (!outputFilters[2].matchesChemical(probe)) {
+                        continue; // 输出过滤拒绝 → 试机器下一罐
+                    }
+                    return h.extractChemical(t, amount, action);
+                }
+            }
+            return ChemicalStack.EMPTY;
+        }
+        @Override
+        public @NotNull ChemicalStack insertChemical(ChemicalStack stack, @NotNull Action action) {
+            if (stack.isEmpty()) return ChemicalStack.EMPTY;
+            if (!inputFilters[2].matchesChemical(stack)) return stack;
+            refreshIfNeeded();
+            List<RouterNetwork.Machine> list = bridgedMachines(RouterNetwork.CAP_CHEMICAL);
+            if (list.isEmpty()) return stack;
+            // 模式 1/2：按距离排序顺序灌满（最近/最远优先）。
+            if (inputTransferMode != 0) {
+                ChemicalStack rem = stack.copy();
+                for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_CHEMICAL, true)) {
+                    if (rem.isEmpty()) break;
+                    Level w = machineLevel(m);
+                    if (w == null) continue;
+                    Object hObj = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
+                    if (!(hObj instanceof IChemicalHandler h)) continue;
+                    ChemicalStack left = h.insertChemical(rem, action);
+                    long acc = rem.getAmount() - left.getAmount();
+                    if (acc > 0) rem.shrink(acc);
+                }
+                return rem;
+            }
+            // t3 守恒修复（G3）：真转发不静默吞；用户诉求（均分）：比例轮转——
+            // 每轮每台投 remaining/机器数（至少 1 单位），收敛到各容器近似等量。
+            ChemicalStack remaining = stack.copy();
+            // 单轮均分（O(N)）：旧 while 轮转在机器列表含大量 0 容量假机器（气体管道被 GAS_HANDLER
+            // 误判为 CAP_CHEMICAL）时退化为 O(N²) 迭代——jstack 实测 Server thread 卡在此循环。
+            long share = Math.max(1, remaining.getAmount() / Math.max(1, list.size()));
+            for (RouterNetwork.Machine m : list) {
+                if (remaining.isEmpty()) break;
+                Level w = machineLevel(m);
+                if (w == null) continue;
+                Object hObj = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
+                if (!(hObj instanceof IChemicalHandler h)) continue;
+                ChemicalStack offer = remaining.copy();
+                offer.setAmount(Math.min(share, remaining.getAmount()));
+                ChemicalStack left = h.insertChemical(offer, action);
+                long accepted = offer.getAmount() - left.getAmount();
+                if (accepted > 0) {
+                    remaining.shrink(accepted);
+                }
+            }
+            return remaining;
+        }
+        /** 提取侧聚合（用户实测缺陷回填）：遍历组内化学机器，受 outputFilters[2] 约束。 */
+        @Override
+        public @NotNull ChemicalStack extractChemical(long amount, @NotNull Action action) {
+            if (amount <= 0) return ChemicalStack.EMPTY;
+            refreshIfNeeded();
+            for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_CHEMICAL, false)) {
+                Level w = machineLevel(m);
+                if (w == null) {
+                    continue;
+                }
+                Object hObj = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
+                if (!(hObj instanceof IChemicalHandler h)) {
+                    continue;
+                }
+                for (int t = 0; t < h.getChemicalTanks(); t++) {
+                    ChemicalStack probe = h.extractChemical(t, amount, Action.SIMULATE);
+                    if (!probe.isEmpty() && outputFilters[2].matchesChemical(probe)) {
+                        return h.extractChemical(t, amount, action);
+                    }
+                }
+            }
+            return ChemicalStack.EMPTY;
+        }
+        @Override
+        public @NotNull ChemicalStack extractChemical(@NotNull ChemicalStack stack, @NotNull Action action) {
+            if (stack.isEmpty()) return ChemicalStack.EMPTY;
+            refreshIfNeeded();
+            for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_CHEMICAL, false)) {
+                Level w = machineLevel(m);
+                if (w == null) {
+                    continue;
+                }
+                Object hObj = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
+                if (!(hObj instanceof IChemicalHandler h)) {
+                    continue;
+                }
+                for (int t = 0; t < h.getChemicalTanks(); t++) {
+                    ChemicalStack available = h.getChemicalInTank(t);
+                    if (!available.isEmpty() && outputFilters[2].matchesChemical(available)) {
+                        ChemicalStack drained = h.extractChemical(stack, action);
+                        if (!drained.isEmpty()) {
+                            return drained;
+                        }
+                    }
+                }
+            }
+            return ChemicalStack.EMPTY;
+        }
+    }
+
+    /**
+     * Jade 兼容：汇总「网络」（本组 + 同频道无线桥接，即 bridgedMachines）中各机器全部流体，
+     * 按总量降序取前 limit 种返回（amount=全网合计）。仅服务端调用（level 非空）。
+     */
+    public List<FluidStack> snapshotNetworkFluids(int limit) {
+        refreshIfNeeded();
+        List<FluidStack> out = new java.util.ArrayList<>();
+        if (level == null || limit <= 0) {
+            return out;
+        }
+        java.util.Map<String, long[]> agg = new java.util.LinkedHashMap<>();
+        java.util.Map<String, FluidStack> proto = new java.util.HashMap<>();
+        for (RouterNetwork.Machine m : bridgedMachines(RouterNetwork.CAP_FLUID)) {
+            Level w = machineLevel(m);
+            if (w == null) continue;
+            IFluidHandler h = CapabilityCache.fluid(w, m.pos, m.side.getOpposite());
+            if (h == null) continue;
+            for (int t = 0; t < h.getTanks(); t++) {
+                FluidStack f = h.getFluidInTank(t);
+                if (f.isEmpty()) continue;
+                String key = net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(f.getFluid()).toString();
+                agg.computeIfAbsent(key, k -> new long[1])[0] += f.getAmount();
+                proto.putIfAbsent(key, f.copy());
+            }
+        }
+        agg.entrySet().stream()
+                .sorted((a, b) -> Long.compare(b.getValue()[0], a.getValue()[0]))
+                .limit(limit)
+                .forEach(e -> {
+                    FluidStack p = proto.get(e.getKey());
+                    if (p != null) {
+                        FluidStack c = p.copy();
+                        c.setAmount((int) Math.min(e.getValue()[0], Integer.MAX_VALUE));
+                        out.add(c);
+                    }
+                });
+        return out;
+    }
+
+    /**
+     * Jade 兼容：汇总「网络」（本组 + 同频道无线桥接）中各机器全部化学品，按总量降序取前 limit 种。
+     * 仅服务端调用（level 非空）。
+     */
+    public List<ChemicalStack> snapshotNetworkChemicals(int limit) {
+        refreshIfNeeded();
+        List<ChemicalStack> out = new java.util.ArrayList<>();
+        if (level == null || limit <= 0) {
+            return out;
+        }
+        java.util.Map<String, long[]> agg = new java.util.LinkedHashMap<>();
+        java.util.Map<String, ChemicalStack> proto = new java.util.HashMap<>();
+        for (RouterNetwork.Machine m : bridgedMachines(RouterNetwork.CAP_CHEMICAL)) {
+            Level w = machineLevel(m);
+            if (w == null) continue;
+            Object hObj = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
+            if (!(hObj instanceof IChemicalHandler h)) continue;
+            for (int t = 0; t < h.getChemicalTanks(); t++) {
+                ChemicalStack c = h.getChemicalInTank(t);
+                if (c.isEmpty()) continue;
+                String key = c.getChemicalHolder().getRegisteredName();
+                if (key == null || key.isEmpty()) continue;
+                agg.computeIfAbsent(key, k -> new long[1])[0] += c.getAmount();
+                proto.putIfAbsent(key, c.copy());
+            }
+        }
+        agg.entrySet().stream()
+                .sorted((a, b) -> Long.compare(b.getValue()[0], a.getValue()[0]))
+                .limit(limit)
+                .forEach(e -> {
+                    ChemicalStack p = proto.get(e.getKey());
+                    if (p != null) {
+                        ChemicalStack c = p.copy();
+                        c.setAmount(Math.min(e.getValue()[0], Long.MAX_VALUE));
+                        out.add(c);
+                    }
+                });
+        return out;
+    }
+
+    @Nullable
+    private Level machineLevel(RouterNetwork.Machine m) {
+        if (level == null) return null;
+        if (m.dim.equals(level.dimension())) return level;
+        if (level instanceof ServerLevel) {
+            ServerLevel other = ((ServerLevel) level).getServer().getLevel(m.dim);
+            return other != null && other.isLoaded(m.pos) ? other : null;
+        }
+        return null;
+    }
+
+    // ---- Ghost Storage Methods ----
+
+    public CompoundTag saveWithFullMetadata() {
+        CompoundTag tag = new CompoundTag();
+        saveAdditional(tag, level != null ? level.registryAccess() : null);
+        return tag;
+    }
+
+    public void syncData() {
+        if (level != null && !level.isClientSide()) {
+            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), net.minecraft.world.level.block.Block.UPDATE_ALL);
+        }
+    }
+}

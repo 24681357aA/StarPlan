@@ -1,17 +1,17 @@
 package com.tqls.starplan.generallogistics.events;
 
 import com.tqls.starplan.StarPlan;
-import com.tqls.starplan.generallogistics.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.GLRegistries;
 import com.tqls.starplan.generallogistics.blocks.PipeBlock;
 import com.tqls.starplan.generallogistics.blocks.RouterBaseBlock;
 import com.tqls.starplan.generallogistics.blocks.RouterBlock;
 import com.tqls.starplan.generallogistics.blocks.UniversalPipeBlock;
 import com.tqls.starplan.generallogistics.blocks.WirelessManagerBlock;
-import com.tqls.starplan.generallogistics.blocks.tileentity.PipeTileEntity;
-import com.tqls.starplan.generallogistics.blocks.tileentity.RouterTileEntity;
-import com.tqls.starplan.generallogistics.blocks.tileentity.WirelessManagerTileEntity;
-import com.tqls.starplan.generallogistics.client.gui.PipeMenu;
-import com.tqls.starplan.generallogistics.client.gui.UniversalPipeMenu;
+import com.tqls.starplan.generallogistics.blockentity.PipeTileEntity;
+import com.tqls.starplan.generallogistics.blockentity.RouterTileEntity;
+import com.tqls.starplan.generallogistics.blockentity.WirelessManagerTileEntity;
+import com.tqls.starplan.generallogistics.menu.PipeMenu;
+import com.tqls.starplan.generallogistics.menu.UniversalPipeMenu;
 import com.tqls.starplan.generallogistics.items.FactoryWrenchItem;
 import com.tqls.starplan.generallogistics.items.GhostWrenchItem;
 import com.tqls.starplan.generallogistics.items.WrenchItem;
@@ -174,7 +174,8 @@ public class BlockEvents {
         }
     }
 
-    private static void spawnFaceParticles(ServerLevel level, BlockPos pos, Direction side, boolean extract) {
+    /** 绑面粒子反馈（A7 批量绑面复用：SyncWrenchBatchFacePacket.handle 调用）。 */
+    public static void spawnFaceParticles(ServerLevel level, BlockPos pos, Direction side, boolean extract) {
         double cx = (double) pos.getX() + 0.5D + (double) side.getStepX() * 0.52D;
         double cy = (double) pos.getY() + 0.5D + (double) side.getStepY() * 0.52D;
         double cz = (double) pos.getZ() + 0.5D + (double) side.getStepZ() * 0.52D;
@@ -436,10 +437,20 @@ public class BlockEvents {
             ItemStack held = player.getItemInHand(event.getHand());
             if (WrenchItem.isWrench(held)) {
                 if (player instanceof ServerPlayer serverPlayer && level instanceof ServerLevel serverLevel) {
-                    InteractionResult result = pipe.onWrenchClicked(state, level, event.getPos(), player, event.getHand(), event.getHitVec(), side);
-                    if (result.consumesAction()) {
-                        // 扳手成功 → 粒子反馈（X4③，复用工厂扳手的既有效果）
-                        spawnFaceParticles(serverLevel, event.getPos(), side, pipe.isExtracting(level, event.getPos(), side));
+                    // 用户实测：扳手操作气体管道后服务端疑卡死、随后所有方块 GUI 打不开——
+                    // 事件处理器抛异常会打穿服务端 tick（PlayerInteractEvent 在 tick 内派发），
+                    // 异常一旦逃逸，后续交互/开窗链路全乱。此处必须隔离：单次扳手逻辑失败
+                    // 只记 ERROR，绝不外溢污染 tick。
+                    try {
+                        InteractionResult result = pipe.onWrenchClicked(state, level, event.getPos(), player, event.getHand(), event.getHitVec(), side);
+                        if (result.consumesAction()) {
+                            // 扳手成功 → 粒子反馈（X4③，复用工厂扳手的既有效果）
+                            spawnFaceParticles(serverLevel, event.getPos(), side, pipe.isExtracting(level, event.getPos(), side));
+                        }
+                    } catch (Throwable t) {
+                        com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.error(
+                                "[GL] wrench interaction failed at {} side {} — isolated to protect server tick",
+                                event.getPos(), side, t);
                     }
                 }
                 // GUI 分支与扳手分支都无条件吞掉本次交互（保持双端预测一致，对照 openFilterGui）

@@ -1,7 +1,8 @@
 package com.tqls.starplan.generallogistics.logic;
 
+import com.tqls.starplan.StarPlanConfig;
 import com.tqls.starplan.generallogistics.blocks.PipeBlock;
-import com.tqls.starplan.generallogistics.blocks.tileentity.PipeTileEntity;
+import com.tqls.starplan.generallogistics.blockentity.PipeTileEntity;
 import com.tqls.starplan.generallogistics.utils.ModLog;
 import mekanism.api.Action;
 import mekanism.api.chemical.Chemical;
@@ -13,6 +14,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
@@ -23,6 +25,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 
+import javax.annotation.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -48,10 +51,11 @@ public final class PipeTransferHandler {
     public static final int TRANSFER_NEAREST = 1;
     public static final int TRANSFER_FARTHEST = 2;
 
-    /** 步骤 4.3（X18）：每 pass 最多处理的抽取源数量（预算阀门 1）。 */
-    private static final int MAX_SOURCES_PER_PASS = 8;
-    /** 步骤 4.3（X18）：每 pass 物品预算（件）；流体按 1000mB/件折算、化学同数量级。 */
-    private static final int MAX_ITEMS_PER_PASS = 64;
+    /** 步骤 4.3（X18）→ 问题4（P-4/决策 B）：每 pass 预算改配置驱动（volatile 快照，热重载）。 */
+    private static volatile int passSources = 8;
+    private static volatile int passBudget = 64;
+    /** 缓存双向对抽开关（volatile 快照，与上两项同批 applyEngineConfig 刷新）。 */
+    private static volatile boolean bidirectionalFlag = true;
 
     private static final long CAP_BLOCKED = -1L;
     private static final Map<Level, Map<Long, CachedNetwork>> NETWORK_CACHE = new ConcurrentHashMap<>();
@@ -78,6 +82,73 @@ public final class PipeTransferHandler {
     private static final Map<ResourceKey<Level>, Map<PendingFluidKey, FluidStack>> PENDING_FLUID_RETURNS = new ConcurrentHashMap<>();
     private static final Map<ResourceKey<Level>, Map<PendingChemicalKey, ChemicalStack>> PENDING_CHEMICAL_RETURNS = new ConcurrentHashMap<>();
 
+    // ---- 问题3（P-3 / 决策 A）：跨 chunk 断边重试登记簿 ----
+    //
+    // discover BFS 对未加载邻居跳过 → 边不进缓存图，区块回来后图不失效 → 断边永不自愈。
+    // 修复：跳过时登记 rootPos → 区块加载事件（ChunkEvent.Load）消费登记触发 bumpStructure
+    // → 网络缓存失效重建 → 断边自愈。跳过本身可观测（节流 debug，200t/维度）。
+    private static final Map<ResourceKey<Level>, Map<Long, Set<Long>>> PENDING_RELOAD = new ConcurrentHashMap<>();
+    private static final Map<ResourceKey<Level>, Long> LAST_SKIP_LOG = new ConcurrentHashMap<>();
+    private static final long SKIP_LOG_INTERVAL_TICKS = 200L;
+
+    /** BFS 碰到未加载邻居：登记受影响网络 rootPos 等区块回来重试 + 节流 debug 可观测。 */
+    private static void noteUnloadedBoundary(Level level, BlockPos rootPos, BlockPos unloaded) {
+        PENDING_RELOAD.computeIfAbsent(level.dimension(), k -> new ConcurrentHashMap<>())
+                .computeIfAbsent(ChunkPos.asLong(unloaded.getX() >> 4, unloaded.getZ() >> 4), k -> ConcurrentHashMap.newKeySet())
+                .add(rootPos.asLong());
+        long now = level.getGameTime();
+        Long last = LAST_SKIP_LOG.get(level.dimension());
+        if (last == null || now - last >= SKIP_LOG_INTERVAL_TICKS) {
+            LAST_SKIP_LOG.put(level.dimension(), now);
+            ModLog.LOGGER.debug("[GL] network at {} skipped unloaded boundary {} — edges dormant, retry armed on chunk load",
+                    rootPos.toShortString(), unloaded.toShortString());
+        }
+    }
+
+    /** 区块加载事件消费式取走该区块的全部挂起网络 root；空返回 null（事件侧 O(1) 早退）。 */
+    @Nullable
+    public static Set<Long> consumePendingForChunk(ResourceKey<Level> dim, long chunkKey) {
+        Map<Long, Set<Long>> perDim = PENDING_RELOAD.get(dim);
+        if (perDim == null || perDim.isEmpty()) {
+            return null;
+        }
+        Set<Long> roots = perDim.remove(chunkKey);
+        if (roots != null && roots.isEmpty()) {
+            roots = null;
+        }
+        if (perDim.isEmpty()) {
+            PENDING_RELOAD.remove(dim, perDim);
+        }
+        return roots;
+    }
+
+    /** 网络主动失效/重建时撤销该 rootPos 的全部挂起登记（防幽灵 bump 重建已被拆除的网络）。 */
+    private static void clearPendingForRoot(LevelAccessor world, BlockPos rootPos) {
+        if (!(world instanceof Level level)) {
+            return;
+        }
+        Map<Long, Set<Long>> perDim = PENDING_RELOAD.get(level.dimension());
+        if (perDim == null || perDim.isEmpty()) {
+            return;
+        }
+        long root = rootPos.asLong();
+        for (Set<Long> roots : perDim.values()) {
+            roots.remove(root);
+        }
+    }
+
+    /** 问题4（P-4 / 决策 B）：COMMON 配置快照应用（COMMON spec 在 mod loading 期已加载完成）。 */
+    public static void applyEngineConfig() {
+        passSources = StarPlanConfig.PIPE_PASS_SOURCES.get();
+        passBudget = StarPlanConfig.PIPE_PASS_BUDGET.get();
+        bidirectionalFlag = StarPlanConfig.PIPE_BIDIRECTIONAL.get();
+    }
+
+    /** 抽取面目标集合是否含其它抽取面（true=旧玩法双向对抽，false=strict 只出不进）。 */
+    static boolean bidirectional() {
+        return bidirectionalFlag;
+    }
+
     private PipeTransferHandler() {
     }
 
@@ -89,6 +160,8 @@ public final class PipeTransferHandler {
             return;
         }
         pruneConnGuard(pos);
+        // P-3：主动失效即清该 root 的挂起重试登记（防幽灵 bump 重建已拆网络）。
+        clearPendingForRoot(world, pos);
         Map<Long, CachedNetwork> dimension = NETWORK_CACHE.get(level);
         if (dimension != null && !dimension.isEmpty()) {
             removeNetwork(dimension, pos);
@@ -220,10 +293,9 @@ public final class PipeTransferHandler {
     private static boolean runNetworkPass(Level level, BlockPos rootPos, CachedNetwork net) {
         NetworkGraph graph = net.graph;
         Pass pass = new Pass(level, graph);
-        // 步骤 4.3（X18）：每 pass 预算——最多 MAX_SOURCES_PER_PASS 个源、
-        // MAX_ITEMS_PER_PASS 件物品（流体/化学按桶折算，见 Pass 预算计数）。
+        // 步骤 4.3（X18）→ P-4：每 pass 预算——配置驱动（pipePassSources/pipePassBudget），
         // 未跑完的源顺延下一 pass（idleWait 机制不变，预算防止巨型网络单 tick 尖峰）。
-        final int budgetSources = MAX_SOURCES_PER_PASS;
+        final int budgetSources = passSources;
         int startedAt = Math.floorMod(net.rrResume, Math.max(1, graph.sources.length));
         boolean moved = false;
         int ran = 0;
@@ -306,9 +378,11 @@ public final class PipeTransferHandler {
                     continue;
                 }
                 BlockPos next = pos.relative(dir);
-                // 步骤 4.1（X16）：未加载区块严禁探测——getBlockState/getBlockEntity 会同步加载，
-                // 大管网跨 chunk 边界逐 tick 同步加载是 TPS 尖峰根因。未加载邻居不入图不建 conn。
+                // 步骤 4.1（X16）→ 问题3（P-3/决策 A）：未加载区块严禁探测——getBlockState/
+                // getBlockEntity 会同步加载，大管网跨 chunk 边界逐 tick 同步加载是 TPS 尖峰根因。
+                // 未加载邻居不入图不建 conn；登记到重试簿，等区块加载事件触发自愈 bump。
                 if (!level.isLoaded(next)) {
+                    noteUnloadedBoundary(level, rootPos, next);
                     continue;
                 }
                 BlockState nextState = level.getBlockState(next);
@@ -344,15 +418,15 @@ public final class PipeTransferHandler {
                 continue;
             }
             // 候选目标：其它抽取源连接中，容器位置不同的
-            // 步骤 4.5（X24，按 §8 开放项 2 默认"抽取面=只出"）：目标集合排除
-            // extract==true 的连接——抽取面对抽会互相倒腾（A→B→A 每轮白搬），
-            // 语义确定为"只出不进"；若产品翻案（双向对抽）需同时补防抖。
+            // 问题4（P-4/决策 B）：目标集合是否排除 extract==true 连接改为配置开关
+            // pipeBidirectional——true=旧玩法双向对抽（A↔B 互倒，v1.0.3 行为）；
+            // false=strict 单向（X24「只出不进」，防对抽倒腾）。容器位置去重两档通用。
             int[] base = new int[connCount];
             int baseCount = 0;
             for (int cj = 0; cj < connCount; cj++) {
                 if (cj != ci) {
                     Connection d = conns.get(cj);
-                    if (!d.extract && !d.containerPos.equals(c.containerPos)) {
+                    if ((bidirectional() || !d.extract) && !d.containerPos.equals(c.containerPos)) {
                         base[baseCount++] = cj;
                     }
                 }
@@ -457,7 +531,7 @@ public final class PipeTransferHandler {
         /** 步骤 4.3（X18）：净移动标志——仅"插入成功"才置位（extract 失败回源不算）。 */
         boolean netMoved;
         /** 步骤 4.3（X18）：本 pass 剩余物品预算（流体 mB/1000、化学按消耗量同折算）。 */
-        int itemBudget = MAX_ITEMS_PER_PASS;
+        int itemBudget = passBudget;
         // t3 守恒修复：pass 级对账计数（extracted = inserted + returned + parked + 账目净变化），
         // transferXxx 结束时打一条 debug，供实测定位"物品去哪了"。
         long statItemExtracted;

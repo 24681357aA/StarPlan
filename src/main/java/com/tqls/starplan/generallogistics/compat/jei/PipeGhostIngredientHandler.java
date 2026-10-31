@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.compat.jei;
 
-import com.tqls.starplan.generallogistics.client.gui.PipeMenu;
+import com.tqls.starplan.generallogistics.menu.PipeMenu;
 import com.tqls.starplan.generallogistics.client.gui.PipeScreen;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler;

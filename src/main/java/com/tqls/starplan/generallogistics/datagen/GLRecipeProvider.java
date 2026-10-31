@@ -1,7 +1,7 @@
 package com.tqls.starplan.generallogistics.datagen;
 
 import com.tqls.starplan.StarPlan;
-import com.tqls.starplan.generallogistics.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.GLRegistries;
 import net.minecraft.data.PackOutput;
 import net.minecraft.data.recipes.RecipeCategory;
 import net.minecraft.data.recipes.RecipeOutput;

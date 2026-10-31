@@ -29,7 +29,10 @@ public record SyncWirelessPacket(CompoundTag data) implements CustomPacketPayloa
 
     public static void handle(SyncWirelessPacket msg, IPayloadContext ctx) {
         ctx.enqueueWork(() -> {
-            // TODO: 应用无线存储数据
+            // 问题11（P-11a / RC-16）：应用无线存储数据到客户端快照（全量替换）。
+            // 数据层（服务端广播链 BlockEvents.broadcastWireless/sendWirelessTo）早已齐备，
+            // 此前 handle 空 TODO = 呈现层数据源断供；消费方 ClientWirelessRegistry（P-11b BER）。
+            com.tqls.starplan.generallogistics.client.ClientWirelessRegistry.clientApply(msg.data());
         });
     }
 }

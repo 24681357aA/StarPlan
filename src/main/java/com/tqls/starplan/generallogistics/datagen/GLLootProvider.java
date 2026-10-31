@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.datagen;
 
-import com.tqls.starplan.generallogistics.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.GLRegistries;
 import net.minecraft.core.WritableRegistry;
 import net.minecraft.data.PackOutput;
 import net.minecraft.data.loot.LootTableProvider;

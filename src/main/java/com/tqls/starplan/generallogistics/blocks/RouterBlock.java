@@ -1,8 +1,8 @@
 package com.tqls.starplan.generallogistics.blocks;
 
-import com.tqls.starplan.generallogistics.GLRegistries;
-import com.tqls.starplan.generallogistics.blocks.tileentity.RouterTileEntity;
-import com.tqls.starplan.generallogistics.client.gui.RouterMenu;
+import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.blockentity.RouterTileEntity;
+import com.tqls.starplan.generallogistics.menu.RouterMenu;
 import com.tqls.starplan.generallogistics.items.WrenchItem;
 import com.tqls.starplan.generallogistics.logic.RouterNetwork;
 import com.tqls.starplan.generallogistics.network.GuiPayloads;

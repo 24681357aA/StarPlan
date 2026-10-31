@@ -1,7 +1,8 @@
 package com.tqls.starplan.generallogistics.client;
 
-import com.tqls.starplan.generallogistics.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.GLRegistries;
 import com.tqls.starplan.generallogistics.client.gui.*;
+import com.tqls.starplan.generallogistics.menu.*;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
@@ -48,6 +49,13 @@ public class ClientSetup {
             event.registerBlockEntityRenderer(
                 GLRegistries.UNIVERSAL_PIPE_BE.get(),
                 UniversalPipeRenderer::new
+            );
+        }
+        // 问题11（P-11b/RC-16）：无线连接器连线 BER（此前 WIRELESS_CONNECTOR_BE 无 BER）。
+        if (GLRegistries.WIRELESS_CONNECTOR_BE.isBound()) {
+            event.registerBlockEntityRenderer(
+                GLRegistries.WIRELESS_CONNECTOR_BE.get(),
+                WirelessConnectorRenderer::new
             );
         }
     }

@@ -1,8 +1,8 @@
 package com.tqls.starplan.generallogistics.blocks;
 
-import com.tqls.starplan.generallogistics.GLRegistries;
-import com.tqls.starplan.generallogistics.blocks.tileentity.WirelessManagerTileEntity;
-import com.tqls.starplan.generallogistics.client.gui.WirelessChannelMenu;
+import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.blockentity.WirelessManagerTileEntity;
+import com.tqls.starplan.generallogistics.menu.WirelessChannelMenu;
 import com.tqls.starplan.generallogistics.network.GuiPayloads;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;

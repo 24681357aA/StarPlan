@@ -22,7 +22,15 @@ public class WrenchClientEvents {
                 if (FactoryWrenchItem.isFactoryWrench(wrench)) {
                     if (FactoryWrenchItem.isBound(wrench)) {
                         event.setCanceled(true);
-                        // TODO: Send SyncWrenchChannelPacket to server
+                        // 遗留项 A9（G2 断链回填）：滚轮换频道 → C2S 包（此前空 TODO，
+                        // SyncWrenchChannelPacket.handle 是 setChannel 全仓唯一调用方 = 死码）。
+                        // 1..64 循环；服务端 handle 侧补「必须已绑定」守卫（低危改自己物品）。
+                        int current = FactoryWrenchItem.getChannel(wrench);
+                        int delta = event.getScrollDeltaY() > 0 ? 1 : -1;
+                        int next = ((current - 1 + delta + 64) % 64) + 1;
+                        net.neoforged.neoforge.network.PacketDistributor.sendToServer(
+                                new com.tqls.starplan.generallogistics.network.SyncWrenchChannelPacket(
+                                        FactoryWrenchItem.getBoundPos(wrench), next));
                     }
                 }
             }
