@@ -3,10 +3,12 @@ package com.tqls.starplan.generallogistics.compat.jei;
 import com.tqls.starplan.generallogistics.menu.UniversalPipeMenu;
 import com.tqls.starplan.generallogistics.client.gui.UniversalPipeScreen;
 import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.neoforge.NeoForgeTypes;
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.NotNull;
@@ -25,8 +27,10 @@ public class UniversalPipeGhostIngredientHandler implements IGhostIngredientHand
     public <INGREDIENT> @NotNull List<Target<INGREDIENT>> getTargetsTyped(UniversalPipeScreen screen, @NotNull ITypedIngredient<INGREDIENT> ingredient, boolean doStart) {
         UniversalPipeMenu menu = screen.getMenu();
         boolean itemTab = menu.getItemType() == UniversalPipeMenu.TYPE_ITEM;
+        boolean fluidTab = menu.getItemType() == UniversalPipeMenu.TYPE_FLUID;
         // Check if ingredient matches current filter type
-        if (ingredient.getType() == VanillaTypes.ITEM_STACK && itemTab) {
+        var type = ingredient.getType();
+        if ((type == VanillaTypes.ITEM_STACK && itemTab) || (type == NeoForgeTypes.FLUID_STACK && fluidTab)) {
             return targets(screen, menu);
         }
 
@@ -79,6 +83,8 @@ public class UniversalPipeGhostIngredientHandler implements IGhostIngredientHand
                 // 只写客户端菜单（ghost 真相源 + 槽渲染 + config 同步）。
                 // 不 broadcastChanges：ghost 槽 mayPlace=false，槽位同步会被服务端拒发回滚。
                 menu.setGhostItem(index, stack);
+            } else if (ingredient instanceof FluidStack fluid && !fluid.isEmpty()) {
+                menu.setGhostFluid(index, fluid);
             }
         }
     }

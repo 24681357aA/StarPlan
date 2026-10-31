@@ -29,8 +29,8 @@ import net.neoforged.api.distmarker.OnlyIn;
 @OnlyIn(Dist.CLIENT)
 public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMenu> {
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/wireless_channel.png");
-    private static final int GUI_WIDTH = 256;
-    private static final int GUI_HEIGHT = 284;
+    private static final int GUI_WIDTH = 176;
+    private static final int GUI_HEIGHT = 262;
 
     private int type;
     private int transferMode;
@@ -40,6 +40,10 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     private boolean ignoreDurability;
     /** A8：Faces 只读清单展示开关（原 payload 有 Faces 键但 GUI 零消费）。 */
     private boolean showFaces = false;
+    private Button rrBtn, nearestBtn, farthestBtn;
+    private Button modeBtn, sideBtn, ignoreNbtBtn, ignoreDurabilityBtn, tagAddBtn;
+    private net.minecraft.client.gui.components.EditBox tagInput;
+    private int editingIndex = -1;
 
     public WirelessChannelScreen(WirelessChannelMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
@@ -66,7 +70,7 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
         Button prevBtn = Button.builder(Component.literal("<"), b -> {
             PacketDistributor.sendToServer(new com.tqls.starplan.generallogistics.network.SwitchManagerChannelPacket(
                     this.menu.getManagerPos(), ((this.menu.getChannel() - 2 + 64) % 64) + 1));
-        }).bounds(this.leftPos + 8, this.topPos + 82, 16, 12).build();
+        }).bounds(this.leftPos + 8, this.topPos + 74, 16, 12).build();
         this.addRenderableWidget(prevBtn);
 
         // 遗留项 A8②：介质切换按钮（原 GUI 无任何介质切换 UI，Type 键死值恒 0）。
@@ -74,37 +78,110 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
             this.type = (this.type + 1) % 3;
             this.menu.setType(this.type);
             b.setMessage(typeLabel());
-        }).bounds(this.leftPos + 47, this.topPos + 82, 60, 12).build();
+        }).bounds(this.leftPos + 32, this.topPos + 74, 52, 12).build();
         this.addRenderableWidget(typeBtn);
 
         // 遗留项 A8④：Faces 只读清单展开/收起按钮。
         Button facesBtn = Button.builder(
                 Component.translatable("gui.general_logistics.bound_faces"),
                 b -> this.showFaces = !this.showFaces)
-                .bounds(this.leftPos + 111, this.topPos + 82, 60, 12).build();
+                .bounds(this.leftPos + 92, this.topPos + 74, 56, 12).build();
         this.addRenderableWidget(facesBtn);
 
         Button nextBtn = Button.builder(Component.literal(">"), b -> {
             PacketDistributor.sendToServer(new com.tqls.starplan.generallogistics.network.SwitchManagerChannelPacket(
                     this.menu.getManagerPos(), (this.menu.getChannel() % 64) + 1));
-        }).bounds(this.leftPos + 232, this.topPos + 82, 16, 12).build();
+        }).bounds(this.leftPos + 152, this.topPos + 74, 16, 12).build();
         this.addRenderableWidget(nextBtn);
 
-        // 模式按钮（列表/标签过滤切换，写回菜单；关 GUI 随 buildConfig 整包回传）
-        Button modeBtn = Button.builder(modeLabel(), b -> {
+        // 过滤模式（列表/标签）
+        this.modeBtn = this.addRenderableWidget(Button.builder(modeLabel(), b -> {
             this.filterMode = (this.filterMode == 0) ? 1 : 0;
             this.menu.setFilterMode(this.filterMode);
-            b.setMessage(modeLabel());
-        }).bounds(this.leftPos + 47, this.topPos + 94, 60, 12).build();
-        this.addRenderableWidget(modeBtn);
-
-        // 黑白名单按钮
-        Button sideBtn = Button.builder(sideLabel(), b -> {
+            syncChannelMode();
+        }).bounds(this.leftPos + 8, this.topPos + 86, 40, 12).build());
+        // 黑白名单
+        this.sideBtn = this.addRenderableWidget(Button.builder(sideLabel(), b -> {
             this.blacklist = !this.blacklist;
             this.menu.setBlacklist(this.blacklist);
-            b.setMessage(sideLabel());
-        }).bounds(this.leftPos + 111, this.topPos + 94, 60, 12).build();
-        this.addRenderableWidget(sideBtn);
+            refreshChannelButtons();
+        }).bounds(this.leftPos + 48, this.topPos + 86, 40, 12).build());
+        // 忽略 NBT
+        this.ignoreNbtBtn = this.addRenderableWidget(Button.builder(nbtLabel(), b -> {
+            this.ignoreNbt = !this.ignoreNbt;
+            this.menu.setIgnoreNbt(this.ignoreNbt);
+            refreshChannelButtons();
+        }).bounds(this.leftPos + 88, this.topPos + 86, 40, 12).build());
+        // 忽略耐久
+        this.ignoreDurabilityBtn = this.addRenderableWidget(Button.builder(durabilityLabel(), b -> {
+            this.ignoreDurability = !this.ignoreDurability;
+            this.menu.setIgnoreDurability(this.ignoreDurability);
+            refreshChannelButtons();
+        }).bounds(this.leftPos + 128, this.topPos + 86, 40, 12).build());
+
+        // Tag 输入框 + 添加按钮（标签模式显示）
+        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos, () -> this.filterMode == 1, 116);
+        this.addRenderableWidget(this.tagInput);
+        this.tagAddBtn = this.addRenderableWidget(Button.builder(
+                Component.translatable("gui.general_logistics.tag_add"),
+                b -> {
+                    if (this.tagInput != null && !this.tagInput.getValue().isEmpty()) {
+                        if (this.menu.addTag(this.tagInput.getValue())) {
+                            this.tagInput.setValue("");
+                        }
+                    }
+                }).bounds(this.leftPos + 128, this.topPos + 116, 40, 16).build());
+        refreshChannelButtons();
+
+        // 传输模式：均分 / 最近优先 / 最远优先（参考版 WirelessChannelScreen 三 TAB，Menu 已有 transferMode）
+        this.rrBtn = this.addRenderableWidget(Button.builder(
+                Component.translatable("gui.general_logistics.mode.round_robin"),
+                b -> { this.transferMode = 0; this.menu.setTransferMode(0); refreshModeButtons(); })
+                .bounds(this.leftPos + 8, this.topPos + 102, 52, 12).build());
+        this.nearestBtn = this.addRenderableWidget(Button.builder(
+                Component.translatable("gui.general_logistics.mode.nearest"),
+                b -> { this.transferMode = 1; this.menu.setTransferMode(1); refreshModeButtons(); })
+                .bounds(this.leftPos + 60, this.topPos + 102, 52, 12).build());
+        this.farthestBtn = this.addRenderableWidget(Button.builder(
+                Component.translatable("gui.general_logistics.mode.farthest"),
+                b -> { this.transferMode = 2; this.menu.setTransferMode(2); refreshModeButtons(); })
+                .bounds(this.leftPos + 112, this.topPos + 102, 52, 12).build());
+        refreshModeButtons();
+    }
+
+    private void refreshModeButtons() {
+        if (this.rrBtn != null) this.rrBtn.setMessage(Component.literal(this.transferMode == 0 ? "▶ " : "").append(Component.translatable("gui.general_logistics.mode.round_robin")));
+        if (this.nearestBtn != null) this.nearestBtn.setMessage(Component.literal(this.transferMode == 1 ? "▶ " : "").append(Component.translatable("gui.general_logistics.mode.nearest")));
+        if (this.farthestBtn != null) this.farthestBtn.setMessage(Component.literal(this.transferMode == 2 ? "▶ " : "").append(Component.translatable("gui.general_logistics.mode.farthest")));
+    }
+
+    private void syncChannelMode() {
+        if (this.filterMode != 1) {
+            if (this.tagInput != null) {
+                this.tagInput.setValue("");
+            }
+            this.editingIndex = -1;
+        }
+        refreshChannelButtons();
+    }
+
+    private void refreshChannelButtons() {
+        if (this.modeBtn != null) this.modeBtn.setMessage(modeLabel());
+        if (this.sideBtn != null) this.sideBtn.setMessage(sideLabel());
+        if (this.ignoreNbtBtn != null) this.ignoreNbtBtn.setMessage(nbtLabel());
+        if (this.ignoreDurabilityBtn != null) this.ignoreDurabilityBtn.setMessage(durabilityLabel());
+        if (this.tagInput != null) GLTagEditor.syncVisible(this.tagInput, this.filterMode == 1);
+        if (this.tagAddBtn != null) this.tagAddBtn.visible = this.filterMode == 1;
+    }
+
+    private Component nbtLabel() {
+        return Component.translatable(this.ignoreNbt
+                ? "gui.general_logistics.ignore_nbt" : "gui.general_logistics.enable_nbt");
+    }
+
+    private Component durabilityLabel() {
+        return Component.translatable(this.ignoreDurability
+                ? "gui.general_logistics.ignore_durability" : "gui.general_logistics.enable_durability");
     }
 
     private Component typeLabel() {
@@ -128,10 +205,40 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     protected boolean onGuiClick(double mouseX, double mouseY, int button) {
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的录入通道）。
         if (this.filterMode == 0 && GLTagEditor.handleGhostSlotClick(mouseX, mouseY, button,
-                this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), 22)) {
+                this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), 16)) {
             return true;
         }
+        // 标签模式：点击已有 tag 编辑 / 右键删除
+        if (this.filterMode == 1) {
+            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos,
+                    this.menu.getTags().size(), 130);
+            if (hit >= 0) {
+                if (button == 1) {
+                    this.menu.removeTag(hit);
+                } else {
+                    this.tagInput.setValue(this.menu.getTags().get(hit));
+                    this.tagInput.setFocused(true);
+                    this.editingIndex = hit;
+                }
+                return true;
+            }
+        }
         return false;
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (this.filterMode == 1 && GLTagEditor.submitOnEnter(this.tagInput, keyCode)) {
+            String value = this.tagInput.getValue();
+            boolean ok = this.editingIndex >= 0 ? this.menu.editTag(this.editingIndex, value)
+                    : this.menu.addTag(value);
+            if (ok) {
+                this.tagInput.setValue("");
+                this.editingIndex = -1;
+            }
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
@@ -154,11 +261,10 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // 背景贴图为深色面板（t2 重绘），标签用浅色保证可读。
         gg.drawString(this.font, this.title, this.titleLabelX, 6, 0xE8E8E8, false);
-        // 频道副标题：移到 accent 淡染横带（y34..45）上、竖条右侧（x24 起）——
-        // 旧位置 (8,18) 被标题栏 accent 竖条（x12..17）穿过（用户截图反馈）。
+        // 频道副标题：画在标题栏右侧（过滤槽从 y16 起、无副标题空位，原 y36 会压进第二行槽）。
         gg.drawString(this.font,
                 Component.translatable("gui.general_logistics.channel_subtitle", this.menu.getChannel()),
-                24, 36, 0xE8E8E8, false);
+                116, 6, 0xE8E8E8, false);
         // 遗留项 A8④：Faces 只读清单——改画在贴图预留的标签线区（y54/76/98 三行锚线），
         // 与过滤槽标签线对齐；此前画在 y30 起压 accent 横带与标签线之间空白区。
         if (this.showFaces) {
@@ -181,7 +287,10 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                         Component.translatable("gui.general_logistics.faces_empty"), 50, 55, 0xB0B0B0, false);
             }
         }
-        gg.drawString(this.font, this.playerInventoryTitle, 8, 177, 0xE8E8E8);
+        if (this.filterMode == 1) {
+            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos, this.editingIndex, 130);
+        }
+        gg.drawString(this.font, this.playerInventoryTitle, 8, 173, 0xE8E8E8);
     }
 
     @Override

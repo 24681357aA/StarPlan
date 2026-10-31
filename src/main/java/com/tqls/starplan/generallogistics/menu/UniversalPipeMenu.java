@@ -36,6 +36,8 @@ public class UniversalPipeMenu extends AbstractContainerMenu {
     private final Direction side;
     private final CompoundTag config;
     private final SimpleContainer filter;
+    /** 当前介质页的 ghost 真相源（ItemStack/FluidStack），与镜像容器槽并存；流体 ghost 不进物品槽。 */
+    private final Object[] ghosts = new Object[SLOT_COUNT];
     /** 双端构造菜单都可取到 player level 的注册表访问器（ghost 编解码需要，不能传 null）。 */
     private final net.minecraft.core.HolderLookup.Provider registryAccess;
     private int type;
@@ -67,7 +69,7 @@ public class UniversalPipeMenu extends AbstractContainerMenu {
 
         // Filter slots (27)
         for (int i = 0; i < 27; i++) {
-            addSlot(new Slot(filter, i, 47 + i % 9 * 18, 22 + i / 9 * 18) {
+            addSlot(new Slot(filter, i, 8 + i % 9 * 18, 16 + i / 9 * 18) {
                 @Override
                 public boolean mayPlace(@NotNull ItemStack stack) { return false; }
                 @Override
@@ -80,13 +82,13 @@ public class UniversalPipeMenu extends AbstractContainerMenu {
         // Player inventory
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                addSlot(new Slot(inv, 9 + col + row * 9, 47 + col * 18, 190 + row * 18));
+                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, 184 + row * 18));
             }
         }
 
         // Hotbar
         for (int col = 0; col < 9; col++) {
-            addSlot(new Slot(inv, col, 47 + col * 18, 246));
+            addSlot(new Slot(inv, col, 8 + col * 18, 240));
         }
     }
 
@@ -100,6 +102,7 @@ public class UniversalPipeMenu extends AbstractContainerMenu {
         this.tags.clear();
         for (int i = 0; i < SLOT_COUNT; i++) {
             filter.setItem(i, ItemStack.EMPTY);
+            this.ghosts[i] = null;
         }
         if (filterTag == null) {
             return;
@@ -116,7 +119,11 @@ public class UniversalPipeMenu extends AbstractContainerMenu {
         for (int i = 0; i < ghosts.size() && i < SLOT_COUNT; i++) {
             var ghost = PipeFilter.readGhost(ghosts.getCompound(i), registryAccess);
             if (ghost instanceof ItemStack stack && !stack.isEmpty()) {
-                filter.setItem(i, stack);
+                ItemStack copy = stack.copyWithCount(1);
+                this.ghosts[i] = copy;
+                filter.setItem(i, copy);
+            } else if (ghost instanceof net.neoforged.neoforge.fluids.FluidStack fluid && !fluid.isEmpty()) {
+                this.ghosts[i] = fluid.copy();
             }
         }
     }
@@ -149,11 +156,11 @@ public class UniversalPipeMenu extends AbstractContainerMenu {
             tagsTag.add(net.minecraft.nbt.StringTag.valueOf(t));
         }
         filterTag.put("Tags", tagsTag);
-        if (media == TYPE_ITEM) {
+        if (media == TYPE_ITEM || media == TYPE_FLUID) {
             var ghosts = new net.minecraft.nbt.ListTag();
             for (int i = 0; i < SLOT_COUNT; i++) {
                 CompoundTag entry = new CompoundTag();
-                PipeFilter.writeGhost(filter.getItem(i), entry, registryAccess);
+                PipeFilter.writeGhost(this.ghosts[i], entry, registryAccess);
                 ghosts.add(entry);
             }
             filterTag.put("Ghosts", ghosts);
@@ -243,9 +250,20 @@ public class UniversalPipeMenu extends AbstractContainerMenu {
             return;
         }
         ItemStack copy = stack.copyWithCount(1);
+        this.ghosts[index] = copy;
         filter.setItem(index, copy);
         // 同步到 config 的物品页 ghost 列表，保证切页/关窗时不丢
         storeCurrentTo(this.config, TYPE_ITEM);
+    }
+
+    /** JEI 流体 ghost 录入口（流体页）：写真相源 + 同步 config 流体页 ghost 列表。 */
+    public void setGhostFluid(int index, net.neoforged.neoforge.fluids.FluidStack fluid) {
+        if (index < 0 || index >= SLOT_COUNT) {
+            return;
+        }
+        this.ghosts[index] = fluid.copy();
+        filter.setItem(index, ItemStack.EMPTY);
+        storeCurrentTo(this.config, TYPE_FLUID);
     }
 
     /**

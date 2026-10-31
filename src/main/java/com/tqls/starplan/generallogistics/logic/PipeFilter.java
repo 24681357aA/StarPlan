@@ -2,6 +2,8 @@ package com.tqls.starplan.generallogistics.logic;
 
 import mekanism.api.chemical.ChemicalStack;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentPatch;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -149,7 +151,12 @@ public class PipeFilter {
             return false;
         }
         if (!ignoreNbt) {
-            // 1.21 组件模型：直接比较组件 patch（与旧 NeoForge 基座一致，不引用 DataComponents）
+            // 1.21 组件模型：ignoreDurability 时剥离 DAMAGE 组件后再比（参考版 withoutDamage 语义）
+            if (ignoreDurability) {
+                DataComponentPatch g = ghost.getComponentsPatch().forget(t -> t == DataComponents.DAMAGE);
+                DataComponentPatch s = stack.getComponentsPatch().forget(t -> t == DataComponents.DAMAGE);
+                return g.equals(s);
+            }
             return ghost.getComponentsPatch().equals(stack.getComponentsPatch());
         }
         return true;

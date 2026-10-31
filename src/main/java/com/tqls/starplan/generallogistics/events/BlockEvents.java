@@ -151,6 +151,9 @@ public class BlockEvents {
             BlockEntity be = level.getBlockEntity(bound);
             if (be instanceof WirelessManagerTileEntity te) {
                 WirelessManagerTileEntity.FaceResult result = te.interactFace(channel, pos, side, shift);
+                // A：面数据变更后同步客户端 BE（否则客户端 BE 无新面数据，WrenchHighlightRenderer 当场读不到、需重进存档才由 getUpdateTag 同步）
+                level.sendBlockUpdated(bound, level.getBlockState(bound), level.getBlockState(bound),
+                        net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
                 switch (result) {
                     case CHANNEL_LIMIT:
                         player.displayClientMessage(Component.translatable("msg.general_logistics.channel_max"), true);

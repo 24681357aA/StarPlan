@@ -3,10 +3,12 @@ package com.tqls.starplan.generallogistics.compat.jei;
 import com.tqls.starplan.generallogistics.menu.WirelessChannelMenu;
 import com.tqls.starplan.generallogistics.client.gui.WirelessChannelScreen;
 import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.neoforge.NeoForgeTypes;
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.NotNull;
@@ -26,7 +28,8 @@ public class WirelessChannelGhostIngredientHandler implements IGhostIngredientHa
     public <INGREDIENT> @NotNull List<Target<INGREDIENT>> getTargetsTyped(WirelessChannelScreen screen, @NotNull ITypedIngredient<INGREDIENT> ingredient, boolean doStart) {
         WirelessChannelMenu menu = screen.getMenu();
         List<Target<INGREDIENT>> targets = new ArrayList<>();
-        if (ingredient.getType() != VanillaTypes.ITEM_STACK) {
+        var type = ingredient.getType();
+        if (type != VanillaTypes.ITEM_STACK && type != NeoForgeTypes.FLUID_STACK) {
             return targets;
         }
         for (int i = 0; i < WirelessChannelMenu.SLOT_COUNT; i++) {
@@ -71,6 +74,8 @@ public class WirelessChannelGhostIngredientHandler implements IGhostIngredientHa
                 // 镜像容器槽渲染即可；ghost 槽 mayPlace=false，不 broadcastChanges
                 // （防服务端回滚清 ghost），落库走关窗整包（与 1.7e 同语义）。
                 menu.setGhostItem(index, stack);
+            } else if (ingredient instanceof FluidStack fluid && !fluid.isEmpty()) {
+                menu.setGhostFluid(index, fluid);
             }
         }
     }

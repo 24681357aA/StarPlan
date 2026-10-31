@@ -27,8 +27,8 @@ import net.neoforged.api.distmarker.OnlyIn;
 @OnlyIn(Dist.CLIENT)
 public class RouterScreen extends FitContainerScreen<RouterMenu> {
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/router.png");
-    private static final int GUI_WIDTH = 256;
-    private static final int GUI_HEIGHT = 284;
+    private static final int GUI_WIDTH = 176;
+    private static final int GUI_HEIGHT = 250;
 
     private Button directionButton;
     private Button typeButton;
@@ -56,7 +56,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                 b -> {
                     this.menu.setDirection(this.menu.getDirection() == 0 ? 1 : 0);
                     refreshControlLabels();
-                }).bounds(this.leftPos + 47, this.topPos + 82, 60, 11).build();
+                }).bounds(this.leftPos + 8, this.topPos + 74, 60, 11).build();
         this.addRenderableWidget(this.directionButton);
 
         // P-7c：类型按钮（物品/流体/气体）。
@@ -65,7 +65,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                 b -> {
                     this.menu.setType((this.menu.getFilterType() + 1) % 3);
                     refreshControlLabels();
-                }).bounds(this.leftPos + 111, this.topPos + 82, 60, 11).build();
+                }).bounds(this.leftPos + 72, this.topPos + 74, 60, 11).build();
         this.addRenderableWidget(this.typeButton);
 
         // P-7c：过滤模式按钮（列表/标签）——当前视图独立值。
@@ -75,7 +75,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                 b -> {
                     this.menu.setFilterMode(this.menu.getFilterMode() == 0 ? 1 : 0);
                     refreshControlLabels();
-                }).bounds(this.leftPos + 47, this.topPos + 94, 60, 11).build();
+                }).bounds(this.leftPos + 8, this.topPos + 86, 60, 11).build();
         this.addRenderableWidget(this.modeButton);
 
         // P-7c：黑白名单按钮。
@@ -85,11 +85,11 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                 b -> {
                     this.menu.setBlacklist(!this.menu.isBlacklist());
                     refreshControlLabels();
-                }).bounds(this.leftPos + 111, this.topPos + 94, 60, 11).build();
+                }).bounds(this.leftPos + 72, this.topPos + 86, 60, 11).build();
         this.addRenderableWidget(this.blacklistButton);
 
         // P-7c：tag 编辑基建（与 PipeScreen/UniversalPipeScreen 同款）。
-        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos, () -> this.menu.getFilterMode() == 1, 110);
+        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos, () -> this.menu.getFilterMode() == 1, 101);
         this.addRenderableWidget(this.tagInput);
     }
 
@@ -135,12 +135,12 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
     protected boolean onGuiClick(double mouseX, double mouseY, int button) {
         // 问题1：幽灵过滤槽原版点击标记（列表模式；既有 JEI 拖入之外的原版通道，EMI 环境必需）。
         if (this.menu.getFilterMode() == 0 && GLTagEditor.handleGhostSlotClick(mouseX, mouseY, button,
-                this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), 22)) {
+                this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), 16)) {
             return true;
         }
         // P-7c：tag 列表点击（左键编辑 / 右键删除），先于 super 吞事件。
         if (this.menu.getFilterMode() == 1) {
-            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 130);
+            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 121);
             if (hit >= 0) {
                 if (button == 0) {
                     this.editingIndex = hit;
@@ -178,11 +178,11 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // 背景贴图为深色面板（t2 重绘），标签用浅色保证可读。
         gg.drawString(this.font, this.title, this.titleLabelX, 6, 0xE8E8E8, false);
-        gg.drawString(this.font, this.playerInventoryTitle, 8, 177, 0xE8E8E8);
+        gg.drawString(this.font, this.playerInventoryTitle, 8, 161, 0xE8E8E8);
         // P-7c：当前视图 tag 列表 + 悬停提示。
         if (this.menu.getFilterMode() == 1) {
-            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos, this.editingIndex, 130);
-            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 130);
+            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos, this.editingIndex, 121);
+            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 121);
             if (hit >= 0) {
                 gg.renderTooltip(this.font,
                         Component.translatable("gui.general_logistics.tip.tag_row", this.menu.getTags().get(hit)),

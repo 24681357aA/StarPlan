@@ -16,12 +16,13 @@ import java.util.List;
 @OnlyIn(Dist.CLIENT)
 public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnectorMenu> {
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/wireless.png");
-    private static final int GUI_WIDTH = 256;
-    private static final int GUI_HEIGHT = 84;
+    private static final int GUI_WIDTH = 176;
+    private static final int GUI_HEIGHT = 190;
     
     private EditBox channelInput;
     private String currentChannel;
     private List<String> channels;
+    private int channelScroll = 0;
 
     public WirelessConnectorScreen(WirelessConnectorMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
@@ -37,7 +38,7 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
         this.titleLabelX = (this.imageWidth - this.font.width(this.title)) / 2;
         
         // Initialize channel input（P-8 顺手低危项：硬编码英文字面量 → 翻译键，键已存在）
-        this.channelInput = new EditBox(this.font, this.leftPos + 8, this.topPos + 34, 172, 16,
+        this.channelInput = new EditBox(this.font, this.leftPos + 8, this.topPos + 34, 160, 16,
                 Component.translatable("gui.general_logistics.channel_current"));
         this.channelInput.setMaxLength(64);
         this.channelInput.setValue(this.currentChannel);
@@ -70,7 +71,46 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
                                 ? Component.translatable("gui.general_logistics.channel_none").getString()
                                 : this.channelInput.getValue()),
                 24, 22, 0xE8E8E8, false);
-        // 无玩家背包槽（本 GUI 仅频道配置），故不画 playerInventoryTitle。
+        // 频道列表：浏览/选择现有频道（最多 3 行，点击填入输入框）
+        int visible = Math.min(5, Math.max(0, channels.size() - channelScroll));
+        for (int i = 0; i < visible; i++) {
+            int idx = channelScroll + i;
+            if (idx >= channels.size()) {
+                break;
+            }
+            String ch = channels.get(idx);
+            boolean cur = ch.equals(this.channelInput.getValue());
+            gg.drawString(this.font, (cur ? "▶ " : "· ") + ch, 8, 52 + i * 11, cur ? 0xE8E8E8 : 0xA0A0A0, false);
+        }
+        if (channels.size() > 5) {
+            gg.drawString(this.font, (channelScroll + 1) + "/" + channels.size(), 132, 52, 0xA0A0A0, false);
+        }
+        gg.drawString(this.font, this.playerInventoryTitle, 8, this.imageHeight - 96 + 3, 0xE8E8E8);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0) {
+            int relX = (int) mouseX - this.leftPos;
+            int relY = (int) mouseY - this.topPos;
+            if (relX >= 8 && relX <= 168 && relY >= 52 && relY < 107) {
+                int idx = channelScroll + (relY - 52) / 11;
+                if (idx >= 0 && idx < channels.size()) {
+                    this.channelInput.setValue(channels.get(idx));
+                    return true;
+                }
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (scrollY != 0 && channels.size() > 5) {
+            channelScroll = Math.max(0, Math.min(channelScroll + (scrollY > 0 ? -1 : 1), channels.size() - 5));
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override

@@ -11,6 +11,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
@@ -38,6 +39,7 @@ public class WirelessConnectorMenu extends AbstractContainerMenu {
                 this.channels.add(list.getString(i));
             }
         }
+        addPlayerSlots(inv);
     }
 
     public WirelessConnectorMenu(int windowId, Inventory inv, BlockPos pos, String channel, List<String> channels) {
@@ -46,6 +48,19 @@ public class WirelessConnectorMenu extends AbstractContainerMenu {
         this.channel = channel == null ? "" : channel;
         if (channels != null) {
             this.channels.addAll(channels);
+        }
+        addPlayerSlots(inv);
+    }
+
+    /** 恢复玩家背包 + 热键槽（176×166 标准布局，EMI 可正常贴靠）。 */
+    private void addPlayerSlots(Inventory inv) {
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 9; col++) {
+                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, 108 + row * 18));
+            }
+        }
+        for (int col = 0; col < 9; col++) {
+            addSlot(new Slot(inv, col, 8 + col * 18, 166));
         }
     }
 

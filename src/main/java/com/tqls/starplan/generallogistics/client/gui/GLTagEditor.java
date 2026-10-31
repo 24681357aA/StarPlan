@@ -18,13 +18,13 @@ import java.util.function.BooleanSupplier;
  */
 @OnlyIn(Dist.CLIENT)
 public final class GLTagEditor {
-    public static final int LIST_X = 47;
+    public static final int LIST_X = 8;
     public static final int LIST_Y = 232;
     public static final int LIST_W = 118;
     public static final int ROW_H = 10;
     public static final int INPUT_Y = 210;
 
-    public static final int GHOST_X = 47;
+    public static final int GHOST_X = 8;
     public static final int GHOST_Y = 116;
     public static final int GHOST_SLOT_SIZE = 18;
     public static final int GHOST_COLS = 9;

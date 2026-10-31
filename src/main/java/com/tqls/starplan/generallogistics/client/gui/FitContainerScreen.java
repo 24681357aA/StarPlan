@@ -35,8 +35,9 @@ public abstract class FitContainerScreen<M extends AbstractContainerMenu> extend
     }
 
     protected final void recomputeFit() {
-        this.fitScale = Math.min(1.0F, Math.min((float) this.width / (float) this.imageWidth,
-                (float) this.height / (float) this.imageHeight));
+        // 参考 Pipez + EMI 源码后的决定：mod 内不做渲染缩放（缩放交给 MC 的「界面尺寸/GUI 缩放」，
+        // 原生会连同 EMI 一起等比缩放）。本类保留坐标换算外壳（fitScale 恒 1 = 恒等变换）。
+        this.fitScale = 1.0F;
         this.fitCx = (float) this.width / 2.0F;
         this.fitCy = (float) this.height / 2.0F;
     }

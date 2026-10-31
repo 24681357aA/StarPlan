@@ -96,7 +96,7 @@ public class RouterMenu extends AbstractContainerMenu {
 
         // Filter slots (27)：mayPlace=false 保留（ghost 经 setGhostItem 录入，全批关窗回传）。
         for (int i = 0; i < 27; i++) {
-            addSlot(new Slot(filter, i, 47 + i % 9 * 18, 22 + i / 9 * 18) {
+            addSlot(new Slot(filter, i, 8 + i % 9 * 18, 16 + i / 9 * 18) {
                 @Override
                 public boolean mayPlace(@NotNull ItemStack stack) { return false; }
                 @Override
@@ -109,13 +109,13 @@ public class RouterMenu extends AbstractContainerMenu {
         // Player inventory
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                addSlot(new Slot(inv, 9 + col + row * 9, 47 + col * 18, 190 + row * 18));
+                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, 172 + row * 18));
             }
         }
 
         // Hotbar
         for (int col = 0; col < 9; col++) {
-            addSlot(new Slot(inv, col, 47 + col * 18, 246));
+            addSlot(new Slot(inv, col, 8 + col * 18, 228));
         }
     }
 
@@ -239,6 +239,15 @@ public class RouterMenu extends AbstractContainerMenu {
         ItemStack copy = stack.copyWithCount(1);
         current.ghosts[index] = copy;
         filter.setItem(index, copy);
+    }
+
+    /** JEI 流体 ghost 录入口：写当前视图真相源，镜像物品槽置空。 */
+    public void setGhostFluid(int index, net.neoforged.neoforge.fluids.FluidStack fluid) {
+        if (index < 0 || index >= SLOT_COUNT) {
+            return;
+        }
+        current.ghosts[index] = fluid.copy();
+        filter.setItem(index, ItemStack.EMPTY);
     }
 
     // ---- Tags API（对照 PipeMenu，作用于当前视图）----

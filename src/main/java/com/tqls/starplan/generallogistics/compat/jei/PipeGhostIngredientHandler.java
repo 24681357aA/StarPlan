@@ -3,10 +3,12 @@ package com.tqls.starplan.generallogistics.compat.jei;
 import com.tqls.starplan.generallogistics.menu.PipeMenu;
 import com.tqls.starplan.generallogistics.client.gui.PipeScreen;
 import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.neoforge.NeoForgeTypes;
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.NotNull;
@@ -24,9 +26,9 @@ public class PipeGhostIngredientHandler implements IGhostIngredientHandler<PipeS
     public <INGREDIENT> @NotNull List<Target<INGREDIENT>> getTargetsTyped(PipeScreen screen, @NotNull ITypedIngredient<INGREDIENT> ingredient, boolean doStart) {
         PipeMenu menu = screen.getMenu();
         List<Target<INGREDIENT>> targets = new ArrayList<>();
-        // 只接受物品 ghost：本 GUI 的过滤槽是 ItemStack 容器（流体/化学 ghost 录入
-        // 不在步骤 1.7e 范围，见任务 output 的遗留项）。
-        if (ingredient.getType() != VanillaTypes.ITEM_STACK) {
+        // 物品 + 流体 ghost（参考 1.20.1 双类型支持）
+        var type = ingredient.getType();
+        if (type != VanillaTypes.ITEM_STACK && type != NeoForgeTypes.FLUID_STACK) {
             return targets;
         }
         for (int i = 0; i < PipeMenu.SLOT_COUNT; i++) {
@@ -72,6 +74,8 @@ public class PipeGhostIngredientHandler implements IGhostIngredientHandler<PipeS
                 // 不调 broadcastChanges：ghost 槽 mayPlace=false，客户端向服务端同步槽位会被
                 // 拒发/回滚清掉 ghost；服务端落库统一走关窗时的 SyncFilterPacket 整包（applyConfig）。
                 menu.setGhostItem(index, stack);
+            } else if (ingredient instanceof FluidStack fluid && !fluid.isEmpty()) {
+                menu.setGhostFluid(index, fluid);
             }
         }
     }
