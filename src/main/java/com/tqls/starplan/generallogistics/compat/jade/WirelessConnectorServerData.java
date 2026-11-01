@@ -92,8 +92,12 @@ public final class WirelessConnectorServerData implements IServerDataProvider<Bl
         Map<String, ChemicalStack> chemProto = new HashMap<>();
         Set<String> seenMachines = new HashSet<>();
         int budget = MACHINE_BUDGET;
+        // 始终包含当前连接器自己（即使未被登记进 RouterWirelessStorage）：
+        // 否则单连接器（无第2个同频道设备）时 connectorsOn 可能为空 → 相邻路由器的物品取不到。
+        java.util.Set<RouterNetwork.DimPos> connectors = new java.util.HashSet<>(RouterWirelessStorage.get(sl).connectorsOn(channel));
+        connectors.add(new RouterNetwork.DimPos(sl, accessor.getPosition()));
         outer:
-        for (RouterNetwork.DimPos connPos : RouterWirelessStorage.get(sl).connectorsOn(channel)) {
+        for (RouterNetwork.DimPos connPos : connectors) {
             Level w = connPos.dim.equals(sl.dimension()) ? sl : sl.getServer().getLevel(connPos.dim);
             if (w == null) {
                 continue;

@@ -28,7 +28,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 public class RouterScreen extends FitContainerScreen<RouterMenu> {
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/router.png");
     private static final int GUI_WIDTH = 176;
-    private static final int GUI_HEIGHT = 250;
+    private static final int GUI_HEIGHT = 212;
 
     private Button directionButton;
     private Button typeButton;
@@ -89,7 +89,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
         this.addRenderableWidget(this.blacklistButton);
 
         // P-7c：tag 编辑基建（与 PipeScreen/UniversalPipeScreen 同款）。
-        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos, () -> this.menu.getFilterMode() == 1, 101);
+        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos, () -> this.menu.getFilterMode() == 1, 99);
         this.addRenderableWidget(this.tagInput);
     }
 
@@ -140,7 +140,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
         }
         // P-7c：tag 列表点击（左键编辑 / 右键删除），先于 super 吞事件。
         if (this.menu.getFilterMode() == 1) {
-            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 121);
+            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 116);
             if (hit >= 0) {
                 if (button == 0) {
                     this.editingIndex = hit;
@@ -178,11 +178,11 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // 背景贴图为深色面板（t2 重绘），标签用浅色保证可读。
         gg.drawString(this.font, this.title, this.titleLabelX, 6, 0xE8E8E8, false);
-        gg.drawString(this.font, this.playerInventoryTitle, 8, 161, 0xE8E8E8);
+        gg.drawString(this.font, this.playerInventoryTitle, 8, 128, 0xE8E8E8);
         // P-7c：当前视图 tag 列表 + 悬停提示。
         if (this.menu.getFilterMode() == 1) {
-            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos, this.editingIndex, 121);
-            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 121);
+            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos, this.editingIndex, 116);
+            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 116);
             if (hit >= 0) {
                 gg.renderTooltip(this.font,
                         Component.translatable("gui.general_logistics.tip.tag_row", this.menu.getTags().get(hit)),

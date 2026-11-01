@@ -23,7 +23,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 public class PipeScreen extends FitContainerScreen<PipeMenu> {
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/pipe.png");
     private static final int GUI_WIDTH = 176;
-    private static final int GUI_HEIGHT = 244;
+    private static final int GUI_HEIGHT = 208;
     
     private EditBox tagInput;
     private Button listBtn, tagBtn, blacklistBtn, ignoreNbtBtn, ignoreDurabilityBtn, rrBtn, nearestBtn, farthestBtn;
@@ -55,7 +55,7 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
 
         // P-9（RC-12）：tagInput 从 (47,116)（与过滤槽第一行完全重叠）迁至 PNG 工具带下方
         // (47,210)；显隐双开关经 GLTagEditor.create 初始化（焦点防线）。
-        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos, () -> this.filterMode == 1, 116);
+        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos, () -> this.filterMode == 1, 90);
         this.addRenderableWidget(this.tagInput);
 
         // 过滤模式：列表 / 标签（两个独立按钮，参考版布局）
@@ -140,7 +140,7 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         }
         // P-10：tag 列表点击（左键编辑 / 右键删除）——先于 super 吞事件，防槽位误触。
         if (this.filterMode == 1) {
-            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 116);
+            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 108);
             if (hit >= 0) {
                 if (button == 0) {
                     this.editingIndex = hit;
@@ -179,11 +179,11 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // 背景贴图为深色面板（t2 重绘），标签用浅色保证可读。
         gg.drawString(this.font, this.title, this.titleLabelX, 6, 0xE8E8E8, false);
-        gg.drawString(this.font, this.playerInventoryTitle, 8, 155, 0xE8E8E8);
+        gg.drawString(this.font, this.playerInventoryTitle, 8, 128, 0xE8E8E8);
         // P-10：tag 列表（y232 起，编辑中行高亮）+ 悬停行提示（点击编辑 · 右键删除）。
         if (this.filterMode == 1) {
-            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos, this.editingIndex, 116);
-            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 116);
+            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos, this.editingIndex, 108);
+            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 108);
             if (hit >= 0) {
                 gg.renderTooltip(this.font,
                         Component.translatable("gui.general_logistics.tip.tag_row", this.menu.getTags().get(hit)),

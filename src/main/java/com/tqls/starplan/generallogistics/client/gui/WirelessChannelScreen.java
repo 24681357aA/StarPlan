@@ -30,7 +30,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMenu> {
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/wireless_channel.png");
     private static final int GUI_WIDTH = 176;
-    private static final int GUI_HEIGHT = 262;
+    private static final int GUI_HEIGHT = 208;
 
     private int type;
     private int transferMode;
@@ -120,7 +120,7 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
         }).bounds(this.leftPos + 128, this.topPos + 86, 40, 12).build());
 
         // Tag 输入框 + 添加按钮（标签模式显示）
-        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos, () -> this.filterMode == 1, 116);
+        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos, () -> this.filterMode == 1, 99);
         this.addRenderableWidget(this.tagInput);
         this.tagAddBtn = this.addRenderableWidget(Button.builder(
                 Component.translatable("gui.general_logistics.tag_add"),
@@ -130,7 +130,7 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                             this.tagInput.setValue("");
                         }
                     }
-                }).bounds(this.leftPos + 128, this.topPos + 116, 40, 16).build());
+                }).bounds(this.leftPos + 128, this.topPos + 104, 40, 16).build());
         refreshChannelButtons();
 
         // 传输模式：均分 / 最近优先 / 最远优先（参考版 WirelessChannelScreen 三 TAB，Menu 已有 transferMode）
@@ -211,7 +211,7 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
         // 标签模式：点击已有 tag 编辑 / 右键删除
         if (this.filterMode == 1) {
             int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos,
-                    this.menu.getTags().size(), 130);
+                    Math.min(this.menu.getTags().size(), 2), 116);
             if (hit >= 0) {
                 if (button == 1) {
                     this.menu.removeTag(hit);
@@ -288,9 +288,10 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
             }
         }
         if (this.filterMode == 1) {
-            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos, this.editingIndex, 130);
+            var shown = this.menu.getTags().size() > 3 ? this.menu.getTags().subList(0, 2) : this.menu.getTags();
+            GLTagEditor.renderList(gg, this.font, shown, this.leftPos, this.topPos, this.editingIndex, 104);
         }
-        gg.drawString(this.font, this.playerInventoryTitle, 8, 173, 0xE8E8E8);
+        gg.drawString(this.font, this.playerInventoryTitle, 8, 128, 0xE8E8E8);
     }
 
     @Override

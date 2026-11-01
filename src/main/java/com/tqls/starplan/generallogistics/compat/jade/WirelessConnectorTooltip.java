@@ -52,17 +52,25 @@ public final class WirelessConnectorTooltip implements IBlockComponentProvider {
         }
         String channel = data.getString("Channel");
         if (channel.isEmpty()) {
-            tooltip.add(Component.translatable("jade.starplan.no_channel"));
+            // 未设置频道：红色警示（Jade 文本元素尊重 Component 样式）
+            tooltip.add(Component.translatable("jade.starplan.no_channel").withStyle(net.minecraft.ChatFormatting.RED));
         } else {
             tooltip.add(Component.translatable("jade.starplan.channel", channel));
         }
-        // 物品
+        // 物品（与 Jade 容器组件同风格：图标 + 数量 + 名称）
         ListTag items = data.getList("Items", Tag.TAG_COMPOUND);
-        for (int i = 0; i < items.size(); i++) {
-            CompoundTag e = items.getCompound(i);
-            long count = e.getLong("count");
-            Item item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(e.getString("id")));
-            tooltip.add(Component.literal(count + "× ").append(new ItemStack(item).getHoverName()));
+        if (!items.isEmpty()) {
+            snownee.jade.api.ui.IElementHelper helper = snownee.jade.api.ui.IElementHelper.get();
+            for (int i = 0; i < items.size(); i++) {
+                CompoundTag e = items.getCompound(i);
+                long count = e.getLong("count");
+                Item item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(e.getString("id")));
+                ItemStack stack = new ItemStack(item);
+                java.util.List<snownee.jade.api.ui.IElement> row = new java.util.ArrayList<>();
+                row.add(helper.item(stack, 0.75F));
+                row.add(helper.text(Component.literal(count + "× ").append(stack.getHoverName())));
+                tooltip.add(row);
+            }
         }
         int total = data.getInt("TotalKinds");
         if (total > items.size()) {

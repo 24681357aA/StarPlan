@@ -17,7 +17,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/universal_pipe.png");
     private static final int GUI_WIDTH = 176;
-    private static final int GUI_HEIGHT = 262;
+    private static final int GUI_HEIGHT = 224;
     
     private int type;
     private int transferMode;
@@ -62,44 +62,44 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
                 .bounds(this.leftPos + 92, this.topPos + 74, 40, 12).build());
 
         // P-10：tag 编辑基建（输入框 @(47,210) + 列表 y232 起；与 PipeScreen 同款交互）。
-        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos, () -> this.filterMode == 1, 130);
+        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos, () -> this.filterMode == 1, 112);
         this.addRenderableWidget(this.tagInput);
 
         // 过滤模式：列表 / 标签
         this.listBtn = this.addRenderableWidget(Button.builder(
                 Component.translatable("gui.general_logistics.filter_mode.list"),
                 b -> { this.filterMode = 0; this.menu.setFilterMode(0); syncPipeMode(); })
-                .bounds(this.leftPos + 8, this.topPos + 88, 60, 12).build());
+                .bounds(this.leftPos + 8, this.topPos + 84, 60, 12).build());
         this.tagBtn = this.addRenderableWidget(Button.builder(
                 Component.translatable("gui.general_logistics.filter_mode.tag"),
                 b -> { this.filterMode = 1; this.menu.setFilterMode(1); syncPipeMode(); })
-                .bounds(this.leftPos + 72, this.topPos + 88, 60, 12).build());
+                .bounds(this.leftPos + 72, this.topPos + 84, 60, 12).build());
         // 匹配开关：黑/白名单 + 忽略 NBT + 忽略耐久
         this.blacklistBtn = this.addRenderableWidget(Button.builder(
                 Component.translatable("gui.general_logistics.blacklist"),
                 b -> { this.blacklist = !this.blacklist; this.menu.setBlacklist(this.blacklist); refreshPipeButtons(); })
-                .bounds(this.leftPos + 8, this.topPos + 102, 52, 12).build());
+                .bounds(this.leftPos + 8, this.topPos + 94, 52, 12).build());
         this.ignoreNbtBtn = this.addRenderableWidget(Button.builder(
                 Component.translatable("gui.general_logistics.ignore_nbt"),
                 b -> { this.ignoreNbt = !this.ignoreNbt; this.menu.setIgnoreNbt(this.ignoreNbt); refreshPipeButtons(); })
-                .bounds(this.leftPos + 60, this.topPos + 102, 52, 12).build());
+                .bounds(this.leftPos + 60, this.topPos + 94, 52, 12).build());
         this.ignoreDurabilityBtn = this.addRenderableWidget(Button.builder(
                 Component.translatable("gui.general_logistics.ignore_durability"),
                 b -> { this.ignoreDurability = !this.ignoreDurability; this.menu.setIgnoreDurability(this.ignoreDurability); refreshPipeButtons(); })
-                .bounds(this.leftPos + 112, this.topPos + 102, 52, 12).build());
+                .bounds(this.leftPos + 112, this.topPos + 94, 52, 12).build());
         // 传输模式：均分 / 最近优先 / 最远优先
         this.rrBtn = this.addRenderableWidget(Button.builder(
                 Component.translatable("gui.general_logistics.mode.round_robin"),
                 b -> { this.transferMode = 0; this.menu.setTransferMode(0); refreshPipeButtons(); })
-                .bounds(this.leftPos + 8, this.topPos + 116, 52, 12).build());
+                .bounds(this.leftPos + 8, this.topPos + 104, 52, 12).build());
         this.nearestBtn = this.addRenderableWidget(Button.builder(
                 Component.translatable("gui.general_logistics.mode.nearest"),
                 b -> { this.transferMode = 1; this.menu.setTransferMode(1); refreshPipeButtons(); })
-                .bounds(this.leftPos + 60, this.topPos + 116, 52, 12).build());
+                .bounds(this.leftPos + 60, this.topPos + 104, 52, 12).build());
         this.farthestBtn = this.addRenderableWidget(Button.builder(
                 Component.translatable("gui.general_logistics.mode.farthest"),
                 b -> { this.transferMode = 2; this.menu.setTransferMode(2); refreshPipeButtons(); })
-                .bounds(this.leftPos + 112, this.topPos + 116, 52, 12).build());
+                .bounds(this.leftPos + 112, this.topPos + 104, 52, 12).build());
         refreshPipeButtons();
     }
 
@@ -203,7 +203,7 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // 背景贴图为深色面板（t2 重绘），标签用浅色保证可读。
         gg.drawString(this.font, this.title, this.titleLabelX, 6, 0xE8E8E8, false);
-        gg.drawString(this.font, this.playerInventoryTitle, 8, 173, 0xE8E8E8);
+        gg.drawString(this.font, this.playerInventoryTitle, 8, 142, 0xE8E8E8);
         // P-10：当前页 tag 列表 + 悬停提示。
         if (this.filterMode == 1) {
             GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos, this.editingIndex, 130);

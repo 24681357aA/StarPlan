@@ -56,11 +56,11 @@ public class WirelessConnectorMenu extends AbstractContainerMenu {
     private void addPlayerSlots(Inventory inv) {
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, 108 + row * 18));
+                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, 141 + row * 18));
             }
         }
         for (int col = 0; col < 9; col++) {
-            addSlot(new Slot(inv, col, 8 + col * 18, 166));
+            addSlot(new Slot(inv, col, 8 + col * 18, 199));
         }
     }
 

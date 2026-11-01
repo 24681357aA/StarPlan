@@ -85,13 +85,13 @@ public class PipeMenu extends AbstractContainerMenu {
         // Player inventory (3 rows of 9)
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, 166 + row * 18));
+                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, 138 + row * 18));
             }
         }
 
         // Hotbar (1 row of 9)
         for (int col = 0; col < 9; col++) {
-            addSlot(new Slot(inv, col, 8 + col * 18, 222));
+            addSlot(new Slot(inv, col, 8 + col * 18, 194));
         }
     }
 
