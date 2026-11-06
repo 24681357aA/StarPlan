@@ -102,6 +102,8 @@ public class PipeTileEntity extends BlockEntity {
         if (extracting) {
             PipeTransferHandler.bumpStructure(level, getBlockPos());
         }
+        // 审计 P1#8：配置变更立即跑一轮（不再等 4~40 tick 退避）
+        PipeTransferHandler.forceNetworkRun(level, getBlockPos());
         setChanged();
     }
 
@@ -142,6 +144,8 @@ public class PipeTileEntity extends BlockEntity {
 
     public void setTransferMode(int mode) {
         transferMode = mode;
+        // 审计 P1#8：配置变更立即跑一轮
+        PipeTransferHandler.forceNetworkRun(level, getBlockPos());
         setChanged();
     }
 

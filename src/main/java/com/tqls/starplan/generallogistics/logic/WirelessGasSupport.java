@@ -34,6 +34,11 @@ public final class WirelessGasSupport {
 
                 IChemicalHandler srcHandler = (IChemicalHandler) srcObj;
                 int[] order = pass.order(n, src.pos, cfg.transferMode);
+                // P0-1 熔断：该源挂账超阈值 → 本轮只补投不抽取。
+                if (WirelessLedger.chemicalOverLimit(level.dimension(), src.pos)) {
+                    WirelessLedger.retryChemicals(level, level.dimension(), src.pos);
+                    continue;
+                }
                 for (int tank = 0; tank < 4; ++tank) {
                     ChemicalStack stack = srcHandler.getChemicalInTank(tank);
                     if (!stack.isEmpty() && cfg.filters[2].matchesChemical(stack)) {
@@ -70,11 +75,8 @@ public final class WirelessGasSupport {
                         if (totalAccepted > 0L) {
                             ChemicalStack drained = srcHandler.extractChemical(totalAccepted, Action.EXECUTE);
                             if (!drained.isEmpty()) {
-                                // t3 守恒修复（G1，原缺陷 :69-74）：抽取后 drained 只置 moved
-                                // 从未插入任何目标——无线化学通道抽取即销毁。现在对齐
-                                // PipeTransferHandler.transferChemical 的完整插入链：
-                                // 逐目标按配额插入 → 余量回源（消费返回值）→ 仍塞不下 warn
-                                //（余量留在源内，下个 pass 的 getChemicalInTank 重新可见）。
+                                // t3/P0-1：先补投本源历史挂账，再发本轮货。
+                                WirelessLedger.retryChemicals(level, level.dimension(), src.pos);
                                 ChemicalStack moving = drained;
                                 long insertedTotal = 0L;
                                 for (int k = 0; k < n && !moving.isEmpty(); ++k) {
@@ -91,8 +93,8 @@ public final class WirelessGasSupport {
                                             if (inserted > 0L) {
                                                 moving.shrink(inserted);
                                                 insertedTotal += inserted;
-                                                long reProbe = caps[di];
-                                                caps[di] = reProbe > 0L ? reProbe - inserted : reProbe;
+                                                // T-F2 无线侧同款：缓存失效，下轮重探真实空余。
+                                                caps[di] = 0L;
                                             }
                                             if (inserted < want) {
                                                 long reProbe = probeGas(handler, stack);
@@ -112,8 +114,9 @@ public final class WirelessGasSupport {
                                                 src.pos.toShortString(), tank, returned, stack.getChemical());
                                     }
                                     if (!back.isEmpty()) {
-                                        ModLog.LOGGER.warn("[GL wireless] chemical conservation: return-to-source FULL — {} of {} left in source {} tank {}",
-                                                back.getAmount(), stack.getChemical(), src.pos.toShortString(), tank);
+                                        // t3/P0-1 守恒闭环：extractChemical 已扣离源，回源被拒的余量
+                                        // 挂账待补投（此前 warn 谎称 "left in source"，实际已销毁）。
+                                        WirelessLedger.parkChemical(level.dimension(), src.pos, back);
                                     }
                                 }
                             }
@@ -125,10 +128,10 @@ public final class WirelessGasSupport {
     }
 
     private static long probeGas(IChemicalHandler handler, ChemicalStack stack) {
-        long probe = stack.getAmount() > 1152921504606846975L ? Long.MAX_VALUE : Math.max(stack.getAmount() * 8L, 64000L);
+        // T-F1 无线侧同款：探测请求量恒为大数，移除 源量×8/64000 钳制（cap 语义=目标真实空余）。
         ChemicalStack full = stack.copy();
-        full.setAmount(probe);
+        full.setAmount(Long.MAX_VALUE / 4);
         ChemicalStack left = handler.insertChemical(full, Action.SIMULATE);
-        return probe - left.getAmount();
+        return full.getAmount() - left.getAmount();
     }
 }

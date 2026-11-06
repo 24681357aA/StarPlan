@@ -80,7 +80,54 @@ public final class PipeTransferHandler {
 
     private static final Map<ResourceKey<Level>, Map<PendingItemKey, ItemStack>> PENDING_ITEM_RETURNS = new ConcurrentHashMap<>();
     private static final Map<ResourceKey<Level>, Map<PendingFluidKey, FluidStack>> PENDING_FLUID_RETURNS = new ConcurrentHashMap<>();
+
+    /** 该源容器当前物品挂账总量（熔断判定用）。 */
+    private static long parkedItemTotal(ResourceKey<Level> dim, BlockPos srcPos) {
+        Map<PendingItemKey, ItemStack> ledger = PENDING_ITEM_RETURNS.get(dim);
+        if (ledger == null || ledger.isEmpty()) {
+            return 0L;
+        }
+        long total = 0L;
+        for (Map.Entry<PendingItemKey, ItemStack> e : ledger.entrySet()) {
+            if (e.getKey().pos().equals(srcPos) && e.getValue() != null) {
+                total += e.getValue().getCount();
+            }
+        }
+        return total;
+    }
+
+    /** 该源容器当前流体挂账总量（熔断判定用）。 */
+    private static long parkedFluidTotal(ResourceKey<Level> dim, BlockPos srcPos) {
+        Map<PendingFluidKey, FluidStack> ledger = PENDING_FLUID_RETURNS.get(dim);
+        if (ledger == null || ledger.isEmpty()) {
+            return 0L;
+        }
+        long total = 0L;
+        for (Map.Entry<PendingFluidKey, FluidStack> e : ledger.entrySet()) {
+            if (e.getKey().pos().equals(srcPos) && e.getValue() != null) {
+                total += e.getValue().getAmount();
+            }
+        }
+        return total;
+    }
     private static final Map<ResourceKey<Level>, Map<PendingChemicalKey, ChemicalStack>> PENDING_CHEMICAL_RETURNS = new ConcurrentHashMap<>();
+    /** 运行日志 2026-11-04：单源容器挂账熔断阈值——超过则暂停抽取，等补投消化。 */
+    private static final long PARKED_CIRCUIT_BREAKER = 1_000_000L;
+
+    /** 该源容器当前挂账总量（熔断判定用）。 */
+    private static long parkedChemicalTotal(ResourceKey<Level> dim, BlockPos srcPos) {
+        Map<PendingChemicalKey, ChemicalStack> ledger = PENDING_CHEMICAL_RETURNS.get(dim);
+        if (ledger == null || ledger.isEmpty()) {
+            return 0L;
+        }
+        long total = 0L;
+        for (Map.Entry<PendingChemicalKey, ChemicalStack> e : ledger.entrySet()) {
+            if (e.getKey().pos().equals(srcPos) && e.getValue() != null) {
+                total += e.getValue().getAmount();
+            }
+        }
+        return total;
+    }
 
     // ---- 问题3（P-3 / 决策 A）：跨 chunk 断边重试登记簿 ----
     //
@@ -199,6 +246,19 @@ public final class PipeTransferHandler {
     }
 
     /** 每 tick 由 {@link PipeTileEntity#serverTick} 驱动。 */
+    /** 审计 P1#8：配置变更后立即跑一轮——把该管所属网络的 nextRun 归零，
+     * 下一 tick tickNetwork 即执行（此前延迟 4~40 tick 退避才生效）。 */
+    public static void forceNetworkRun(@Nullable Level level, @Nullable BlockPos pos) {
+        if (level == null || pos == null || level.isClientSide) {
+            return;
+        }
+        CachedNetwork net = cachedNetwork(level, pos);
+        if (net != null) {
+            net.nextRun = 0L;
+            net.idleWait = 4;
+        }
+    }
+
     public static void tickNetwork(PipeTileEntity pipe, Level level, BlockPos pos) {
         if (!pipe.isExtracting()) {
             return;
@@ -252,11 +312,10 @@ public final class PipeTransferHandler {
      * 不拖垮整个网络 pass；成功一次即解禁——容器恢复后自动回归）。
      * key = containerPos.asLong() ^ side 3D 数据值。
      */
-    private static final Set<Long> CONN_BLACKLIST = java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
-
     /**
      * 单 conn 熔断窗口（gameTime）：熔断后 60 tick 内不再重试该连接（含能力探测），
      * 避免每 tick 对坏容器做 try/catch 风暴；到期自动重探（无需显式解禁路径）。
+     * （P3 清理：原 CONN_BLACKLIST 死集合已删——只 add 从不 contains 查询，行为全由 COOLDOWN 决定。）
      */
     private static final Map<Long, Long> CONN_COOLDOWN = new ConcurrentHashMap<>();
     private static final long CONN_COOLDOWN_TICKS = 60L;
@@ -276,7 +335,6 @@ public final class PipeTransferHandler {
     private static void tripConn(Level level, Connection c) {
         CONN_COOLDOWN.put(c.containerPos().asLong() ^ c.side().get3DDataValue(),
                 level.getGameTime() + CONN_COOLDOWN_TICKS);
-        CONN_BLACKLIST.add(c.containerPos().asLong() ^ c.side().get3DDataValue());
         ModLog.LOGGER.debug("[GL] conn {} {} tripped — isolated for {} ticks",
                 c.containerPos(), c.side(), CONN_COOLDOWN_TICKS);
     }
@@ -286,7 +344,6 @@ public final class PipeTransferHandler {
         for (Direction dir : Direction.values()) {
             long key = pos.relative(dir).asLong() ^ dir.get3DDataValue();
             CONN_COOLDOWN.remove(key);
-            CONN_BLACKLIST.remove(key);
         }
     }
 
@@ -652,6 +709,11 @@ public final class PipeTransferHandler {
         }
 
         boolean transferItems(IItemHandler src, BlockPos srcContainerPos, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
+            // 运行日志熔断：挂账超阈值的源暂停抽取，等补投消化（同化学）。
+            if (parkedItemTotal(level.dimension(), srcContainerPos) > PARKED_CIRCUIT_BREAKER) {
+                parkedItemRetry(level, level.dimension(), srcContainerPos, -1);
+                return false;
+            }
             int n = 0;
             for (int di : dests) {
                 if (itemHandler(di) != null) {
@@ -721,8 +783,9 @@ public final class PipeTransferHandler {
                                             statItemInserted += inserted;
                                             netMoved = true; // 步骤 4.3：仅净插入计移动
                                             itemBudget = Math.max(0, itemBudget - inserted);
-                                            long reProbe = caps[ci];
-                                            caps[ci] = reProbe > 0 ? reProbe - inserted : reProbe;
+                                            // T-F2：插入后缓存失效——下轮重新 SIMULATE 探测真实空余。
+                                            // 此前做 caps-inserted 递减，缓存与真实空余脱节（几何递减一半的根因）。
+                                            caps[ci] = 0L;
                                         }
                                         if (inserted < want) {
                                             long reProbe = probeItem(handler, stack);
@@ -790,6 +853,11 @@ public final class PipeTransferHandler {
         }
 
         boolean transferFluids(IFluidHandler src, BlockPos srcContainerPos, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
+            // 运行日志熔断：挂账超阈值的源暂停抽取，等补投消化（同化学）。
+            if (parkedFluidTotal(level.dimension(), srcContainerPos) > PARKED_CIRCUIT_BREAKER) {
+                parkedFluidRetry(level, level.dimension(), srcContainerPos);
+                return false;
+            }
             int n = 0;
             for (int di : dests) {
                 if (fluidHandler(di) != null) {
@@ -857,8 +925,8 @@ public final class PipeTransferHandler {
                                             statFluidInserted += filled;
                                             netMoved = true; // 步骤 4.3：仅净插入计移动
                                             itemBudget = Math.max(0, itemBudget - Math.max(1, filled / 1000));
-                                            long reProbe = caps[ci];
-                                            caps[ci] = reProbe > 0 ? reProbe - filled : reProbe;
+                                            // T-F2：同物品——缓存失效，下轮重探真实空余。
+                                            caps[ci] = 0L;
                                         }
                                         if (filled < want) {
                                             long reProbe = probeFluid(handler, stack);
@@ -924,6 +992,13 @@ public final class PipeTransferHandler {
         }
 
         boolean transferChemical(IChemicalHandler src, BlockPos srcContainerPos, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
+            // 运行日志发现（2026-11-04）：下游无处可去时，每 tick "抽→退→挂账"空转，
+            // 挂账台账越滚越大（实测 33M+ 氧滞留且持续增长）。熔断：该源容器挂账
+            // 超过 1M 时跳过本轮抽取——台账有机会被补投消化，源头不再制造新挂账。
+            if (parkedChemicalTotal(level.dimension(), srcContainerPos) > PARKED_CIRCUIT_BREAKER) {
+                parkedChemicalRetry(level, level.dimension(), srcContainerPos);
+                return false;
+            }
             int n = 0;
             for (int di : dests) {
                 if (chemHandler(di) != null) {
@@ -992,8 +1067,8 @@ public final class PipeTransferHandler {
                                             statChemInserted += inserted;
                                             netMoved = true; // 步骤 4.3：仅净插入计移动
                                             itemBudget = Math.max(0, itemBudget - (int) Math.max(1, inserted / 1000));
-                                            long reProbe = caps[ci];
-                                            caps[ci] = reProbe > 0 ? reProbe - inserted : reProbe;
+                                            // T-F2：同物品——缓存失效，下轮重探真实空余。
+                                            caps[ci] = 0L;
                                         }
                                         if (inserted < want) {
                                             long reProbe = probeGas(handler, stack);
@@ -1061,12 +1136,13 @@ public final class PipeTransferHandler {
         }
 
         private static long probeGas(IChemicalHandler handler, ChemicalStack stack) {
-            long probe = stack.getAmount() > (Long.MAX_VALUE / 2)
-                    ? Long.MAX_VALUE : Math.max(stack.getAmount() * 8L, 64000L);
+            // T-F1：探测请求量恒为大数（不做 源量×8 / 64000 下限钳制）——钳制值曾把
+            // 一对一高吞吐场景的 offer 钉死；cap 的语义就是「目标此刻的真实空余」，
+            // 由 SIMULATE 返回值决定，与请求量无关（请求量只影响溢出截断）。
             ChemicalStack full = stack.copy();
-            full.setAmount(probe);
+            full.setAmount(Long.MAX_VALUE / 4);
             ChemicalStack left = handler.insertChemical(full, Action.SIMULATE);
-            return probe - left.getAmount();
+            return full.getAmount() - left.getAmount();
         }
 
         private static long probeItem(IItemHandler handler, ItemStack stack) {
@@ -1078,9 +1154,10 @@ public final class PipeTransferHandler {
         }
 
         private static long probeFluid(IFluidHandler handler, FluidStack stack) {
-            int probe = (int) Math.min(Integer.MAX_VALUE, Math.max((long) stack.getAmount() * 8L, 16000L));
+            // T-F1：同气体——探测请求量恒为大数（Integer.MAX_VALUE），移除 源量×8/16000 封顶；
+            // 一对一直连本可整桶吞吐，16 桶钳制曾把 offer 钉死在 16B/轮。
             FluidStack copy = stack.copy();
-            copy.setAmount(probe);
+            copy.setAmount(Integer.MAX_VALUE);
             return handler.fill(copy, IFluidHandler.FluidAction.SIMULATE);
         }
 

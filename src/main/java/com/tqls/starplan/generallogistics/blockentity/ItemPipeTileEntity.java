@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.blockentity;
 
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.ModBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -27,7 +27,7 @@ public class ItemPipeTileEntity extends PipeTileEntity implements IItemHandler {
 
     /** 兼容旧签名（方块/资源等既有调用点）；委托到真实 BE type。 */
     public ItemPipeTileEntity(@Nullable BlockPos pos, @Nullable BlockState state) {
-        this(GLRegistries.ITEM_PIPE_BE.get(), pos, state);
+        this(ModBlockEntities.ITEM_PIPE_BE.get(), pos, state);
     }
 
     @Override

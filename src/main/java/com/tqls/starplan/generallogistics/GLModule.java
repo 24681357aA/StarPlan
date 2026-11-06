@@ -2,11 +2,16 @@ package com.tqls.starplan.generallogistics;
 
 import com.tqls.starplan.StarPlan;
 import com.tqls.starplan.generallogistics.api.GLCapabilities;
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
 import com.tqls.starplan.generallogistics.events.BlockEvents;
 import com.tqls.starplan.generallogistics.logic.PipeTransferHandler;
 import com.tqls.starplan.generallogistics.logic.RouterNetwork;
 import com.tqls.starplan.generallogistics.logic.RouterWirelessStorage;
+import com.tqls.starplan.generallogistics.logic.WirelessLedger;
+import com.tqls.starplan.generallogistics.registry.ModBlockEntities;
+import com.tqls.starplan.generallogistics.registry.ModBlocks;
+import com.tqls.starplan.generallogistics.registry.ModCreativeTabs;
+import com.tqls.starplan.generallogistics.registry.ModItems;
+import com.tqls.starplan.generallogistics.registry.ModMenuTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
@@ -22,7 +27,8 @@ import org.slf4j.LoggerFactory;
  * General Logistics 唯一入口。
  *
  * <h2>注册时序（根治"进游戏就崩"，Q3）</h2>
- * 所有 {@link GLRegistries#registerAll} 在<b>构造器</b>内完成 —— 构造器在 mod 加载早期执行，
+ * 所有注册（{@code ModBlocks/ModItems/ModBlockEntities/ModMenuTypes/ModCreativeTabs.register}，
+ * 原 {@code GLRegistries.registerAll} 门面已删）在<b>构造器</b>内完成 —— 构造器在 mod 加载早期执行，
  * 早于 NeoForge 的 {@code RegisterEvent}，方块 / 物品 / 方块实体 / 菜单 / 标签页才真正注册成功。
  * 旧版把 {@code register(bus)} 塞进 {@code commonSetup.enqueueWork}（CommonSetup 阶段，
  * {@code RegisterEvent} 已跑完），导致注册不上 → 冻结崩溃 → 拖垮全模组。本版彻底纠正。
@@ -40,8 +46,12 @@ public class GLModule {
     public GLModule(IEventBus modEventBus, ModContainer modContainer) {
         // ★ 构造器内<b>无条件</b>完成全部注册（早于 RegisterEvent，且绝不读配置——
         // 构造阶段配置尚未加载，读 get() 必崩，见 crash-2026-10-24）。
-        log.info("GLModule: registering GLRegistries on mod bus (GL always enabled, no config gating)...");
-        GLRegistries.registerAll(modEventBus);
+        log.info("GLModule: registering GL registries on mod bus (GL always enabled, no config gating)...");
+        ModBlocks.register(modEventBus);
+        ModItems.register(modEventBus);
+        ModBlockEntities.register(modEventBus);
+        ModMenuTypes.register(modEventBus);
+        ModCreativeTabs.register(modEventBus);
 
         // 纯 setup（不做 registry 注册）
         modEventBus.addListener(this::onCommonSetup);
@@ -96,6 +106,8 @@ public class GLModule {
                 // 步骤 4.6（X25）：路由组缓存同样按维度清理——旧版漏掉 RouterNetwork，
                 // 维度卸载后 CachedGroup 里持有失效 Level 引用（泄漏 + 过期组残留）。
                 RouterNetwork.unloadDimension(serverLevel.dimension());
+                // P0-1：无线挂账台账同策略（非持久化，卸载即弃并告警）。
+                WirelessLedger.unloadDimension(serverLevel.dimension());
             }
         });
         // 步骤 3.4（X10）：服务器启动即加载 overworld 单一无线 SavedData（懒加载兜底存在，

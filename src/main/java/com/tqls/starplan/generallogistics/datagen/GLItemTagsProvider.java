@@ -1,7 +1,7 @@
 package com.tqls.starplan.generallogistics.datagen;
 
+import com.tqls.starplan.generallogistics.registry.ModItems;
 import com.tqls.starplan.StarPlan;
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.PackOutput;
@@ -46,8 +46,8 @@ public class GLItemTagsProvider extends ItemTagsProvider {
 
     @Override
     protected void addTags(HolderLookup.Provider provider) {
-        tag(Tags.Items.TOOLS_WRENCH).add(TagEntry.element(GLRegistries.WRENCH.getId()));
-        tag(WRENCHES).add(TagEntry.element(GLRegistries.WRENCH.getId()));
+        tag(Tags.Items.TOOLS_WRENCH).add(TagEntry.element(ModItems.WRENCH.getId()));
+        tag(WRENCHES).add(TagEntry.element(ModItems.WRENCH.getId()));
     }
 
     @Override

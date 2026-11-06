@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.client;
 
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.ModBlockEntities;
 import com.tqls.starplan.generallogistics.client.gui.*;
 import com.tqls.starplan.generallogistics.menu.*;
 import net.neoforged.bus.api.IEventBus;
@@ -27,34 +27,34 @@ public class ClientSetup {
     @SubscribeEvent
     public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
         // 使用 isBound() 检查确保 DeferredHolder 已绑定
-        if (GLRegistries.ITEM_PIPE_BE.isBound()) {
+        if (ModBlockEntities.ITEM_PIPE_BE.isBound()) {
             event.registerBlockEntityRenderer(
-                GLRegistries.ITEM_PIPE_BE.get(),
+                ModBlockEntities.ITEM_PIPE_BE.get(),
                 ItemPipeRenderer::new
             );
         }
-        if (GLRegistries.FLUID_PIPE_BE.isBound()) {
+        if (ModBlockEntities.FLUID_PIPE_BE.isBound()) {
             event.registerBlockEntityRenderer(
-                GLRegistries.FLUID_PIPE_BE.get(),
+                ModBlockEntities.FLUID_PIPE_BE.get(),
                 FluidPipeRenderer::new
             );
         }
-        if (GLRegistries.GAS_PIPE_BE.isBound()) {
+        if (ModBlockEntities.GAS_PIPE_BE.isBound()) {
             event.registerBlockEntityRenderer(
-                GLRegistries.GAS_PIPE_BE.get(),
+                ModBlockEntities.GAS_PIPE_BE.get(),
                 GasPipeRenderer::new
             );
         }
-        if (GLRegistries.UNIVERSAL_PIPE_BE.isBound()) {
+        if (ModBlockEntities.UNIVERSAL_PIPE_BE.isBound()) {
             event.registerBlockEntityRenderer(
-                GLRegistries.UNIVERSAL_PIPE_BE.get(),
+                ModBlockEntities.UNIVERSAL_PIPE_BE.get(),
                 UniversalPipeRenderer::new
             );
         }
         // 问题11（P-11b/RC-16）：无线连接器连线 BER（此前 WIRELESS_CONNECTOR_BE 无 BER）。
-        if (GLRegistries.WIRELESS_CONNECTOR_BE.isBound()) {
+        if (ModBlockEntities.WIRELESS_CONNECTOR_BE.isBound()) {
             event.registerBlockEntityRenderer(
-                GLRegistries.WIRELESS_CONNECTOR_BE.get(),
+                ModBlockEntities.WIRELESS_CONNECTOR_BE.get(),
                 WirelessConnectorRenderer::new
             );
         }

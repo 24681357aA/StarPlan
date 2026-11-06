@@ -41,6 +41,75 @@ public final class GasUtils {
     private GasUtils() {
     }
 
+    // ---- Mekanism 长整能量（IStrictEnergyHandler, long J）读取：供路由器 long 运输/显示的下游聚合 ----
+
+    /** 解析该面的 Mekanism 长整能量 handler；无 Mekanism / 无能力 / 异常返回 null。 */
+    @Nullable
+    private static Object strict(BlockEntity be, Direction facing) {
+        if (!MekanismUtils.isMekanismInstalled() || be == null || be.getLevel() == null) {
+            return null;
+        }
+        try {
+            return be.getLevel().getCapability(
+                    mekanism.common.capabilities.Capabilities.STRICT_ENERGY.block(),
+                    be.getBlockPos(),
+                    be.getLevel().getBlockState(be.getBlockPos()),
+                    be,
+                    facing);
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /** 下游 Mekanism 长整能量 stored（J）；无能力返回 -1（哨兵）。 */
+    public static long strictEnergyStored(BlockEntity be, Direction facing) {
+        Object o = strict(be, facing);
+        if (!(o instanceof mekanism.api.energy.IStrictEnergyHandler h)) {
+            return -1L;
+        }
+        try {
+            long total = 0L;
+            for (int i = 0; i < h.getEnergyContainerCount(); i++) {
+                total += h.getEnergy(i);
+            }
+            return total;
+        } catch (Throwable e) {
+            return -1L;
+        }
+    }
+
+    /** 下游 Mekanism 长整能量总容量（J）；无能力返回 -1（哨兵）。 */
+    public static long strictEnergyCapacity(BlockEntity be, Direction facing) {
+        Object o = strict(be, facing);
+        if (!(o instanceof mekanism.api.energy.IStrictEnergyHandler h)) {
+            return -1L;
+        }
+        try {
+            long total = 0L;
+            for (int i = 0; i < h.getEnergyContainerCount(); i++) {
+                total += h.getMaxEnergy(i);
+            }
+            return total;
+        } catch (Throwable e) {
+            return -1L;
+        }
+    }
+
+    /** 向下游 Mekanism 长整能量注入，返回实际插入量；无能力返回 -1（哨兵）。 */
+    public static long insertStrictEnergy(BlockEntity be, Direction facing, long amount, boolean simulate) {
+        Object o = strict(be, facing);
+        if (!(o instanceof mekanism.api.energy.IStrictEnergyHandler h)) {
+            return -1L;
+        }
+        try {
+            mekanism.api.Action action = simulate ? mekanism.api.Action.SIMULATE : mekanism.api.Action.EXECUTE;
+            long remaining = h.insertEnergy(amount, action); // Mek 语义：返回未插入的剩余
+            return amount - remaining;
+        } catch (Throwable e) {
+            return -1L;
+        }
+    }
+
     /** 该面是否暴露化学能力。 */
     public static boolean hasChemicalCapability(BlockEntity be, Direction facing) {
         return resolveChemicalHandler(be, facing) != null;

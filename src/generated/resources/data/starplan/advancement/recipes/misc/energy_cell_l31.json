@@ -1,7 +1,7 @@
 {
   "parent": "minecraft:recipes/root",
   "criteria": {
-    "has_energy_cell_l24": {
+    "has_energy_cell_l31": {
       "conditions": {
         "items": [
           {
@@ -21,7 +21,7 @@
   "requirements": [
     [
       "has_the_recipe",
-      "has_energy_cell_l24"
+      "has_energy_cell_l31"
     ]
   ],
   "rewards": {

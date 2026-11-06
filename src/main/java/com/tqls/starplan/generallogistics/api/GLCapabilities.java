@@ -1,7 +1,7 @@
 package com.tqls.starplan.generallogistics.api;
 
+import com.tqls.starplan.generallogistics.registry.ModBlockEntities;
 import com.tqls.starplan.StarPlan;
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
 import com.tqls.starplan.generallogistics.blockentity.GasPipeTileEntity;
 import com.tqls.starplan.generallogistics.blockentity.RouterEnergyTileEntity;
 import com.tqls.starplan.generallogistics.blockentity.RouterTileEntity;
@@ -51,6 +51,21 @@ public final class GLCapabilities {
     }
 
     /**
+     * GL 自定义长整能量能力（{@link GLLongEnergyHandler}，long）——突破 Forge IEnergyStorage
+     * 的 int 上限（2.14G），到 {@link Long#MAX_VALUE}。纯 GL 定义、无外部依赖（不依赖 Mekanism），
+     * 无 Mekanism 时 GL 设备间仍可 long 搬运。首次访问懒创建（与 {@link #gasHandler()} 同风格）。
+     */
+    private static BlockCapability<GLLongEnergyHandler, Direction> LONG_ENERGY;
+
+    /** GL 长整能量能力（{@link GLLongEnergyHandler}），sided；无条件可用（无 Mekanism 依赖）。 */
+    public static BlockCapability<GLLongEnergyHandler, Direction> longEnergy() {
+        if (LONG_ENERGY == null) {
+            LONG_ENERGY = BlockCapability.createSided(StarPlan.id("long_energy"), GLLongEnergyHandler.class);
+        }
+        return LONG_ENERGY;
+    }
+
+    /**
      * 把气体管道 / 路由器方块实体注册到 {@link #GAS_HANDLER}。
      * 挂到 mod 总线（{@code RegisterCapabilitiesEvent}，早于 CommonSetup）。
      * GL 常开：只按 Mekanism 是否安装守卫，无配置开关。
@@ -64,10 +79,19 @@ public final class GLCapabilities {
             return;
         }
         // S3 气体管道：实体本身即 IChemicalHandler
-        event.registerBlockEntity(gas, GLRegistries.GAS_PIPE_BE.get(),
+        event.registerBlockEntity(gas, ModBlockEntities.GAS_PIPE_BE.get(),
                 (te, side) -> ((GasPipeTileEntity) te).getChemicalHandler());
         // S5 路由器（步骤 3.2 恢复注册）：暴露路由器的三介质聚合 handler
-        event.registerBlockEntity(gas, GLRegistries.ROUTER_BE.get(),
+        event.registerBlockEntity(gas, ModBlockEntities.ROUTER_BE.get(),
+                (te, side) -> ((RouterTileEntity) te).getChemicalHandler());
+        // 审计 P1#4：同步注册到 Mekanism 官方 Capabilities.CHEMICAL.block()——
+        // 此前只有自定义 starplan:gas_handler 桥，第三方 Mekanism 管道/机器
+        // 查我们的路由器/气体管时拿不到 handler，无法直接交换化学品。
+        // GasUtils 主查官方能力（X15）已就绪，这里补上"被查"侧。
+        var officialChemical = mekanism.common.capabilities.Capabilities.CHEMICAL.block();
+        event.registerBlockEntity(officialChemical, ModBlockEntities.GAS_PIPE_BE.get(),
+                (te, side) -> ((GasPipeTileEntity) te).getChemicalHandler());
+        event.registerBlockEntity(officialChemical, ModBlockEntities.ROUTER_BE.get(),
                 (te, side) -> ((RouterTileEntity) te).getChemicalHandler());
     }
 
@@ -92,12 +116,36 @@ public final class GLCapabilities {
      */
     public static void registerLogisticsHandlers(RegisterCapabilitiesEvent event) {
         // 路由器：item + fluid（chemical 已由 registerGasHandlers 覆盖）
-        event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, GLRegistries.ROUTER_BE.get(),
+        event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, ModBlockEntities.ROUTER_BE.get(),
                 (te, side) -> ((RouterTileEntity) te).getItemHandler());
-        event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, GLRegistries.ROUTER_BE.get(),
+        event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, ModBlockEntities.ROUTER_BE.get(),
                 (te, side) -> ((RouterTileEntity) te).getFluidHandler());
-        // 能量路由器：仅能量
-        event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, GLRegistries.ENERGY_ROUTER_BE.get(),
-                (te, side) -> ((RouterEnergyTileEntity) te).getEnergyStorage());
+        // 能量路由器：不再暴露 Forge Capabilities.EnergyStorage(int)——否则 Jade 内置 int 能量条
+        // （读 IEnergyStorage，int 上限 2.14G）会与自研 long 能量条并存误导。能量交互改走下方
+        // GL 自定义 long 能力（无 Mekanism 亦可用）与 Mekanism STRICT_ENERGY(long)。
+        // RouterEnergyStorage 类保留（内部/兼容用），只是不注册为对外 Forge 能力。
+        // 能量路由器：GL 自定义长整能量能力（long，到 Long.MAX≈9.22E；无 Mekanism 也可用）
+        event.registerBlockEntity(longEnergy(), ModBlockEntities.ENERGY_ROUTER_BE.get(),
+                (te, side) -> {
+                    if (side != null && te.getBlockState().getBlock() instanceof com.tqls.starplan.generallogistics.blocks.RouterBaseBlock router
+                            && router.isBlocked(te.getBlockState(), side)) {
+                        return null;
+                    }
+                    return ((com.tqls.starplan.generallogistics.blockentity.RouterEnergyTileEntity) te).getLongEnergyStorage();
+                });
+        // 能量路由器：Mekanism 长整能量能力（STRICT_ENERGY，long J）。软依赖：有 Mekanism 时让 Mek
+        // 源/管道以 long 与路由器直接交互（可达 9.22E）；无 Mekanism 时跳过，不影响 GL long 通道。
+        if (MekanismUtils.isMekanismInstalled()) {
+            var strictEnergy = mekanism.common.capabilities.Capabilities.STRICT_ENERGY.block();
+            event.registerBlockEntity(strictEnergy, ModBlockEntities.ENERGY_ROUTER_BE.get(),
+                    (te, side) -> {
+                        if (side != null && te.getBlockState().getBlock() instanceof com.tqls.starplan.generallogistics.blocks.RouterBaseBlock router
+                                && router.isBlocked(te.getBlockState(), side)) {
+                            return null;
+                        }
+                        return (mekanism.api.energy.IStrictEnergyHandler)
+                                ((com.tqls.starplan.generallogistics.blockentity.RouterEnergyTileEntity) te).getStrictEnergyHandler();
+                    });
+        }
     }
 }

@@ -5,9 +5,11 @@ import com.tqls.starplan.generallogistics.blocks.RouterBaseBlock;
 import com.tqls.starplan.generallogistics.utils.GasUtils;
 import com.tqls.starplan.generallogistics.utils.MekanismUtils;
 import com.tqls.starplan.generallogistics.utils.ModLog;
+import mekanism.api.MekanismAPI;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -134,6 +136,24 @@ public final class RouterNetwork {
                             }
                         }
                     }
+                    // 审计 P1#5：同频道无线连接器并入组（对齐参考版 1.20.1）——
+                    // 组员是连接器时，把同频道其它连接器也入队，组 BFS 跨频道传播，
+                    // findEnergyMachines/findMachines 天然覆盖远端路由组的机器。
+                    if (state.getBlock() instanceof com.tqls.starplan.generallogistics.blocks.WirelessConnectorBlock
+                            && world instanceof ServerLevel serverLevel) {
+                        String channel = RouterWirelessStorage.get(serverLevel).channelAt(dp);
+                        if (channel != null && !channel.isEmpty()) {
+                            for (DimPos np : RouterWirelessStorage.get(serverLevel).connectorsOn(channel)) {
+                                if (seen.contains(np)) continue;
+                                Level nw = levelFor(level, np.dim);
+                                if (nw != null && nw.isLoaded(np.pos)
+                                        && nw.getBlockState(np.pos).getBlock() instanceof com.tqls.starplan.generallogistics.blocks.WirelessConnectorBlock
+                                        && seen.add(np)) {
+                                    queue.add(np);
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -172,7 +192,7 @@ public final class RouterNetwork {
                             if (be != null) {
                                 caps = capsOf(be, dir.getOpposite());
                             }
-                            machines.add(new Machine(dp.dim, dp.pos, dir, mpos, dist.getOrDefault(dp, 0), caps));
+                            machines.add(new Machine(dp.dim, dp.pos, dir, mpos, dist.getOrDefault(dp, 0), caps, Machine.EnergyRole.SINK_ONLY));
                         }
                     }
                 }
@@ -213,8 +233,8 @@ public final class RouterNetwork {
                                     IEnergyStorage handler = world.getCapability(
                                             Capabilities.EnergyStorage.BLOCK, mpos,
                                             mstate, be, facing);
-                                    if (handler != null && handler.canReceive()) {
-                                        machines.add(new Machine(dp.dim, dp.pos, dir, mpos, dist.getOrDefault(dp, 0), CAP_ENERGY));
+                                    if (handler != null && (handler.canReceive() || handler.canExtract())) {
+                                        machines.add(new Machine(dp.dim, dp.pos, dir, mpos, dist.getOrDefault(dp, 0), CAP_ENERGY, classifyEnergy(handler)));
                                     }
                                 } catch (Throwable e) {
                                     // ignore
@@ -226,6 +246,76 @@ public final class RouterNetwork {
             }
         }
         return machines;
+    }
+
+    /**
+     * T-R1 两级判定（方向角色）：
+     * ① 粗筛 canReceive/canExtract —— 纯源/纯负载直接定；
+     * ② 双向设备用 SIMULATE 探连接面真实 accept/extract（canReceive 对 Mekanism 恒 true，
+     *   但 SIMULATE 返回值按面配置可靠）；仍两可 → 默认输入面（预防 MEK 面配置 bug）。
+     */
+    public static Machine.EnergyRole classifyEnergy(IEnergyStorage handler) {
+        try {
+            boolean canRecv = handler.canReceive();
+            boolean canGive = handler.canExtract();
+            if (canGive && !canRecv) {
+                return Machine.EnergyRole.SOURCE_ONLY;   // 纯源 → 路由输入面
+            }
+            if (canRecv && !canGive) {
+                return Machine.EnergyRole.SINK_ONLY;     // 纯负载 → 路由输出面
+            }
+            // 双向：用 SIMULATE 返回值（同一 handler，t 方向即接触面）
+            long recv = handler.receiveEnergy(Integer.MAX_VALUE, true);
+            long give = handler.extractEnergy(Integer.MAX_VALUE, true);
+            if (recv > 0 && give <= 0) {
+                return Machine.EnergyRole.SINK_ONLY;     // 这面只进 → 输出面送电
+            }
+            if (give > 0 && recv <= 0) {
+                return Machine.EnergyRole.SOURCE_ONLY;   // 这面只出 → 输入面抽电
+            }
+            return Machine.EnergyRole.AMBIGUOUS;          // 双向 → 默认输入面
+        } catch (Throwable e) {
+            return Machine.EnergyRole.AMBIGUOUS;
+        }
+    }
+
+    /**
+     * P2-10（用户图1/2 卡死根因）：化学品方向角色判定——同 {@link #classifyEnergy} 语义。
+     * 创造气体储罐等双向容器若混进"送电名单"（聚合 insert 名单），会把氧白灌回创造罐
+     * → 拒收 → 挂账 → 熔断 → 全链停摆。SIMULATE 探接触面：能收不能吐=输出面（送），
+     * 能吐不能收=输入面（抽），两可=AMBIGUOUS（默认当输入面抽电，不送）。
+     * handler 由 GasUtils 解析（Mekanism 软依赖已在该层守卫）；传 Object 避免类加载绑定。
+     */
+    public static Machine.EnergyRole classifyChemical(Object handlerObj) {
+        if (!(handlerObj instanceof mekanism.api.chemical.IChemicalHandler handler)) {
+            return Machine.EnergyRole.AMBIGUOUS;
+        }
+        try {
+            mekanism.api.chemical.ChemicalStack probe = handler.getChemicalInTank(0);
+            if (probe == null || probe.isEmpty()) {
+                // 空罐无从探类型——用任意注册化学探测（氧必然存在）
+                probe = new mekanism.api.chemical.ChemicalStack(
+                        MekanismAPI.CHEMICAL_REGISTRY.get(
+                                ResourceLocation.parse("mekanism:oxygen")), 1);
+            }
+            if (probe.isEmpty()) {
+                return Machine.EnergyRole.AMBIGUOUS;
+            }
+            mekanism.api.chemical.ChemicalStack in = probe.copy();
+            in.setAmount(Long.MAX_VALUE / 4);
+            long recv = in.getAmount() - handler.insertChemical(in, mekanism.api.Action.SIMULATE).getAmount();
+            mekanism.api.chemical.ChemicalStack out = handler.extractChemical(Long.MAX_VALUE / 4, mekanism.api.Action.SIMULATE);
+            long give = out == null ? 0 : out.getAmount();
+            if (give > 0 && recv <= 0) {
+                return Machine.EnergyRole.SOURCE_ONLY;   // 只出 → 抽电
+            }
+            if (recv > 0 && give <= 0) {
+                return Machine.EnergyRole.SINK_ONLY;     // 只进 → 送货
+            }
+            return Machine.EnergyRole.AMBIGUOUS;          // 两可 → 默认当输入（抽）
+        } catch (Throwable e) {
+            return Machine.EnergyRole.AMBIGUOUS;
+        }
     }
 
     public static void unloadDimension(ResourceKey<Level> dim) {
@@ -420,19 +510,32 @@ public final class RouterNetwork {
         public final BlockPos pos;
         public final int distance;
         public final int caps;
+        /** T-R1：该接收端的方向角色（电力路由分配依据）。 */
+        public final EnergyRole energyRole;
 
-        Machine(ResourceKey<Level> dim, BlockPos routerPos, Direction side, BlockPos pos, int distance, int caps) {
+        Machine(ResourceKey<Level> dim, BlockPos routerPos, Direction side, BlockPos pos, int distance, int caps, EnergyRole energyRole) {
             this.dim = dim;
             this.routerPos = routerPos;
             this.side = side;
             this.pos = pos;
             this.distance = distance;
             this.caps = caps;
+            this.energyRole = energyRole;
         }
 
         public boolean hasItems() { return (this.caps & CAP_ITEM) != 0; }
         public boolean hasFluids() { return (this.caps & CAP_FLUID) != 0; }
         public boolean hasChemicals() { return (this.caps & CAP_CHEMICAL) != 0; }
         public boolean hasEnergy() { return (this.caps & CAP_ENERGY) != 0; }
+
+        /** 电力设备角色：路由分配依据（T-R1 两级判定）。 */
+        public enum EnergyRole {
+            /** 纯源（能挤电，收不了）→ 路由输入面，取电。 */
+            SOURCE_ONLY,
+            /** 纯负载（收电，挤不出）→ 路由输出面，送电。 */
+            SINK_ONLY,
+            /** 双向（SIMULATE 连接面仍两可）→ 默认当输入面（抽电），预防 MEK 面配置 bug。 */
+            AMBIGUOUS
+        }
     }
 }

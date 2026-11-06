@@ -61,6 +61,11 @@ public final class WirelessManagerTransferHandler {
                 } while (srcHandler == null);
 
                 int[] order = pass.order(n, src.pos, cfg.transferMode);
+                // P0-1 熔断：该源挂账超阈值 → 本轮只补投不抽取（防抽→退→丢死循环）。
+                if (WirelessLedger.itemOverLimit(pass.level.dimension(), src.pos)) {
+                    WirelessLedger.retryItems(pass.level, pass.level.dimension(), src.pos, -1);
+                    continue;
+                }
                 for (int slot = 0; slot < srcHandler.getSlots(); ++slot) {
                     ItemStack stack = srcHandler.getStackInSlot(slot);
                     if (!stack.isEmpty() && filter.matchesItem(stack)) {
@@ -96,6 +101,8 @@ public final class WirelessManagerTransferHandler {
                         if (totalAccepted > 0L) {
                             ItemStack extracted = srcHandler.extractItem(slot, (int) Math.min(totalAccepted, 2147483647L), false);
                             if (!extracted.isEmpty()) {
+                                // t3/P0-1：先补投本源历史挂账（费容量不置 moved），再发本轮货。
+                                WirelessLedger.retryItems(pass.level, pass.level.dimension(), src.pos, slot);
                                 ItemStack moving = extracted;
                                 for (int k = 0; k < n && !moving.isEmpty(); ++k) {
                                     long want = pass.accept[k];
@@ -110,8 +117,8 @@ public final class WirelessManagerTransferHandler {
                                             long inserted = (long) (part.getCount() - rest.getCount());
                                             if (inserted > 0L) {
                                                 moving.shrink((int) inserted);
-                                                long reProbe = caps[di];
-                                                caps[di] = reProbe > 0L ? reProbe - inserted : reProbe;
+                                                // T-F2 无线侧同款：缓存失效，下轮重探真实空余。
+                                                caps[di] = 0L;
                                             }
                                             if (inserted < want) {
                                                 long reProbe = probeItem(handler, stack);
@@ -121,13 +128,11 @@ public final class WirelessManagerTransferHandler {
                                     }
                                 }
                                 if (!moving.isEmpty()) {
-                                    // t3 守恒修复（同 PipeTransferHandler :598-599）：回源返回余量
-                                    // 不再静默丢弃——返回值非空即 warn（余量留在原处，
-                                    // extractItem 已扣的下一 pass 会重新看到它）。
+                                    // t3/P0-1 守恒闭环：回源被拒的余量挂账，下个 pass 优先补投。
+                                    // 此前直接 warn 丢弃（货物凭空消失）。
                                     ItemStack left = srcHandler.insertItem(slot, moving, false);
                                     if (!left.isEmpty()) {
-                                        ModLog.LOGGER.warn("[GL wireless] item conservation: return-to-source rejected {}x {} at {} slot {}",
-                                                left.getCount(), left.getItem(), src.pos.toShortString(), slot);
+                                        WirelessLedger.parkItem(pass.level.dimension(), src.pos, slot, left);
                                     }
                                 }
                                 moved = true;
@@ -158,6 +163,11 @@ public final class WirelessManagerTransferHandler {
                 } while (srcHandler == null);
 
                 int[] order = pass.order(n, src.pos, cfg.transferMode);
+                // P0-1 熔断：该源挂账超阈值 → 本轮只补投不抽取。
+                if (WirelessLedger.fluidOverLimit(pass.level.dimension(), src.pos)) {
+                    WirelessLedger.retryFluids(pass.level, pass.level.dimension(), src.pos);
+                    continue;
+                }
                 for (int tank = 0; tank < srcHandler.getTanks(); ++tank) {
                     FluidStack stack = srcHandler.getFluidInTank(tank);
                     if (!stack.isEmpty() && filter.matchesFluid(stack)) {
@@ -193,6 +203,8 @@ public final class WirelessManagerTransferHandler {
                         if (totalAccepted > 0L) {
                             FluidStack drained = srcHandler.drain((int) Math.min(totalAccepted, 2147483647L), IFluidHandler.FluidAction.EXECUTE);
                             if (!drained.isEmpty()) {
+                                // t3/P0-1：先补投本源历史挂账，再发本轮货。
+                                WirelessLedger.retryFluids(pass.level, pass.level.dimension(), src.pos);
                                 FluidStack moving = drained;
                                 for (int k = 0; k < n && !moving.isEmpty(); ++k) {
                                     long want = pass.accept[k];
@@ -206,8 +218,8 @@ public final class WirelessManagerTransferHandler {
                                             int filled = handler.fill(part, IFluidHandler.FluidAction.EXECUTE);
                                             if (filled > 0) {
                                                 moving.shrink(filled);
-                                                long reProbe = caps[di];
-                                                caps[di] = reProbe > 0L ? reProbe - (long) filled : reProbe;
+                                                // T-F2 无线侧同款：缓存失效，下轮重探真实空余。
+                                                caps[di] = 0L;
                                             }
                                             if ((long) filled < want) {
                                                 long reProbe = probeFluid(handler, stack);
@@ -217,15 +229,13 @@ public final class WirelessManagerTransferHandler {
                                     }
                                 }
                                 if (!moving.isEmpty()) {
-                                    // t3 守恒修复（同 PipeTransferHandler :682-684）：回源 fill 的
-                                    // 实际回填量被丢弃——现在消费返回值 shrink，仍塞不下即 warn。
+                                    // t3/P0-1 守恒闭环：回源被拒的余量挂账（此前 warn 后丢弃）。
                                     int refilled = srcHandler.fill(moving, IFluidHandler.FluidAction.EXECUTE);
                                     if (refilled > 0) {
                                         moving.shrink(refilled);
                                     }
                                     if (!moving.isEmpty()) {
-                                        ModLog.LOGGER.warn("[GL wireless] fluid conservation: return-to-source rejected {} mB {} at {}",
-                                                moving.getAmount(), moving.getFluid(), src.pos.toShortString());
+                                        WirelessLedger.parkFluid(pass.level.dimension(), src.pos, moving);
                                     }
                                 }
                                 moved = true;

@@ -51,8 +51,19 @@ public class RouterTileEntity extends BlockEntity {
     private List<RouterNetwork.Machine> bridgedItem = List.of();
     private List<RouterNetwork.Machine> bridgedFluid = List.of();
     private List<RouterNetwork.Machine> bridgedChemical = List.of();
+    /** 审计 P1#5：能量跨频道桥接（能量路由器 refreshIfNeeded 复用）。 */
+    private List<RouterNetwork.Machine> bridgedEnergy = List.of();
     private long bridgeStamp = -1L;
     private static final int BRIDGE_TTL_TICKS = 20;
+
+    /**
+     * 化学聚合缓存（按 registeredName 去重求和，每种化学一条；amount = 全网合计）。
+     * 供对外 {@code getChemicalTanks()/getChemicalInTank()} 按「化学种类」呈现，避免路由器把
+     * 多台机器伪装成多个 tank 后被 Mekanism 自带 Jade/TOP 逐机器渲染成多条（用户反馈：5 条氧）。
+     * 随 {@link #recomputeBridged()} 同频重建（组变化或每 {@link #BRIDGE_TTL_TICKS} tick），
+     * 热路径只读本列表（O(1)），不做世界访问。
+     */
+    private List<ChemicalStack> chemicalAgg = List.of();
 
     private final IItemHandler itemHandler = new RouterItemHandler();
     private final IFluidHandler fluidHandler = new RouterFluidHandler();
@@ -265,6 +276,10 @@ public class RouterTileEntity extends BlockEntity {
         if (cap == RouterNetwork.CAP_CHEMICAL) {
             return bridgedChemical;
         }
+        if (cap == RouterNetwork.CAP_ENERGY) {
+            // 审计 P1#5：能量桥接列表对外可见
+            return bridgedEnergy;
+        }
         return List.of();
     }
 
@@ -292,6 +307,57 @@ public class RouterTileEntity extends BlockEntity {
         bridgedItem = mergeWithCap(machines, extra, RouterNetwork.CAP_ITEM);
         bridgedFluid = mergeWithCap(machines, extra, RouterNetwork.CAP_FLUID);
         bridgedChemical = mergeWithCap(machines, extra, RouterNetwork.CAP_CHEMICAL);
+        // 审计 P1#5：能量路由器复用桥接列表——collectBridgedMachines 已扫 CAP_ENERGY
+        // （ neighbouring EnergyStorage），补一份 bridgedEnergy 供能量路由器跨频道分发。
+        bridgedEnergy = mergeWithCap(machines, extra, RouterNetwork.CAP_ENERGY);
+        // 化学对外视图改为「按化学种类聚合」：重建聚合缓存（每种一条，amount=全网合计）。
+        chemicalAgg = buildChemicalAggregate();
+    }
+
+    /**
+     * 按 registeredName 聚合桥接化学机器的全部罐（每种化学一条，amount=全网合计）。
+     * 仅在 {@link #recomputeBridged()} 内、组变化或每 {@link #BRIDGE_TTL_TICKS} tick 调用一次，
+     * 不在热路径执行。无化学机器（含未装 Mekanism 时 bridgedChemical 恒空）直接返回空表。
+     */
+    private List<ChemicalStack> buildChemicalAggregate() {
+        if (bridgedChemical.isEmpty() || level == null) {
+            return List.of();
+        }
+        java.util.Map<String, long[]> agg = new java.util.LinkedHashMap<>();
+        java.util.Map<String, ChemicalStack> proto = new java.util.HashMap<>();
+        for (RouterNetwork.Machine m : bridgedChemical) {
+            Level w = machineLevel(m);
+            if (w == null) {
+                continue;
+            }
+            Object hObj = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
+            if (!(hObj instanceof IChemicalHandler h)) {
+                continue;
+            }
+            for (int t = 0; t < h.getChemicalTanks(); t++) {
+                ChemicalStack c = h.getChemicalInTank(t);
+                if (c.isEmpty()) {
+                    continue;
+                }
+                String key = c.getChemicalHolder().getRegisteredName();
+                if (key == null || key.isEmpty()) {
+                    continue;
+                }
+                agg.computeIfAbsent(key, k -> new long[1])[0] += c.getAmount();
+                proto.putIfAbsent(key, c.copy());
+            }
+        }
+        List<ChemicalStack> out = new ArrayList<>(agg.size());
+        for (java.util.Map.Entry<String, long[]> e : agg.entrySet()) {
+            ChemicalStack p = proto.get(e.getKey());
+            if (p == null) {
+                continue;
+            }
+            ChemicalStack c = p.copy();
+            c.setAmount(Math.min(e.getValue()[0], Long.MAX_VALUE));
+            out.add(c);
+        }
+        return out;
     }
 
     private static List<RouterNetwork.Machine> mergeWithCap(
@@ -542,9 +608,22 @@ public class RouterTileEntity extends BlockEntity {
             // 用户诉求（均分）：比例轮转——每轮每台投 remaining/机器数（至少 1mB），
             // 收敛到各容器近似等量（旧实现逐台灌满）。
             FluidStack remaining = resource.copy();
-            // 单轮均分（O(N)）：旧 while 轮转在含 0 容量假机器时退化为 O(N²)，实测卡死服务端线程。
-            int share = Math.max(1, remaining.getAmount() / Math.max(1, list.size()));
+            // P2-10 方向过滤：只送"能进不能出"的纯负载面（SIMULATE 判定）——
+            // 防止把流体白灌回创造储罐/发电机类源（拒收→挂账→熔断→全链停）。
+            List<RouterNetwork.Machine> sinks = new java.util.ArrayList<>(list.size());
             for (RouterNetwork.Machine m : list) {
+                Level w = machineLevel(m);
+                if (w == null) continue;
+                IFluidHandler h = CapabilityCache.fluid(w, m.pos, m.side.getOpposite());
+                if (h == null) continue;
+                if (classifyFluid(h) == RouterNetwork.Machine.EnergyRole.SINK_ONLY) {
+                    sinks.add(m);
+                }
+            }
+            if (sinks.isEmpty()) return 0;
+            // 单轮均分（O(N)）：旧 while 轮转在含 0 容量假机器时退化为 O(N²)，实测卡死服务端线程。
+            int share = Math.max(1, remaining.getAmount() / Math.max(1, sinks.size()));
+            for (RouterNetwork.Machine m : sinks) {
                 if (remaining.isEmpty()) break;
                 Level w = machineLevel(m);
                 if (w == null) continue;
@@ -558,6 +637,28 @@ public class RouterTileEntity extends BlockEntity {
                 }
             }
             return resource.getAmount() - remaining.getAmount();
+        }
+
+        /** P2-10：流体方向判定（SIMULATE 接触面探测，同 classifyChemical 语义）。 */
+        private static RouterNetwork.Machine.EnergyRole classifyFluid(IFluidHandler h) {
+            try {
+                FluidStack probe = h.getFluidInTank(0);
+                FluidStack test = probe.isEmpty()
+                        ? new FluidStack(net.minecraft.world.level.material.Fluids.WATER, Integer.MAX_VALUE)
+                        : new FluidStack(probe.getFluid(), Integer.MAX_VALUE);
+                long recv = h.fill(test, IFluidHandler.FluidAction.SIMULATE);
+                FluidStack out = h.drain(test, IFluidHandler.FluidAction.SIMULATE);
+                long give = out == null ? 0 : out.getAmount();
+                if (give > 0 && recv <= 0) {
+                    return RouterNetwork.Machine.EnergyRole.SOURCE_ONLY;
+                }
+                if (recv > 0 && give <= 0) {
+                    return RouterNetwork.Machine.EnergyRole.SINK_ONLY;
+                }
+                return RouterNetwork.Machine.EnergyRole.AMBIGUOUS;
+            } catch (Throwable e) {
+                return RouterNetwork.Machine.EnergyRole.AMBIGUOUS;
+            }
         }
         /**
          * 提取侧聚合（用户实测缺陷回填）：遍历组内流体机器，首个匹配请求的机器 drain。
@@ -621,29 +722,15 @@ public class RouterTileEntity extends BlockEntity {
 
     private final class RouterChemicalHandler implements IChemicalHandler {
         @Override
-        public int getChemicalTanks() { refreshIfNeeded(); return bridgedMachines(RouterNetwork.CAP_CHEMICAL).size(); }
+        public int getChemicalTanks() { refreshIfNeeded(); return chemicalAgg.size(); }
         @Override
         public @NotNull ChemicalStack getChemicalInTank(int tank) {
-            // 聚合只读视图：第 tank 台化学机器的首个非空罐内容。
+            // 按化学种类聚合视图：第 tank 种化学的聚合总量（每种一条，避免被逐机器渲染多条）。
             refreshIfNeeded();
-            List<RouterNetwork.Machine> list = orderedMachines(RouterNetwork.CAP_CHEMICAL, false);
-            if (tank < 0 || tank >= list.size()) {
+            if (tank < 0 || tank >= chemicalAgg.size()) {
                 return ChemicalStack.EMPTY;
             }
-            Level w = machineLevel(list.get(tank));
-            if (w == null) {
-                return ChemicalStack.EMPTY;
-            }
-            Object hObj = CapabilityCache.chemical(w, list.get(tank).pos, list.get(tank).side.getOpposite());
-            if (hObj instanceof IChemicalHandler h) {
-                for (int t = 0; t < h.getChemicalTanks(); t++) {
-                    ChemicalStack c = h.getChemicalInTank(t);
-                    if (!c.isEmpty()) {
-                        return c;
-                    }
-                }
-            }
-            return ChemicalStack.EMPTY;
+            return chemicalAgg.get(tank);
         }
         @Override
         public void setChemicalInTank(int tank, @NotNull ChemicalStack stack) { }
@@ -659,25 +746,39 @@ public class RouterTileEntity extends BlockEntity {
         public @NotNull ChemicalStack extractChemical(int tank, long amount, @NotNull Action action) {
             if (amount <= 0) return ChemicalStack.EMPTY;
             refreshIfNeeded();
-            List<RouterNetwork.Machine> list = orderedMachines(RouterNetwork.CAP_CHEMICAL, false);
-            if (tank < 0 || tank >= list.size()) {
+            // tank 索引对应「第 tank 种聚合化学」，遍历机器找到含该种化学的罐抽取（保持与
+            // getChemicalTanks/getChemicalInTank 一致的按种类语义）。
+            if (tank < 0 || tank >= chemicalAgg.size()) {
                 return ChemicalStack.EMPTY;
             }
-            Level w = machineLevel(list.get(tank));
-            if (w == null) {
+            String wantKey = chemicalAgg.get(tank).getChemicalHolder().getRegisteredName();
+            if (wantKey == null || wantKey.isEmpty()) {
                 return ChemicalStack.EMPTY;
             }
-            Object hObj = CapabilityCache.chemical(w, list.get(tank).pos, list.get(tank).side.getOpposite());
-            if (!(hObj instanceof IChemicalHandler h)) {
-                return ChemicalStack.EMPTY;
-            }
-            for (int t = 0; t < h.getChemicalTanks(); t++) {
-                ChemicalStack probe = h.extractChemical(t, amount, Action.SIMULATE);
-                if (!probe.isEmpty()) {
-                    if (!outputFilters[2].matchesChemical(probe)) {
-                        continue; // 输出过滤拒绝 → 试机器下一罐
+            for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_CHEMICAL, false)) {
+                Level w = machineLevel(m);
+                if (w == null) {
+                    continue;
+                }
+                Object hObj = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
+                if (!(hObj instanceof IChemicalHandler h)) {
+                    continue;
+                }
+                for (int t = 0; t < h.getChemicalTanks(); t++) {
+                    ChemicalStack available = h.getChemicalInTank(t);
+                    if (available.isEmpty()) {
+                        continue;
                     }
-                    return h.extractChemical(t, amount, action);
+                    if (!wantKey.equals(available.getChemicalHolder().getRegisteredName())) {
+                        continue;
+                    }
+                    if (!outputFilters[2].matchesChemical(available)) {
+                        continue;
+                    }
+                    ChemicalStack drained = h.extractChemical(t, amount, action);
+                    if (!drained.isEmpty()) {
+                        return drained;
+                    }
                 }
             }
             return ChemicalStack.EMPTY;
@@ -707,10 +808,23 @@ public class RouterTileEntity extends BlockEntity {
             // t3 守恒修复（G3）：真转发不静默吞；用户诉求（均分）：比例轮转——
             // 每轮每台投 remaining/机器数（至少 1 单位），收敛到各容器近似等量。
             ChemicalStack remaining = stack.copy();
+            // P2-10（用户图1/2 卡死根因）：方向过滤——SOURCE_ONLY(只出不进)与 AMBIGUOUS(两可默认输入)
+            // 的机器不进"送货名单"。创造气体储罐此前被当送货目标 → 氧白灌回 → 拒收 → 挂账 → 熔断 → 全链停。
+            List<RouterNetwork.Machine> sinks = new java.util.ArrayList<>(list.size());
+            for (RouterNetwork.Machine m : list) {
+                Level w = machineLevel(m);
+                if (w == null) continue;
+                Object hObj = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
+                if (!(hObj instanceof IChemicalHandler)) continue;
+                if (RouterNetwork.classifyChemical(hObj) == RouterNetwork.Machine.EnergyRole.SINK_ONLY) {
+                    sinks.add(m);
+                }
+            }
+            if (sinks.isEmpty()) return remaining;
             // 单轮均分（O(N)）：旧 while 轮转在机器列表含大量 0 容量假机器（气体管道被 GAS_HANDLER
             // 误判为 CAP_CHEMICAL）时退化为 O(N²) 迭代——jstack 实测 Server thread 卡在此循环。
-            long share = Math.max(1, remaining.getAmount() / Math.max(1, list.size()));
-            for (RouterNetwork.Machine m : list) {
+            long share = Math.max(1, remaining.getAmount() / Math.max(1, sinks.size()));
+            for (RouterNetwork.Machine m : sinks) {
                 if (remaining.isEmpty()) break;
                 Level w = machineLevel(m);
                 if (w == null) continue;

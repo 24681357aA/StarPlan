@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.blocks;
 
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.ModBlockEntities;
 import com.tqls.starplan.generallogistics.blockentity.WirelessConnectorTileEntity;
 import com.tqls.starplan.generallogistics.menu.WirelessConnectorMenu;
 import com.tqls.starplan.generallogistics.items.WrenchItem;
@@ -42,7 +42,7 @@ public class WirelessConnectorBlock extends RouterBaseBlock {
     @Nullable
     @Override
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
-        return new WirelessConnectorTileEntity(GLRegistries.WIRELESS_CONNECTOR_BE.get(), pos, state);
+        return new WirelessConnectorTileEntity(ModBlockEntities.WIRELESS_CONNECTOR_BE.get(), pos, state);
     }
 
     @Override

@@ -13,7 +13,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
-/** GL 方块注册（starplan 命名空间）。方块/物品/方块实体须同 ns、同 path，见 {@link GLRegistries} 约定。 */
+/** GL 方块注册（starplan 命名空间）。方块/物品/方块实体须同 ns、同 path（与 ModItems/ModBlockEntities 的约定）。 */
 public final class ModBlocks {
     private ModBlocks() {
     }

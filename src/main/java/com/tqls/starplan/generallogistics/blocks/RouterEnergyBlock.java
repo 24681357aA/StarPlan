@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.blocks;
 
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.ModBlockEntities;
 import com.tqls.starplan.generallogistics.blockentity.RouterEnergyTileEntity;
 import com.tqls.starplan.generallogistics.items.WrenchItem;
 import net.minecraft.core.BlockPos;
@@ -24,7 +24,7 @@ public class RouterEnergyBlock extends RouterBaseBlock {
     @Nullable
     @Override
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
-        return new RouterEnergyTileEntity(GLRegistries.ENERGY_ROUTER_BE.get(), pos, state);
+        return new RouterEnergyTileEntity(ModBlockEntities.ENERGY_ROUTER_BE.get(), pos, state);
     }
 
     @Override

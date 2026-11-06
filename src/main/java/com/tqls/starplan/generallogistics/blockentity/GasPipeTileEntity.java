@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.blockentity;
 
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.ModBlockEntities;
 import mekanism.api.Action;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.IChemicalHandler;
@@ -32,7 +32,7 @@ public class GasPipeTileEntity extends PipeTileEntity {
 
     /** 兼容旧签名（方块 createTileEntity 等既有调用点）；委托到真实 BE type。 */
     public GasPipeTileEntity(@Nullable BlockPos pos, @Nullable BlockState state) {
-        this(GLRegistries.GAS_PIPE_BE.get(), pos, state);
+        this(ModBlockEntities.GAS_PIPE_BE.get(), pos, state);
     }
 
     @Override

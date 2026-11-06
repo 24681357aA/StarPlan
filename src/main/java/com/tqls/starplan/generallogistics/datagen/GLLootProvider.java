@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.datagen;
 
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.ModBlocks;
 import net.minecraft.core.WritableRegistry;
 import net.minecraft.data.PackOutput;
 import net.minecraft.data.loot.LootTableProvider;
@@ -58,14 +58,14 @@ public class GLLootProvider extends net.minecraft.data.loot.LootTableProvider {
 
     static class GLBlockLoot extends net.minecraft.data.loot.BlockLootSubProvider {
         static final List<Block> BLOCKS = List.of(
-                GLRegistries.ITEM_PIPE.get(),
-                GLRegistries.FLUID_PIPE.get(),
-                GLRegistries.GAS_PIPE.get(),
-                GLRegistries.UNIVERSAL_PIPE.get(),
-                GLRegistries.ROUTER.get(),
-                GLRegistries.ENERGY_ROUTER.get(),
-                GLRegistries.WIRELESS_CONNECTOR.get(),
-                GLRegistries.WIRELESS_MANAGER.get()
+                ModBlocks.ITEM_PIPE.get(),
+                ModBlocks.FLUID_PIPE.get(),
+                ModBlocks.GAS_PIPE.get(),
+                ModBlocks.UNIVERSAL_PIPE.get(),
+                ModBlocks.ROUTER.get(),
+                ModBlocks.ENERGY_ROUTER.get(),
+                ModBlocks.WIRELESS_CONNECTOR.get(),
+                ModBlocks.WIRELESS_MANAGER.get()
         );
 
         GLBlockLoot(net.minecraft.core.HolderLookup.Provider lookup) {

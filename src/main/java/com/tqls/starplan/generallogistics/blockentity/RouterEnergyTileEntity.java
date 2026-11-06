@@ -3,6 +3,7 @@ package com.tqls.starplan.generallogistics.blockentity;
 import com.tqls.starplan.generallogistics.logic.CapabilityCache;
 import com.tqls.starplan.generallogistics.logic.RouterNetwork;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -24,18 +25,52 @@ import java.util.Set;
 
 public class RouterEnergyTileEntity extends PipeTileEntity {
     private static final int MAX_ENERGY = 1000000;
-    private static final int MAX_RECEIVE_PER_CALL = 10000000;
+    /** T-F5：单次接收上限提至 Integer.MAX_VALUE——10M 钳制曾把 G 级创造电源
+     *  的推送钉死在 10M FE/call（实测吻合：3E 源只过 10M）。迭代重分配
+     *  （T-F3）保证大额预算仍会正确分光，不会单机撑爆。 */
+    private static final int MAX_RECEIVE_PER_CALL = Integer.MAX_VALUE;
 
     private RouterNetwork.CachedGroup lastGroup = null;
     private List<RouterNetwork.Machine> machines = List.of();
+    /** T-F4：机器 capability 快照的定期失效——同位置拆放方块不触发组缓存变化，
+     *  resolve() 会拿到旧 capability 引用导致掉速；每 40 tick 强制重建一次。 */
+    private static final long MACHINES_REFRESH_INTERVAL = 40L;
+    private long machinesRefreshAt = Long.MIN_VALUE;
     private final Set<String> unchecked = new HashSet<>();
     private final IEnergyStorage energyStorage = new RouterEnergyStorage();
+    /** GL 自定义长整能量能力（long，到 Long.MAX≈9.22E），供 GL/第三方长整设备直接长整搬运；不依赖 Mekanism。 */
+    private final com.tqls.starplan.generallogistics.api.GLLongEnergyHandler longEnergyStorage = new RouterLongEnergyStorage();
+    /** Mekanism 长整能量接收视图（软依赖，懒创建；无 Mekanism 时不会被实例化）。 */
+    private Object strictEnergyHandler;
+    /** T-D1 诊断快照：最近一次 receiveEnergy 的关键变量（Jade 悬浮显示用）。volatile=渲染线程读。 */
+    private volatile int diagHandlers;      // findEnergyMachines 收集的接收端总数（按位置去重）
+    private volatile int diagAlive;         // 本 tick 实际可接收的 handler 数
+    private volatile long diagBudget;       // 本 tick 收到的总预算 FE（long：支持 9.22E 级）
+    private volatile long diagInserted;     // 本 tick 实际分出去的 FE（long）
+    private volatile long diagShare;        // 迭代第一轮的均分份额（long）
+    private volatile int diagSinks;         // 输出面(负载)数量
+    private volatile int diagSources;       // 输入面(纯源+双向默认输入)数量
+    /** J-ENERGY：下游(SINK)储备/容量聚合缓存——懒计算 40t 失效（Jade 每 tick 查 getEnergyStored）。 */
+    private volatile long[] downstreamEnergyCache = null; // [stored, capacity]
+    private long downstreamEnergyAt = Long.MIN_VALUE;
+
+    public int getDiagHandlers() { return diagHandlers; }
+    public int getDiagAlive() { return diagAlive; }
+    public int getDiagBudget() { return (int) Math.min(Integer.MAX_VALUE, diagBudget); }
+    public long getDiagBudgetLong() { return diagBudget; }
+    public int getDiagInserted() { return (int) Math.min(Integer.MAX_VALUE, diagInserted); }
+    public long getDiagInsertedLong() { return diagInserted; }
+    public int getDiagShare() { return (int) Math.min(Integer.MAX_VALUE, diagShare); }
+    public long getDiagShareLong() { return diagShare; }
+    public int getDiagSinks() { return diagSinks; }
+    public int getDiagSources() { return diagSources; }
 
     public RouterEnergyTileEntity(@Nullable BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
     }
 
     public IEnergyStorage getEnergyStorage() { return energyStorage; }
+    public com.tqls.starplan.generallogistics.api.GLLongEnergyHandler getLongEnergyStorage() { return longEnergyStorage; }
 
     private boolean isChecked(RouterNetwork.Machine m) {
         return !unchecked.contains(keyOf(m));
@@ -47,14 +82,116 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
 
     private void refreshIfNeeded() {
         if (level == null) return;
+        long now = level.getGameTime();
         RouterNetwork.CachedGroup cached = RouterNetwork.cachedGroup(level, getBlockPos());
-        if (cached != lastGroup) {
+        // T-F4：组缓存变化 或 到达定期失效点 → 重建机器快照（修复同位拆放后
+        // 旧 capability 引用掉速：新建 BE 的 machinesRefreshAt=MIN_VALUE 立即重建）。
+        if (cached != lastGroup || now >= machinesRefreshAt) {
             lastGroup = cached;
+            machinesRefreshAt = now + MACHINES_REFRESH_INTERVAL;
             machines = RouterNetwork.findEnergyMachines(level, cached.group, getBlockPos());
         }
     }
 
-    public void invalidateGroup() { lastGroup = null; }
+    public void invalidateGroup() { lastGroup = null; downstreamEnergyAt = Long.MIN_VALUE; }
+
+    /**
+     * J-ENERGY：下游(SINK) 储备/容量聚合缓存（40t 失效防热路径扫描），一次遍历产双口径：
+     * [0/1]=FE 口径（GL long 能力显示、无 MEK 自研条）；[2/3]=J 口径（喂 Mekanism
+     * EnergyElement，显示由 Mekanism 自动换算）。单位闭环：Mek 下游原值 J、GL long/Forge
+     * 下游 FE 语义，FE↔J 一律经 Mekanism 的 FORGE_ENERGY 换算（读 forgeConversionRate 配置，
+     * 不硬编码 2.5）。聚合用饱和加法：多台矩阵超 9.22E 时钳到 Long.MAX（Mekanism 显示「无限」）。
+     */
+    private long[] downstreamEnergy() {
+        long now = level == null ? 0L : level.getGameTime();
+        long[] cached = downstreamEnergyCache;
+        if (cached != null && now < downstreamEnergyAt) {
+            return cached;
+        }
+        long feStored = 0L, feCapacity = 0L, jStored = 0L, jCapacity = 0L;
+        boolean mek = com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled();
+        // 换算率走 Mekanism 配置（forgeConversionRate，默认 1FE=2.5J），MEK 不在场时不需要换算。
+        mekanism.common.util.UnitDisplayUtils.EnergyUnit feUnit =
+                mek ? mekanism.common.util.UnitDisplayUtils.EnergyUnit.FORGE_ENERGY : null;
+        refreshIfNeeded();
+        for (RouterNetwork.Machine m : machines) {
+            if (m.energyRole != RouterNetwork.Machine.EnergyRole.SINK_ONLY) {
+                continue;
+            }
+            Level w = machineLevel(m);
+            if (w == null) {
+                continue;
+            }
+            Direction face = m.side.getOpposite();
+            // 1) GL 长整能量（FE 语义）
+            com.tqls.starplan.generallogistics.api.GLLongEnergyHandler gl = CapabilityCache.longEnergy(w, m.pos, face);
+            if (gl != null) {
+                try {
+                    long s = Math.max(0L, gl.getEnergyStored());
+                    long c = Math.max(0L, gl.getMaxEnergyStored());
+                    feStored = satAdd(feStored, s);
+                    feCapacity = satAdd(feCapacity, c);
+                    if (feUnit != null) {
+                        jStored = satAdd(jStored, feUnit.convertFrom(s));
+                        jCapacity = satAdd(jCapacity, feUnit.convertFrom(c));
+                    }
+                } catch (Throwable ignored) {
+                }
+                continue;
+            }
+            // 2) Mekanism 长整能量（J 语义，软依赖；无能力返回 -1）
+            net.minecraft.world.level.block.entity.BlockEntity be = w.getBlockEntity(m.pos);
+            if (be != null) {
+                long capJ = com.tqls.starplan.generallogistics.utils.GasUtils.strictEnergyCapacity(be, face);
+                if (capJ >= 0L) {
+                    long sJ = Math.max(0L, com.tqls.starplan.generallogistics.utils.GasUtils.strictEnergyStored(be, face));
+                    long cJ = Math.max(0L, capJ);
+                    jStored = satAdd(jStored, sJ);
+                    jCapacity = satAdd(jCapacity, cJ);
+                    if (feUnit != null) {
+                        feStored = satAdd(feStored, feUnit.convertTo(sJ));
+                        feCapacity = satAdd(feCapacity, feUnit.convertTo(cJ));
+                    }
+                    continue;
+                }
+            }
+            // 3) Forge IEnergyStorage（FE 语义，int 回退）
+            IEnergyStorage h = resolve(m);
+            if (h == null) {
+                continue;
+            }
+            try {
+                long s = Math.max(0L, h.getEnergyStored());
+                long c = Math.max(0L, h.getMaxEnergyStored());
+                feStored = satAdd(feStored, s);
+                feCapacity = satAdd(feCapacity, c);
+                if (feUnit != null) {
+                    jStored = satAdd(jStored, feUnit.convertFrom(s));
+                    jCapacity = satAdd(jCapacity, feUnit.convertFrom(c));
+                }
+            } catch (Throwable ignored) {
+                // 单个坏容器不拖垮聚合
+            }
+        }
+        long[] out = {feStored, feCapacity, jStored, jCapacity};
+        downstreamEnergyCache = out;
+        downstreamEnergyAt = now + MACHINES_REFRESH_INTERVAL;
+        return out;
+    }
+
+    /** J 口径聚合（喂 Mekanism EnergyElement；显示由 Mekanism 自动转配置单位）。 */
+    private long[] downstreamEnergyJ() {
+        long[] agg = downstreamEnergy();
+        return new long[]{agg[2], agg[3]};
+    }
+
+    /** 饱和加法：聚合超 Long.MAX（9.22E）时钳到 Long.MAX——Mekanism 显示「无限」，不溢出不崩。 */
+    private static long satAdd(long a, long b) {
+        if (b > 0L && a > Long.MAX_VALUE - b) {
+            return Long.MAX_VALUE;
+        }
+        return a + b;
+    }
 
     private List<RouterNetwork.Machine> checkedMachines() {
         refreshIfNeeded();
@@ -84,6 +221,9 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
 
     @Override
     public void loadAdditional(CompoundTag compound, HolderLookup.Provider provider) {
+        // P3 修复：漏调 super——PipeTileEntity 基类的字段（提取面/断开面/模式等）此前全不持久化，
+        // 重启存档后能量路由器的扳手配置全部丢失。
+        super.loadAdditional(compound, provider);
         unchecked.clear();
         if (compound.contains("Unchecked", Tag.TAG_LIST)) {
             ListTag list = compound.getList("Unchecked", Tag.TAG_STRING);
@@ -95,6 +235,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
 
     @Override
     public void saveAdditional(CompoundTag compound, HolderLookup.Provider provider) {
+        super.saveAdditional(compound, provider);
         ListTag list = new ListTag();
         for (String key : unchecked) list.add(StringTag.valueOf(key));
         compound.put("Unchecked", list);
@@ -113,51 +254,171 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
         return ClientboundBlockEntityDataPacket.create(this);
     }
 
+    /** 下游能量注入目标（long）。 */
+    private interface EnergySink {
+        long insert(long amount, boolean simulate);
+    }
+
+    /**
+     * 统一 long 能量分发：把预算 budget 按迭代均分送到下游 SINK 机器（单轮 O(N) 收敛，不会 O(N²) 卡死）。
+     * <b>本方法内 budget / 返回值一律为 FE 口径</b>（诊断行也据此显示 FE，不会把 J 当 FE）；
+     * 下游目标按各自单位换算：GL 长整能力(FE) → Mekanism 长整能力(J，入出双向 J↔FE) → Forge IEnergyStorage(int FE)。
+     * 返回实际分发总量（FE，long，可达 9.22E 级）。
+     */
+    private long distributeEnergy(long budget, boolean simulate) {
+        if (budget <= 0L) return 0L;
+        List<RouterNetwork.Machine> mList = checkedMachines();
+        if (mList.isEmpty()) return 0L;
+        int n = mList.size();
+        EnergySink[] sinks = new EnergySink[n];
+        boolean[] dead = new boolean[n];
+        int alive = 0;
+        for (int i = 0; i < n; i++) {
+            RouterNetwork.Machine.EnergyRole role = mList.get(i).energyRole;
+            if (role == RouterNetwork.Machine.EnergyRole.SOURCE_ONLY || role == RouterNetwork.Machine.EnergyRole.AMBIGUOUS) {
+                dead[i] = true;
+                continue;
+            }
+            EnergySink s = resolveSink(mList.get(i));
+            if (s != null) {
+                sinks[i] = s;
+                alive++;
+            } else {
+                dead[i] = true;
+            }
+        }
+        // T-D1 诊断快照
+        this.diagHandlers = n;
+        this.diagAlive = alive;
+        this.diagBudget = budget;
+        this.diagShare = alive > 0 ? budget / alive : 0L;
+        this.diagInserted = 0L;
+        int sInkCnt = 0, srcCnt = 0;
+        for (int i = 0; i < n; i++) {
+            if (mList.get(i).energyRole == RouterNetwork.Machine.EnergyRole.SINK_ONLY) sInkCnt++;
+            else srcCnt++;
+        }
+        this.diagSinks = sInkCnt;
+        this.diagSources = srcCnt;
+        if (alive == 0) return 0L;
+        long remaining = budget;
+        while (remaining > 0L) {
+            int open = 0;
+            for (int i = 0; i < n; i++) if (!dead[i]) open++;
+            if (open == 0) break;
+            long share = remaining / open;
+            if (share <= 0L) share = 1L;
+            boolean progressed = false;
+            for (int i = 0; i < n && remaining > 0L; i++) {
+                if (dead[i]) continue;
+                long want = Math.min(share, remaining);
+                long inserted = sinks[i].insert(want, simulate);
+                if (inserted < 0L) inserted = 0L;
+                remaining -= inserted;
+                if (inserted > 0L) progressed = true;
+                if (inserted < want) {
+                    dead[i] = true;
+                    alive--;
+                }
+            }
+            if (!progressed) break;
+        }
+        long insertedTotal = budget - remaining;
+        this.diagInserted = insertedTotal;
+        return insertedTotal;
+    }
+
+    /**
+     * 解析单台下游机器的能量注入目标：GL long(FE) → Mek strict(J) → Forge int(FE)；都不支持返回 null。
+     * 统一契约：{@link EnergySink#insert} 的入参与返回值均为 <b>FE</b>；Mek 下游在此做 FE→J 注入、
+     * 返回值 J→FE 转回（避免把 FE 当 J 灌入造成 2.5 倍偏差）。
+     */
+    @Nullable
+    private EnergySink resolveSink(RouterNetwork.Machine m) {
+        Level w = machineLevel(m);
+        if (w == null) return null;
+        var face = m.side.getOpposite();
+        com.tqls.starplan.generallogistics.api.GLLongEnergyHandler gl = CapabilityCache.longEnergy(w, m.pos, face);
+        if (gl != null) {
+            return gl::insertEnergy;
+        }
+        net.minecraft.world.level.block.entity.BlockEntity be = w.getBlockEntity(m.pos);
+        if (be != null && com.tqls.starplan.generallogistics.utils.GasUtils.strictEnergyCapacity(be, face) >= 0L) {
+            return (amtFe, sim) -> {
+                // FE → J 注入 Mek；插入量 J → FE 转回，保持 FE 契约
+                var feUnit = mekanism.common.util.UnitDisplayUtils.EnergyUnit.FORGE_ENERGY;
+                long jAmt = feUnit.convertFrom(amtFe);
+                long jInserted = com.tqls.starplan.generallogistics.utils.GasUtils.insertStrictEnergy(be, face, jAmt, sim);
+                return jInserted < 0L ? 0L : feUnit.convertTo(jInserted);
+            };
+        }
+        IEnergyStorage fe = CapabilityCache.energy(w, m.pos, face);
+        if (fe != null) {
+            return (amt, sim) -> (long) fe.receiveEnergy((int) Math.min(amt, Integer.MAX_VALUE), sim);
+        }
+        return null;
+    }
+
+    /** GL 长整能量视图（long，通道不储能，只转发；stored/capacity = 下游 SINK 聚合）。 */
+    private final class RouterLongEnergyStorage implements com.tqls.starplan.generallogistics.api.GLLongEnergyHandler {
+        @Override public long getEnergyStored() { return downstreamEnergy()[0]; }
+        @Override public long getMaxEnergyStored() { return downstreamEnergy()[1]; }
+        @Override public long insertEnergy(long maxInsert, boolean simulate) { return distributeEnergy(maxInsert, simulate); }
+        @Override public long extractEnergy(long maxExtract, boolean simulate) { return 0L; }
+        @Override public boolean canExtract() { return false; }
+        @Override public boolean canReceive() { return true; }
+    }
+
+    /** Mekanism 长整能量接收视图（long J，软依赖）；懒创建由 {@link #getStrictEnergyHandler()} 守卫。 */
+    public Object getStrictEnergyHandler() {
+        if (strictEnergyHandler == null) {
+            strictEnergyHandler = new RouterStrictEnergyHandler();
+        }
+        return strictEnergyHandler;
+    }
+
+    private final class RouterStrictEnergyHandler implements mekanism.api.energy.IStrictEnergyHandler {
+        @Override public int getEnergyContainerCount() { return 1; }
+        @Override public long getEnergy(int container) { return downstreamEnergyJ()[0]; }
+        @Override public void setEnergy(int container, long energy) { }
+        @Override public long getMaxEnergy(int container) { return downstreamEnergyJ()[1]; }
+        @Override public long getNeededEnergy(int container) {
+            long[] agg = downstreamEnergyJ();
+            return Math.max(0L, agg[1] - agg[0]);
+        }
+        @Override public long insertEnergy(int container, long amount, mekanism.api.Action action) {
+            if (amount <= 0L) return amount;
+            // Mek 入参是 J；distributeEnergy 契约是 FE——双向换算（入 J→FE，返回 FE→J）
+            var feUnit = mekanism.common.util.UnitDisplayUtils.EnergyUnit.FORGE_ENERGY;
+            long feAmt = feUnit.convertTo(amount);
+            long feInserted = distributeEnergy(feAmt, action == mekanism.api.Action.SIMULATE);
+            return amount - feUnit.convertFrom(feInserted);
+        }
+        @Override public long extractEnergy(int container, long amount, mekanism.api.Action action) { return 0L; }
+    }
+
     private class RouterEnergyStorage implements IEnergyStorage {
         @Override
         public int receiveEnergy(int maxReceive, boolean simulate) {
             if (maxReceive <= 0) return 0;
-            int budget = Math.min(maxReceive, MAX_RECEIVE_PER_CALL);
-            List<RouterNetwork.Machine> mList = checkedMachines();
-            if (mList.isEmpty()) return 0;
-
-            int n = mList.size();
-            IEnergyStorage[] handlers = new IEnergyStorage[n];
-            boolean[] dead = new boolean[n];
-            int alive = 0;
-            for (int i = 0; i < n; i++) {
-                IEnergyStorage h = resolve(mList.get(i));
-                if (h != null && h.canReceive()) { handlers[i] = h; alive++; }
-                else { dead[i] = true; }
-            }
-            if (alive == 0) return 0;
-
-            int remaining = budget;
-            int share = budget / alive;
-            for (int i = 0; i < n; i++) {
-                if (!dead[i]) {
-                    int ix = Math.min(share, remaining);
-                    int inserted = Math.min(ix, handlers[i].receiveEnergy(ix, simulate));
-                    remaining -= inserted;
-                    if (inserted <= 0) { dead[i] = true; alive--; }
-                }
-            }
-            for (int i = 0; i < n && remaining > 0; i++) {
-                if (!dead[i]) {
-                    int inserted = handlers[i].receiveEnergy(1, simulate);
-                    remaining -= inserted;
-                    if (inserted <= 0) { dead[i] = true; alive--; }
-                }
-            }
-            return budget - remaining;
+            long budget = Math.min((long) maxReceive, (long) MAX_RECEIVE_PER_CALL);
+            long inserted = distributeEnergy(budget, simulate);
+            return (int) Math.min(Integer.MAX_VALUE, inserted);
         }
 
         @Override
         public int extractEnergy(int maxExtract, boolean simulate) { return 0; }
         @Override
-        public int getEnergyStored() { return 0; }
+        public int getEnergyStored() {
+            // J-ENERGY：显示下游储备总和（int 截断安全：聚合可能超 int 上限，钳到 MAX_VALUE）
+            long[] agg = downstreamEnergy();
+            return (int) Math.min(Integer.MAX_VALUE, agg[0]);
+        }
         @Override
-        public int getMaxEnergyStored() { return MAX_ENERGY; }
+        public int getMaxEnergyStored() {
+            long[] agg = downstreamEnergy();
+            return (int) Math.min(Integer.MAX_VALUE, agg[1]);
+        }
         @Override
         public boolean canExtract() { return false; }
         @Override

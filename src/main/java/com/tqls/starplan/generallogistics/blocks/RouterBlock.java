@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.blocks;
 
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.ModBlockEntities;
 import com.tqls.starplan.generallogistics.blockentity.RouterTileEntity;
 import com.tqls.starplan.generallogistics.menu.RouterMenu;
 import com.tqls.starplan.generallogistics.items.WrenchItem;
@@ -50,7 +50,7 @@ public class RouterBlock extends RouterBaseBlock {
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         // 步骤 3.2（X9 后半）：真实 BE type——null type 会让 BlockEntity 构造器
         // validateBlockState → getType() NPE（机理同 X1）。
-        return new RouterTileEntity(GLRegistries.ROUTER_BE.get(), pos, state);
+        return new RouterTileEntity(ModBlockEntities.ROUTER_BE.get(), pos, state);
     }
 
     @Override

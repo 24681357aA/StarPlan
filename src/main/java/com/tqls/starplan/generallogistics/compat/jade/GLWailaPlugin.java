@@ -1,7 +1,7 @@
 package com.tqls.starplan.generallogistics.compat.jade;
 
 import com.tqls.starplan.StarPlan;
-import com.tqls.starplan.generallogistics.blocks.RouterBlock;
+import com.tqls.starplan.generallogistics.blocks.RouterBaseBlock;
 import com.tqls.starplan.generallogistics.blocks.WirelessConnectorBlock;
 import com.tqls.starplan.generallogistics.blockentity.RouterTileEntity;
 import com.tqls.starplan.generallogistics.blockentity.WirelessConnectorTileEntity;
@@ -25,12 +25,15 @@ public final class GLWailaPlugin implements IWailaPlugin {
         registration.registerBlockDataProvider(WirelessConnectorServerData.INSTANCE, WirelessConnectorTileEntity.class);
         // 服务端：为路由器收集网络中的流体/气体数据（物品由 Jade 自带容器组件显示）。
         registration.registerBlockDataProvider(RouterNetworkServerData.INSTANCE, RouterTileEntity.class);
+        // T-D1b：电力路由器诊断（接收端/预算/份额）走 ServerData 通道（客户端字段恒 0）。
+        registration.registerBlockDataProvider(EnergyRouterServerData.INSTANCE,
+                com.tqls.starplan.generallogistics.blockentity.RouterEnergyTileEntity.class);
     }
 
     @Override
     public void registerClient(IWailaClientRegistration registration) {
         // 客户端：为其方块渲染 tooltip。
         registration.registerBlockComponent(WirelessConnectorTooltip.INSTANCE, WirelessConnectorBlock.class);
-        registration.registerBlockComponent(RouterNetworkTooltip.INSTANCE, RouterBlock.class);
+        registration.registerBlockComponent(RouterNetworkTooltip.INSTANCE, RouterBaseBlock.class);
     }
 }

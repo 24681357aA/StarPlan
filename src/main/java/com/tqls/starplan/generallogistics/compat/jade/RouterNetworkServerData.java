@@ -43,21 +43,11 @@ public final class RouterNetworkServerData implements IServerDataProvider<BlockA
             e.putLong("amount", f.getAmount());
             fluids.add(e);
         }
-        ListTag gases = new ListTag();
-        // 软依赖 Mekanism：未安装时跳过气体收集（不触碰任何 Mekanism 类型）。
-        if (MekanismUtils.isMekanismInstalled()) {
-            for (ChemicalStack c : te.snapshotNetworkChemicals(MAX_EACH)) {
-                CompoundTag e = new CompoundTag();
-                e.putString("id", c.getChemicalHolder().getRegisteredName());
-                e.putLong("amount", c.getAmount());
-                gases.add(e);
-            }
-        }
         if (!fluids.isEmpty()) {
             data.put("Fluids", fluids);
         }
-        if (!gases.isEmpty()) {
-            data.put("Gases", gases);
-        }
+        // 气体显示统一交给 Mekanism 自带 Jade 集成：它读 RouterChemicalHandler 的按「化学种类」
+        // 聚合单罐视图（getChemicalTanks=种类数），每种化学只显示 1 条聚合值。此处不再重复写 Gases，
+        // 否则同一气体会有两份渲染（自家一份 + Mekanism 一份）。流体仍由本 provider 提供。
     }
 }

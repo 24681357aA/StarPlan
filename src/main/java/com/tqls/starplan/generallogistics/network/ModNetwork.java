@@ -33,10 +33,7 @@ public final class ModNetwork {
             SyncUniversalPipePacket.STREAM_CODEC,
             SyncUniversalPipePacket::handle);
 
-        registrar.playToServer(
-            SyncWirelessChannelPacket.TYPE,
-            SyncWirelessChannelPacket.STREAM_CODEC,
-            SyncWirelessChannelPacket::handle);
+        // P3 清理：SyncWirelessChannelPacket（TODO 空包，零发送方）已删除封印。
 
         registrar.playToServer(
             SyncWrenchChannelPacket.TYPE,

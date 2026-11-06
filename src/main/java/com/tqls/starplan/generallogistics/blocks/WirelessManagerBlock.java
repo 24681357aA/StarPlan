@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.blocks;
 
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.ModBlockEntities;
 import com.tqls.starplan.generallogistics.blockentity.WirelessManagerTileEntity;
 import com.tqls.starplan.generallogistics.menu.WirelessChannelMenu;
 import com.tqls.starplan.generallogistics.network.GuiPayloads;
@@ -38,7 +38,7 @@ public class WirelessManagerBlock extends Block implements EntityBlock {
     @Nullable
     @Override
     public BlockEntity newBlockEntity(@NotNull BlockPos pos, @NotNull BlockState state) {
-        return new WirelessManagerTileEntity(GLRegistries.WIRELESS_MANAGER_BE.get(), pos, state);
+        return new WirelessManagerTileEntity(ModBlockEntities.WIRELESS_MANAGER_BE.get(), pos, state);
     }
 
     @Nullable

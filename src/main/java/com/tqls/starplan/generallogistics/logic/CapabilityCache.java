@@ -31,8 +31,9 @@ public final class CapabilityCache {
     public static final int TYPE_FLUID = 1;
     public static final int TYPE_CHEMICAL = 2;
     public static final int TYPE_ENERGY = 3;
+    public static final int TYPE_LONG_ENERGY = 4;
     private static final int FACES = 6;
-    private static final int TYPES = 4;
+    private static final int TYPES = 5;
     private static final Object NO_CAP = new Object();
     private static final Map<Level, Map<Long, Map<Long, CapEntry[]>>> CACHE = new ConcurrentHashMap<>();
 
@@ -56,6 +57,11 @@ public final class CapabilityCache {
         return (IEnergyStorage) get(level, pos, facing, TYPE_ENERGY);
     }
 
+    /** GL 自定义长整能量能力（{@link com.tqls.starplan.generallogistics.api.GLLongEnergyHandler}），无则 null。 */
+    public static com.tqls.starplan.generallogistics.api.GLLongEnergyHandler longEnergy(Level level, BlockPos pos, Direction facing) {
+        return (com.tqls.starplan.generallogistics.api.GLLongEnergyHandler) get(level, pos, facing, TYPE_LONG_ENERGY);
+    }
+
     public static Object get(Level level, BlockPos pos, Direction facing, int type) {
         if (level == null || pos == null) {
             return null;
@@ -69,9 +75,14 @@ public final class CapabilityCache {
         Map<Long, Map<Long, CapEntry[]>> dimCache = CACHE.computeIfAbsent(level, k -> new ConcurrentHashMap<>());
         long chunkKey = chunkKey(pos);
         Map<Long, CapEntry[]> chunkCache = dimCache.computeIfAbsent(chunkKey, k -> new ConcurrentHashMap<>());
-        CapEntry[] faces = chunkCache.computeIfAbsent(pos.asLong(), k -> new CapEntry[FACES * TYPES]);
+        // P0-2：数组 7 组（6 方向面 + 1 null 组），null 与 DOWN 不再共槽。
+        CapEntry[] faces = chunkCache.computeIfAbsent(pos.asLong(), k -> new CapEntry[(FACES + 1) * TYPES]);
 
-        int slot = (facing == null ? 0 : facing.get3DDataValue()) * TYPES + type;
+        // P0-2：null（无方向）与 Direction.DOWN（get3DDataValue()==0）原共用槽 0——
+        // 挂账补投传 null 会命中 DOWN 面缓存（可能非全容器 handler 或恒 null，
+        // 导致挂账永不清+熔断卡死该源）。null 单独占第 7 组（0..5 为方向面）。
+        int faceIdx = facing == null ? FACES : facing.get3DDataValue();
+        int slot = faceIdx * TYPES + type;
         CapEntry entry = faces[slot];
         BlockEntity be = level.getBlockEntity(pos);
         if (entry != null && entry.be() == be) {
@@ -94,6 +105,7 @@ public final class CapabilityCache {
                 case TYPE_FLUID -> level.getCapability(Capabilities.FluidHandler.BLOCK, pos, state, be, facing);
                 case TYPE_CHEMICAL -> GasUtils.resolveChemicalHandler(be, facing);
                 case TYPE_ENERGY -> level.getCapability(Capabilities.EnergyStorage.BLOCK, pos, state, be, facing);
+                case TYPE_LONG_ENERGY -> level.getCapability(com.tqls.starplan.generallogistics.api.GLCapabilities.longEnergy(), pos, state, be, facing);
                 default -> null;
             };
         } catch (Throwable e) {

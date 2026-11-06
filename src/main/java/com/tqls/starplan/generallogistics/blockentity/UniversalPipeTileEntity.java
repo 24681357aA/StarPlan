@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.blockentity;
 
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.ModBlockEntities;
 import com.tqls.starplan.generallogistics.logic.PipeConfigSchema;
 import com.tqls.starplan.generallogistics.logic.PipeFilter;
 import com.tqls.starplan.generallogistics.utils.ModLog;
@@ -42,7 +42,7 @@ public class UniversalPipeTileEntity extends PipeTileEntity implements IItemHand
 
     /** 兼容旧签名（方块 createTileEntity 等既有调用点）；委托到真实 BE type。 */
     public UniversalPipeTileEntity(@Nullable BlockPos pos, @Nullable BlockState state) {
-        this(GLRegistries.UNIVERSAL_PIPE_BE.get(), pos, state);
+        this(ModBlockEntities.UNIVERSAL_PIPE_BE.get(), pos, state);
     }
 
     public PipeFilter getFilter(int type) {

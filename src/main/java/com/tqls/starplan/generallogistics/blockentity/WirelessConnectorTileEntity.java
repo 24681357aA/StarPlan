@@ -22,7 +22,7 @@ public class WirelessConnectorTileEntity extends PipeTileEntity {
 
     /** 兼容旧签名（资源/工具等既有调用点）；委托真实 BE type。 */
     public WirelessConnectorTileEntity(@Nullable BlockPos pos, @Nullable BlockState state) {
-        this(com.tqls.starplan.generallogistics.registry.GLRegistries.WIRELESS_CONNECTOR_BE.get(), pos, state);
+        this(com.tqls.starplan.generallogistics.registry.ModBlockEntities.WIRELESS_CONNECTOR_BE.get(), pos, state);
     }
 
     public String getChannel() { return channel; }

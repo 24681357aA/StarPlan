@@ -237,13 +237,43 @@ public class WirelessManagerTileEntity extends BlockEntity {
         if (level.isClientSide || te.channels.isEmpty()) {
             return;
         }
+        long time = level.getGameTime();
+        boolean anyChanged = false;
         for (Map.Entry<Integer, ChannelConfig> entry : te.channels.entrySet()) {
+            ChannelConfig cfg = entry.getValue();
+            // 审计 P1#7①：validateFaces——每 20t 清理指向空气/已拆方块的面（对齐参考版，
+            // 结构破坏后残留面永久空转=白耗每 tick 扫描预算）。
+            if (time % 20L == 0L) {
+                anyChanged |= validateFaces(level, cfg);
+            }
+            // 审计 P1#7②：退避调度——nextRun/idleWait 4↔40，moved 才加速（对齐参考版）。
+            if (time < cfg.nextRun) {
+                continue;
+            }
             try {
-                WirelessManagerTransferHandler.runChannel(level, pos, te, entry.getKey(), entry.getValue());
+                boolean moved = WirelessManagerTransferHandler.runChannel(level, pos, te, entry.getKey(), cfg);
+                if (moved) {
+                    cfg.idleWait = 4;
+                } else {
+                    cfg.idleWait = Math.min(40, cfg.idleWait + 8);
+                }
+                cfg.nextRun = time + cfg.idleWait;
             } catch (Throwable t) {
                 ModLog.LOGGER.warn("Wireless channel {} pass failed at {}", entry.getKey(), pos, t);
             }
         }
+        // 审计 P1#7③：validateFaces 清理过面 → setChanged 落盘（面变更的客户端同步已由
+        // BlockEvents.setFactoryWrenchFace 的 sendBlockUpdated 覆盖，这里只管持久化）。
+        if (anyChanged) {
+            te.setChanged();
+        }
+    }
+
+    /** 审计 P1#7①：清理指向空气面的 FaceRef。返回是否有变更。 */
+    private static boolean validateFaces(Level level, ChannelConfig cfg) {
+        boolean changed = cfg.extracts.removeIf(ref -> level.getBlockState(ref.pos).isAir());
+        changed |= cfg.outputs.removeIf(ref -> level.getBlockState(ref.pos).isAir());
+        return changed;
     }
 
     public static class FaceRef {
@@ -275,5 +305,8 @@ public class WirelessManagerTileEntity extends BlockEntity {
         public final PipeFilter[] filters = new PipeFilter[]{new PipeFilter(), new PipeFilter(), new PipeFilter()};
         public int transferMode = 0;
         public int rr = 0;
+        /** 审计 P1#7：serverTick 退避（对齐参考版 idleWait 4↔40）。 */
+        public long nextRun = 0L;
+        public int idleWait = 4;
     }
 }

@@ -1,6 +1,6 @@
 package com.tqls.starplan.generallogistics.blockentity;
 
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
+import com.tqls.starplan.generallogistics.registry.ModBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -24,7 +24,7 @@ public class FluidPipeTileEntity extends PipeTileEntity implements IFluidHandler
 
     /** 兼容旧签名（方块 createTileEntity 等既有调用点）；委托到真实 BE type。 */
     public FluidPipeTileEntity(@Nullable BlockPos pos, @Nullable BlockState state) {
-        this(GLRegistries.FLUID_PIPE_BE.get(), pos, state);
+        this(ModBlockEntities.FLUID_PIPE_BE.get(), pos, state);
     }
 
     @Override

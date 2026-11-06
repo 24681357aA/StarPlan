@@ -1,7 +1,7 @@
 package com.tqls.starplan.generallogistics.events;
 
+import com.tqls.starplan.generallogistics.registry.ModBlocks;
 import com.tqls.starplan.StarPlan;
-import com.tqls.starplan.generallogistics.registry.GLRegistries;
 import com.tqls.starplan.generallogistics.blocks.PipeBlock;
 import com.tqls.starplan.generallogistics.blocks.RouterBaseBlock;
 import com.tqls.starplan.generallogistics.blocks.RouterBlock;
@@ -350,7 +350,7 @@ public class BlockEvents {
             level.destroyBlock(pos, true);
         }
         storage.remove(pos);
-        RouterBaseBlock router = GLRegistries.ROUTER.get();
+        RouterBaseBlock router = ModBlocks.ROUTER.get();
         BlockState state = router.defaultBlockState();
         for (Direction dir : Direction.values()) {
             state = state.setValue(router.getBlockedProperty(dir), ghost.isBlocked(dir));
