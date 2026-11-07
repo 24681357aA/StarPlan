@@ -49,7 +49,8 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
     private volatile long diagInserted;     // 本 tick 实际分出去的 FE（long）
     private volatile long diagShare;        // 迭代第一轮的均分份额（long）
     private volatile int diagSinks;         // 输出面(负载)数量
-    private volatile int diagSources;       // 输入面(纯源+双向默认输入)数量
+    private volatile int diagSources;       // 输入面(纯源+两可默认输入)数量
+    private volatile int diagBidir;         // 双向容器数量（双名单：供应被动收+接收排最后）
     /** J-ENERGY：下游(SINK)储备/容量聚合缓存——懒计算 40t 失效（Jade 每 tick 查 getEnergyStored）。 */
     private volatile long[] downstreamEnergyCache = null; // [stored, capacity]
     private long downstreamEnergyAt = Long.MIN_VALUE;
@@ -64,6 +65,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
     public long getDiagShareLong() { return diagShare; }
     public int getDiagSinks() { return diagSinks; }
     public int getDiagSources() { return diagSources; }
+    public int getDiagBidir() { return diagBidir; }
 
     public RouterEnergyTileEntity(@Nullable BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -115,7 +117,8 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
                 mek ? mekanism.common.util.UnitDisplayUtils.EnergyUnit.FORGE_ENERGY : null;
         refreshIfNeeded();
         for (RouterNetwork.Machine m : machines) {
-            if (m.energyRole != RouterNetwork.Machine.EnergyRole.SINK_ONLY && !m.dual) {
+            RouterNetwork.Machine.EnergyRole r = m.energyRole;
+            if (r != RouterNetwork.Machine.EnergyRole.SINK_ONLY && r != RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL) {
                 continue;
             }
             Level w = machineLevel(m);
@@ -273,9 +276,17 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
         EnergySink[] sinks = new EnergySink[n];
         boolean[] dead = new boolean[n];
         int alive = 0;
+        java.util.List<EnergySink> bidirSinks = new java.util.ArrayList<>();
         for (int i = 0; i < n; i++) {
             RouterNetwork.Machine.EnergyRole role = mList.get(i).energyRole;
             if (role == RouterNetwork.Machine.EnergyRole.SOURCE_ONLY || role == RouterNetwork.Machine.EnergyRole.AMBIGUOUS) {
+                dead[i] = true;
+                continue;
+            }
+            if (role == RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL) {
+                // 双向容器：接收优先级最低——第一段不分给它们，真负载吃饱后的剩余才轮到（第二段）
+                EnergySink s = resolveSink(mList.get(i));
+                if (s != null) bidirSinks.add(s);
                 dead[i] = true;
                 continue;
             }
@@ -293,13 +304,16 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
         this.diagBudget = budget;
         this.diagShare = alive > 0 ? budget / alive : 0L;
         this.diagInserted = 0L;
-        int sInkCnt = 0, srcCnt = 0;
+        int sInkCnt = 0, srcCnt = 0, bidirCnt = 0;
         for (int i = 0; i < n; i++) {
-            if (mList.get(i).energyRole == RouterNetwork.Machine.EnergyRole.SINK_ONLY) sInkCnt++;
+            RouterNetwork.Machine.EnergyRole role = mList.get(i).energyRole;
+            if (role == RouterNetwork.Machine.EnergyRole.SINK_ONLY) sInkCnt++;
+            else if (role == RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL) bidirCnt++;
             else srcCnt++;
         }
         this.diagSinks = sInkCnt;
         this.diagSources = srcCnt;
+        this.diagBidir = bidirCnt;
         if (alive == 0) return 0L;
         long remaining = budget;
         while (remaining > 0L) {
@@ -323,6 +337,17 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
             }
             if (!progressed) break;
         }
+        // 第二段：剩余电给双向容器（接收优先级最低；单轮均分、不无限追灌——收不下的退回上游）
+        if (remaining > 0L && !bidirSinks.isEmpty()) {
+            long share = Math.max(1L, remaining / bidirSinks.size());
+            for (EnergySink s : bidirSinks) {
+                if (remaining <= 0L) break;
+                long want = Math.min(share, remaining);
+                long inserted = s.insert(want, simulate);
+                if (inserted < 0L) inserted = 0L;
+                remaining -= inserted;
+            }
+        }
         long insertedTotal = budget - remaining;
         this.diagInserted = insertedTotal;
         return insertedTotal;
@@ -345,11 +370,27 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
         net.minecraft.world.level.block.entity.BlockEntity be = w.getBlockEntity(m.pos);
         if (be != null && com.tqls.starplan.generallogistics.utils.GasUtils.strictEnergyCapacity(be, face) >= 0L) {
             return (amtFe, sim) -> {
-                // FE → J 注入 Mek；插入量 J → FE 转回，保持 FE 契约
+                // FE → J 注入 Mek；插入量 J → FE 转回，保持 FE 契约。
+                // 大额防蒸发：convertFrom(FE→J) 内部 clampToLong 饱和（amtFe > Long.MAX/conv 时静默丢电），
+                // 故按换算率切安全小批循环注入——每批不溢出，数学上严格守恒。
                 var feUnit = mekanism.common.util.UnitDisplayUtils.EnergyUnit.FORGE_ENERGY;
-                long jAmt = feUnit.convertFrom(amtFe);
-                long jInserted = com.tqls.starplan.generallogistics.utils.GasUtils.insertStrictEnergy(be, face, jAmt, sim);
-                return jInserted < 0L ? 0L : feUnit.convertTo(jInserted);
+                double conv = feUnit.getConversion();
+                if (conv <= 0) return 0L;
+                long maxSafeFe = (long) (Long.MAX_VALUE / conv / 2);
+                if (maxSafeFe <= 0L) return 0L;
+                long totalFe = 0L;
+                long remFe = amtFe;
+                for (int batch = 0; remFe > 0L && batch < 64; batch++) {
+                    long batchFe = Math.min(remFe, maxSafeFe);
+                    long jAmt = feUnit.convertFrom(batchFe);
+                    long jInserted = com.tqls.starplan.generallogistics.utils.GasUtils.insertStrictEnergy(be, face, jAmt, sim);
+                    long feIns = jInserted < 0L ? 0L : feUnit.convertTo(jInserted);
+                    totalFe += feIns;
+                    if (feIns <= 0L) break;      // 拒收 → 停
+                    remFe -= feIns;              // 按实际注入回算扣减，总量不超发
+                    if (jInserted < jAmt) break; // 罐满（本批没吃满）→ 停
+                }
+                return totalFe;
             };
         }
         IEnergyStorage fe = CapabilityCache.energy(w, m.pos, face);

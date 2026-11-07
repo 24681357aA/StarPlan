@@ -237,8 +237,7 @@ public final class RouterNetwork {
                                         // 优先按 Mekanism 面配置判角色（null = 该面 NONE/禁用，不连、跳过）
                                         Machine.EnergyRole role = classifyEnergy(world, mpos, dir, be, handler);
                                         if (role != null) {
-                                            boolean dual = isBidirectionalEnergyFace(dir, be, handler);
-                                            machines.add(new Machine(dp.dim, dp.pos, dir, mpos, dist.getOrDefault(dp, 0), CAP_ENERGY, role, dual));
+                                            machines.add(new Machine(dp.dim, dp.pos, dir, mpos, dist.getOrDefault(dp, 0), CAP_ENERGY, role));
                                         }
                                     }
                                 } catch (Throwable e) {
@@ -292,9 +291,7 @@ public final class RouterNetwork {
                                 || dt == mekanism.common.tile.component.config.DataType.INPUT_2
                                 || dt == mekanism.common.tile.component.config.DataType.INPUT_OUTPUT;
                         if (canIn && canOut) {
-                            // 双向面（INPUT_OUTPUT）：供应优先——能抽出电（SIMULATE）→ 供应端，否则接收端
-                            long give = handler.extractEnergy(Integer.MAX_VALUE, true);
-                            return give > 0 ? Machine.EnergyRole.SOURCE_ONLY : Machine.EnergyRole.SINK_ONLY;
+                            return Machine.EnergyRole.BIDIRECTIONAL;  // 双向面：双名单，送货/提取均排最后
                         }
                         if (canIn) {
                             return Machine.EnergyRole.SINK_ONLY;      // 容器进 → 路由器送电
@@ -313,26 +310,6 @@ public final class RouterNetwork {
     }
 
     /**
-     * 该连接面是否为「双向面」（Mek 面配置 INPUT_OUTPUT，或恒双向 handler）。
-     * 双向面无论动态判成供应端还是接收端，容量聚合都计入（{@code Machine.dual}，用户规则：容量读取包括双向面）。
-     */
-    public static boolean isBidirectionalEnergyFace(Direction dir, @Nullable BlockEntity be, IEnergyStorage handler) {
-        if (be != null && MekanismUtils.isMekanismInstalled()) {
-            try {
-                if (be instanceof mekanism.common.tile.prefab.TileEntityConfigurableMachine machine) {
-                    var info = machine.configComponent.getConfig(mekanism.common.lib.transmitter.TransmissionType.ENERGY);
-                    if (info != null) {
-                        var rel = mekanism.api.RelativeSide.fromDirections(machine.getDirection(), dir.getOpposite());
-                        return info.getDataType(rel) == mekanism.common.tile.component.config.DataType.INPUT_OUTPUT;
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return handler.canReceive() && handler.canExtract();
-    }
-
-    /**
      * T-R1 两级判定（方向角色）：
      * ① 粗筛 canReceive/canExtract —— 纯源/纯负载直接定；
      * ② 双向设备用 SIMULATE 探连接面真实 accept/extract（canReceive 对 Mekanism 恒 true，
@@ -348,10 +325,9 @@ public final class RouterNetwork {
             if (canRecv && !canGive) {
                 return Machine.EnergyRole.SINK_ONLY;     // 纯负载 → 路由输出面
             }
-            // 双向（恒双向 handler，如 Mek 能量层/data_energistics）：供应优先——
-            // 有电可抽 → 供应端（可被路由器取电）；抽不出 → 接收端（路由器送电）。平衡器语义。
-            long give = handler.extractEnergy(Integer.MAX_VALUE, true);
-            return give > 0 ? Machine.EnergyRole.SOURCE_ONLY : Machine.EnergyRole.SINK_ONLY;
+            // 双向（恒双向 handler，如 Mek 能量层/data_energistics）：双名单——
+            // 供应侧被动收它的推电（照常接纳）；接收/提取名单里排最后（缓冲语义，真负载/真源优先）。
+            return Machine.EnergyRole.BIDIRECTIONAL;
         } catch (Throwable e) {
             return Machine.EnergyRole.SINK_ONLY;
         }
@@ -384,16 +360,47 @@ public final class RouterNetwork {
             long recv = in.getAmount() - handler.insertChemical(in, mekanism.api.Action.SIMULATE).getAmount();
             mekanism.api.chemical.ChemicalStack out = handler.extractChemical(Long.MAX_VALUE / 4, mekanism.api.Action.SIMULATE);
             long give = out == null ? 0 : out.getAmount();
-            if (give > 0 && recv <= 0) {
-                return Machine.EnergyRole.SOURCE_ONLY;   // 只出 → 抽电
+            if (give > 0 && recv > 0) {
+                return Machine.EnergyRole.BIDIRECTIONAL;  // 双向：双名单，送货/提取均排最后
             }
-            if (recv > 0 && give <= 0) {
-                return Machine.EnergyRole.SINK_ONLY;     // 只进 → 送货
+            if (give > 0) {
+                return Machine.EnergyRole.SOURCE_ONLY;    // 只出 → 提取
             }
-            return Machine.EnergyRole.AMBIGUOUS;          // 两可 → 默认当输入（抽）
+            if (recv > 0) {
+                return Machine.EnergyRole.SINK_ONLY;      // 只进 → 送货
+            }
+            return Machine.EnergyRole.AMBIGUOUS;          // 双零（满罐输入面/空输出面）→ 默认当输入（抽）
         } catch (Throwable e) {
             return Machine.EnergyRole.AMBIGUOUS;
         }
+    }
+
+    /**
+     * 提取遍历顺序：真源(SOURCE_ONLY)优先，双向容器(BIDIRECTIONAL)最后——
+     * 先抽真正的供应源，缓冲罐只在别处无货时才被抽（用户规则：双向容器优先级最低）。
+     * 能量用 {@code m.energyRole}；流体/化学品/物品由调用方传现场分类函数（各 classify）。
+     */
+    public static java.util.List<Machine> extractOrder(java.util.List<Machine> list) {
+        return extractOrder(list, m -> m.energyRole);
+    }
+
+    public static java.util.List<Machine> extractOrder(java.util.List<Machine> list, java.util.function.Function<Machine, Machine.EnergyRole> classifier) {
+        java.util.Map<Machine, Machine.EnergyRole> roles = new java.util.IdentityHashMap<>(list.size() * 2);
+        for (Machine m : list) {
+            roles.put(m, classifier.apply(m));
+        }
+        java.util.List<Machine> out = new ArrayList<>(list.size());
+        for (Machine m : list) {
+            if (roles.get(m) == Machine.EnergyRole.SOURCE_ONLY) out.add(m);
+        }
+        for (Machine m : list) {
+            Machine.EnergyRole r = roles.get(m);
+            if (r != Machine.EnergyRole.SOURCE_ONLY && r != Machine.EnergyRole.BIDIRECTIONAL) out.add(m);
+        }
+        for (Machine m : list) {
+            if (roles.get(m) == Machine.EnergyRole.BIDIRECTIONAL) out.add(m);
+        }
+        return out;
     }
 
     public static void unloadDimension(ResourceKey<Level> dim) {
@@ -590,14 +597,8 @@ public final class RouterNetwork {
         public final int caps;
         /** T-R1：该接收端的方向角色（电力路由分配依据）。 */
         public final EnergyRole energyRole;
-        /** 双向面标记（Mek INPUT_OUTPUT 或恒双向 handler）：无论动态判成供应端还是接收端，容量聚合计入。 */
-        public final boolean dual;
 
         Machine(ResourceKey<Level> dim, BlockPos routerPos, Direction side, BlockPos pos, int distance, int caps, EnergyRole energyRole) {
-            this(dim, routerPos, side, pos, distance, caps, energyRole, false);
-        }
-
-        Machine(ResourceKey<Level> dim, BlockPos routerPos, Direction side, BlockPos pos, int distance, int caps, EnergyRole energyRole, boolean dual) {
             this.dim = dim;
             this.routerPos = routerPos;
             this.side = side;
@@ -605,7 +606,6 @@ public final class RouterNetwork {
             this.distance = distance;
             this.caps = caps;
             this.energyRole = energyRole;
-            this.dual = dual;
         }
 
         public boolean hasItems() { return (this.caps & CAP_ITEM) != 0; }
@@ -613,13 +613,15 @@ public final class RouterNetwork {
         public boolean hasChemicals() { return (this.caps & CAP_CHEMICAL) != 0; }
         public boolean hasEnergy() { return (this.caps & CAP_ENERGY) != 0; }
 
-        /** 电力设备角色：路由分配依据（T-R1 两级判定）。 */
+        /** 能量/资源设备角色：路由分配依据（T-R1 三层判定）。 */
         public enum EnergyRole {
             /** 纯源（能挤电，收不了）→ 路由输入面，取电。 */
             SOURCE_ONLY,
             /** 纯负载（收电，挤不出）→ 路由输出面，送电。 */
             SINK_ONLY,
-            /** 双向（SIMULATE 连接面仍两可）→ 默认当输入面（抽电），预防 MEK 面配置 bug。 */
+            /** 双向面/恒双向容器：同时进供应与接收两表单；接收排真负载之后（最后充电）、提取排真源之后（最后被抽）。 */
+            BIDIRECTIONAL,
+            /** 两可（SIMULATE 双零/异常）→ 默认当输入面（抽），预防 MEK 面配置误判。 */
             AMBIGUOUS
         }
     }

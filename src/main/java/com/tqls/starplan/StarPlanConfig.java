@@ -48,6 +48,12 @@ public class StarPlanConfig {
             .comment("Max items moved per pipe engine pass (fluids counted as 1000mB per item, chemicals equivalent). Legacy no-budget setup: 4096.")
             .defineInRange("pipePassBudget", 64, 1, 4096);
 
+    // ---- 调试开关（COMMON 段）：控制自研能量条强制显示 ----
+    /** true = 自研能量条恒显示（与 Mekanism 条并存，对比调试）；false = 正常策略（有 Mekanism 时仅显示 Mekanism 条，无 Mekanism 才用自研条）。 */
+    public static final ModConfigSpec.BooleanValue DEBUG_FORCE_SELF_BAR = BUILDER
+            .comment("Debug mode: true = always show the self-rendered energy bar (side-by-side with Mekanism's bar for comparison); false = normal policy (only Mekanism's bar when Mekanism is installed).")
+            .define("debug", false);
+
     /** P-4：public 化——GLModule 的 ModConfigEvent.Reloading 监听按 spec 判等过滤。 */
     public static final ModConfigSpec SPEC = BUILDER.build();
 

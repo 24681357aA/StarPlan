@@ -35,9 +35,10 @@ public final class EnergyRouterServerData implements IServerDataProvider<BlockAc
         data.putLong("Budget", rte.getDiagBudgetLong());
         data.putLong("Inserted", rte.getDiagInsertedLong());
         data.putLong("Share", rte.getDiagShareLong());
-        // T-R1 角色计数：输出面(SINK) / 输入面(SOURCE+AMBIGUOUS) 各多少
+        // T-R1 角色计数：输出面(SINK) / 输入面(SOURCE+AMBIGUOUS) / 双向容器(BIDIRECTIONAL) 各多少
         data.putInt("Sinks", rte.getDiagSinks());
         data.putInt("Sources", rte.getDiagSources());
+        data.putInt("Bidir", rte.getDiagBidir());
         // 长整能量（下游聚合 long，可达 9.22E）：供自研 tooltip 能量条显示（不依赖 Mekanism 渲染）。
         var les = rte.getLongEnergyStorage();
         data.putLong("EnergyStored", les.getEnergyStored());

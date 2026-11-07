@@ -611,16 +611,20 @@ public class RouterTileEntity extends BlockEntity {
             // P2-10 方向过滤：只送"能进不能出"的纯负载面（SIMULATE 判定）——
             // 防止把流体白灌回创造储罐/发电机类源（拒收→挂账→熔断→全链停）。
             List<RouterNetwork.Machine> sinks = new java.util.ArrayList<>(list.size());
+            List<RouterNetwork.Machine> bidirSinks = new java.util.ArrayList<>();
             for (RouterNetwork.Machine m : list) {
                 Level w = machineLevel(m);
                 if (w == null) continue;
                 IFluidHandler h = CapabilityCache.fluid(w, m.pos, m.side.getOpposite());
                 if (h == null) continue;
-                if (classifyFluid(h) == RouterNetwork.Machine.EnergyRole.SINK_ONLY) {
+                RouterNetwork.Machine.EnergyRole role = classifyFluid(h);
+                if (role == RouterNetwork.Machine.EnergyRole.SINK_ONLY) {
                     sinks.add(m);
+                } else if (role == RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL) {
+                    bidirSinks.add(m);   // 双向容器：接收优先级最低，真负载吃饱后的剩余才轮到
                 }
             }
-            if (sinks.isEmpty()) return 0;
+            if (sinks.isEmpty() && bidirSinks.isEmpty()) return 0;
             // 单轮均分（O(N)）：旧 while 轮转在含 0 容量假机器时退化为 O(N²)，实测卡死服务端线程。
             int share = Math.max(1, remaining.getAmount() / Math.max(1, sinks.size()));
             for (RouterNetwork.Machine m : sinks) {
@@ -636,6 +640,23 @@ public class RouterTileEntity extends BlockEntity {
                     remaining.shrink(filled);
                 }
             }
+            // 第二段：剩余给双向容器（接收优先级最低；单轮均分、不无限追灌）
+            if (!remaining.isEmpty() && !bidirSinks.isEmpty()) {
+                int share2 = Math.max(1, remaining.getAmount() / bidirSinks.size());
+                for (RouterNetwork.Machine m : bidirSinks) {
+                    if (remaining.isEmpty()) break;
+                    Level w = machineLevel(m);
+                    if (w == null) continue;
+                    IFluidHandler h = CapabilityCache.fluid(w, m.pos, m.side.getOpposite());
+                    if (h == null) continue;
+                    FluidStack offer = remaining.copy();
+                    offer.setAmount(Math.min(share2, remaining.getAmount()));
+                    int filled = h.fill(offer, action);
+                    if (filled > 0) {
+                        remaining.shrink(filled);
+                    }
+                }
+            }
             return resource.getAmount() - remaining.getAmount();
         }
 
@@ -649,10 +670,13 @@ public class RouterTileEntity extends BlockEntity {
                 long recv = h.fill(test, IFluidHandler.FluidAction.SIMULATE);
                 FluidStack out = h.drain(test, IFluidHandler.FluidAction.SIMULATE);
                 long give = out == null ? 0 : out.getAmount();
-                if (give > 0 && recv <= 0) {
+                if (give > 0 && recv > 0) {
+                    return RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL;  // 双向：双名单，送货/提取均排最后
+                }
+                if (give > 0) {
                     return RouterNetwork.Machine.EnergyRole.SOURCE_ONLY;
                 }
-                if (recv > 0 && give <= 0) {
+                if (recv > 0) {
                     return RouterNetwork.Machine.EnergyRole.SINK_ONLY;
                 }
                 return RouterNetwork.Machine.EnergyRole.AMBIGUOUS;
@@ -669,7 +693,12 @@ public class RouterTileEntity extends BlockEntity {
         public @NotNull FluidStack drain(@NotNull FluidStack resource, @NotNull FluidAction action) {
             if (resource.isEmpty()) return FluidStack.EMPTY;
             refreshIfNeeded();
-            for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_FLUID, false)) {
+            for (RouterNetwork.Machine m : RouterNetwork.extractOrder(orderedMachines(RouterNetwork.CAP_FLUID, false),
+                    mm -> {
+                        Level w = machineLevel(mm);
+                        IFluidHandler fh = w == null ? null : CapabilityCache.fluid(w, mm.pos, mm.side.getOpposite());
+                        return fh == null ? RouterNetwork.Machine.EnergyRole.AMBIGUOUS : classifyFluid(fh);
+                    })) {
                 Level w = machineLevel(m);
                 if (w == null) {
                     continue;
@@ -696,7 +725,12 @@ public class RouterTileEntity extends BlockEntity {
         public @NotNull FluidStack drain(int maxDrain, @NotNull FluidAction action) {
             if (maxDrain <= 0) return FluidStack.EMPTY;
             refreshIfNeeded();
-            for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_FLUID, false)) {
+            for (RouterNetwork.Machine m : RouterNetwork.extractOrder(orderedMachines(RouterNetwork.CAP_FLUID, false),
+                    mm -> {
+                        Level w = machineLevel(mm);
+                        IFluidHandler fh = w == null ? null : CapabilityCache.fluid(w, mm.pos, mm.side.getOpposite());
+                        return fh == null ? RouterNetwork.Machine.EnergyRole.AMBIGUOUS : classifyFluid(fh);
+                    })) {
                 Level w = machineLevel(m);
                 if (w == null) {
                     continue;
@@ -755,7 +789,12 @@ public class RouterTileEntity extends BlockEntity {
             if (wantKey == null || wantKey.isEmpty()) {
                 return ChemicalStack.EMPTY;
             }
-            for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_CHEMICAL, false)) {
+            for (RouterNetwork.Machine m : RouterNetwork.extractOrder(orderedMachines(RouterNetwork.CAP_CHEMICAL, false),
+                    mm -> {
+                        Level w = machineLevel(mm);
+                        Object ch = w == null ? null : CapabilityCache.chemical(w, mm.pos, mm.side.getOpposite());
+                        return ch == null ? RouterNetwork.Machine.EnergyRole.AMBIGUOUS : RouterNetwork.classifyChemical(ch);
+                    })) {
                 Level w = machineLevel(m);
                 if (w == null) {
                     continue;
@@ -811,16 +850,20 @@ public class RouterTileEntity extends BlockEntity {
             // P2-10（用户图1/2 卡死根因）：方向过滤——SOURCE_ONLY(只出不进)与 AMBIGUOUS(两可默认输入)
             // 的机器不进"送货名单"。创造气体储罐此前被当送货目标 → 氧白灌回 → 拒收 → 挂账 → 熔断 → 全链停。
             List<RouterNetwork.Machine> sinks = new java.util.ArrayList<>(list.size());
+            List<RouterNetwork.Machine> bidirSinks = new java.util.ArrayList<>();
             for (RouterNetwork.Machine m : list) {
                 Level w = machineLevel(m);
                 if (w == null) continue;
                 Object hObj = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
                 if (!(hObj instanceof IChemicalHandler)) continue;
-                if (RouterNetwork.classifyChemical(hObj) == RouterNetwork.Machine.EnergyRole.SINK_ONLY) {
+                RouterNetwork.Machine.EnergyRole role = RouterNetwork.classifyChemical(hObj);
+                if (role == RouterNetwork.Machine.EnergyRole.SINK_ONLY) {
                     sinks.add(m);
+                } else if (role == RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL) {
+                    bidirSinks.add(m);   // 双向容器：接收优先级最低，真负载吃饱后的剩余才轮到
                 }
             }
-            if (sinks.isEmpty()) return remaining;
+            if (sinks.isEmpty() && bidirSinks.isEmpty()) return remaining;
             // 单轮均分（O(N)）：旧 while 轮转在机器列表含大量 0 容量假机器（气体管道被 GAS_HANDLER
             // 误判为 CAP_CHEMICAL）时退化为 O(N²) 迭代——jstack 实测 Server thread 卡在此循环。
             long share = Math.max(1, remaining.getAmount() / Math.max(1, sinks.size()));
@@ -838,6 +881,24 @@ public class RouterTileEntity extends BlockEntity {
                     remaining.shrink(accepted);
                 }
             }
+            // 第二段：剩余给双向容器（接收优先级最低；单轮均分、不无限追灌）
+            if (!remaining.isEmpty() && !bidirSinks.isEmpty()) {
+                long share2 = Math.max(1, remaining.getAmount() / bidirSinks.size());
+                for (RouterNetwork.Machine m : bidirSinks) {
+                    if (remaining.isEmpty()) break;
+                    Level w = machineLevel(m);
+                    if (w == null) continue;
+                    Object hObj = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
+                    if (!(hObj instanceof IChemicalHandler h)) continue;
+                    ChemicalStack offer = remaining.copy();
+                    offer.setAmount(Math.min(share2, remaining.getAmount()));
+                    ChemicalStack left = h.insertChemical(offer, action);
+                    long accepted = offer.getAmount() - left.getAmount();
+                    if (accepted > 0) {
+                        remaining.shrink(accepted);
+                    }
+                }
+            }
             return remaining;
         }
         /** 提取侧聚合（用户实测缺陷回填）：遍历组内化学机器，受 outputFilters[2] 约束。 */
@@ -845,7 +906,12 @@ public class RouterTileEntity extends BlockEntity {
         public @NotNull ChemicalStack extractChemical(long amount, @NotNull Action action) {
             if (amount <= 0) return ChemicalStack.EMPTY;
             refreshIfNeeded();
-            for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_CHEMICAL, false)) {
+            for (RouterNetwork.Machine m : RouterNetwork.extractOrder(orderedMachines(RouterNetwork.CAP_CHEMICAL, false),
+                    mm -> {
+                        Level w = machineLevel(mm);
+                        Object ch = w == null ? null : CapabilityCache.chemical(w, mm.pos, mm.side.getOpposite());
+                        return ch == null ? RouterNetwork.Machine.EnergyRole.AMBIGUOUS : RouterNetwork.classifyChemical(ch);
+                    })) {
                 Level w = machineLevel(m);
                 if (w == null) {
                     continue;
@@ -867,7 +933,12 @@ public class RouterTileEntity extends BlockEntity {
         public @NotNull ChemicalStack extractChemical(@NotNull ChemicalStack stack, @NotNull Action action) {
             if (stack.isEmpty()) return ChemicalStack.EMPTY;
             refreshIfNeeded();
-            for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_CHEMICAL, false)) {
+            for (RouterNetwork.Machine m : RouterNetwork.extractOrder(orderedMachines(RouterNetwork.CAP_CHEMICAL, false),
+                    mm -> {
+                        Level w = machineLevel(mm);
+                        Object ch = w == null ? null : CapabilityCache.chemical(w, mm.pos, mm.side.getOpposite());
+                        return ch == null ? RouterNetwork.Machine.EnergyRole.AMBIGUOUS : RouterNetwork.classifyChemical(ch);
+                    })) {
                 Level w = machineLevel(m);
                 if (w == null) {
                     continue;

@@ -1,6 +1,7 @@
 package com.tqls.starplan.generallogistics.compat.jade;
 
 import com.tqls.starplan.StarPlan;
+import com.tqls.starplan.StarPlanConfig;
 import com.tqls.starplan.generallogistics.utils.MekanismUtils;
 import mekanism.api.MekanismAPI;
 import mekanism.api.chemical.Chemical;
@@ -35,9 +36,6 @@ public final class RouterNetworkTooltip implements IBlockComponentProvider {
     public static final RouterNetworkTooltip INSTANCE = new RouterNetworkTooltip();
     private static final ResourceLocation UID = ResourceLocation.fromNamespaceAndPath(StarPlan.MODID, "router_network_tooltip");
 
-    /** 测试期开关：true=自研能量条恒显示（与 Mekanism 条并存，便于对比验证）；上线改 false 恢复互斥策略。 */
-    private static final boolean SHOW_SELF_ENERGY_BAR_ALWAYS = true;
-
     private RouterNetworkTooltip() {
     }
 
@@ -67,9 +65,9 @@ public final class RouterNetworkTooltip implements IBlockComponentProvider {
             // 改为恒显示：无数据时也列出 0 值，保证同类型方块 tooltip 结构一致。
             if (diag.getInt("Handlers") > 0) {
                 tooltip.add(Component.literal(String.format(
-                        "[GL诊断] 接收端:%d[出:%d/入:%d] 可用:%d 上限:%s 预算:%s 已分:%s 份额:%s FE",
+                        "[GL诊断] 接收端:%d[出:%d/入:%d 双:%d] 可用:%d 上限:%s 预算:%s 已分:%s 份额:%s FE",
                         diag.getInt("Handlers"), diag.getInt("Sinks"), diag.getInt("Sources"),
-                        diag.getInt("Alive"),
+                        diag.getInt("Bidir"), diag.getInt("Alive"),
                         fmt(Long.MAX_VALUE),
                         fmt(diag.getLong("Budget")), fmt(diag.getLong("Inserted")),
                         fmt(diag.getLong("Share")))));
@@ -77,9 +75,9 @@ public final class RouterNetworkTooltip implements IBlockComponentProvider {
                 tooltip.add(Component.literal("[GL诊断] 待机——尚无电源推送（未被 query 过）"));
             }
         }
-        // 自研能量条：测试期强制露出（SHOW_SELF_ENERGY_BAR_ALWAYS=true，与 Mekanism 条并存便于对比）；
-        // 上线前改回 false，即恢复「有 MEK 时 Mekanism 条唯一、无 MEK 才用自研条」的互斥策略。
-        if (SHOW_SELF_ENERGY_BAR_ALWAYS || !MekanismUtils.isMekanismInstalled()) {
+        // 自研能量条：由 config/starplan-common.toml 的 debug 选项控制——
+        // debug=true 强制露出（与 Mekanism 条并存对比）；false 恢复「有 MEK 时 Mekanism 条唯一、无 MEK 才用自研条」。
+        if (StarPlanConfig.DEBUG_FORCE_SELF_BAR.get() || !MekanismUtils.isMekanismInstalled()) {
             long eStored = diag.getLong("EnergyStored");
             long eCap = diag.getLong("EnergyCapacity");
             if (eCap > 0L) {
