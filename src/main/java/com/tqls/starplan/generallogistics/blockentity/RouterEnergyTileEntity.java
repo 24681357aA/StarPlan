@@ -321,7 +321,9 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
         this.diagSinks = sInkCnt;
         this.diagSources = srcCnt;
         this.diagBidir = bidirCnt;
-        if (alive == 0) return 0L;
+        // 只有「完全无接收目标」才早退——有双向容器（bidirSinks 非空）时必须继续走到第二段，
+        // 否则纯双向接收场景（如仅感应矩阵端口）预算会被直接退回、电送不进矩阵。
+        if (alive == 0 && bidirSinks.isEmpty()) return 0L;
         long remaining = budget;
         while (remaining > 0L) {
             int open = 0;

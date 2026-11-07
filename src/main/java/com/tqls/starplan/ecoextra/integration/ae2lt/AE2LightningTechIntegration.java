@@ -3,7 +3,6 @@ package com.tqls.starplan.ecoextra.integration.ae2lt;
 import appeng.api.upgrades.Upgrades;
 import appeng.core.definitions.AEItems;
 import appeng.core.localization.GuiText;
-import cn.dancingsnow.neoecoae.NeoECOAE;
 import cn.dancingsnow.neoecoae.items.ECOStorageCellItem;
 import com.tqls.starplan.ecoextra.ECOExtra;
 import com.tqls.starplan.ecoextra.api.ECOECellModels;
@@ -17,10 +16,10 @@ import java.util.List;
 public class AE2LightningTechIntegration {
     public void apply() {
         NEELightningItems.register();
-        ECOECellModels.register(NEELightningItems.ECO_LIGHTNING_CELL_1G, NeoECOAE.id("block/cell/storage_cell_l13_lightning"));
-        ECOECellModels.register(NEELightningItems.ECO_LIGHTNING_CELL_4G, NeoECOAE.id("block/cell/storage_cell_l18_lightning"));
-        ECOECellModels.register(NEELightningItems.ECO_LIGHTNING_CELL_16G, NeoECOAE.id("block/cell/storage_cell_l24_lightning"));
-        ECOECellModels.register(NEELightningItems.ECO_LIGHTNING_CELL_64G, NeoECOAE.id("block/cell/storage_cell_l31_lightning"));
+        ECOECellModels.register(NEELightningItems.ECO_LIGHTNING_CELL_1G, ECOExtra.id("block/cell/storage_cell_l13_lightning"));
+        ECOECellModels.register(NEELightningItems.ECO_LIGHTNING_CELL_4G, ECOExtra.id("block/cell/storage_cell_l18_lightning"));
+        ECOECellModels.register(NEELightningItems.ECO_LIGHTNING_CELL_16G, ECOExtra.id("block/cell/storage_cell_l24_lightning"));
+        ECOECellModels.register(NEELightningItems.ECO_LIGHTNING_CELL_64G, ECOExtra.id("block/cell/storage_cell_l31_lightning"));
         ECOExtra.MOD_BUS.addListener(this::commonSetup);
     }
 
