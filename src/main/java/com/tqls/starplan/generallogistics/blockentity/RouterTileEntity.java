@@ -533,16 +533,41 @@ public class RouterTileEntity extends BlockEntity {
             if (h == null) {
                 return net.minecraft.world.item.ItemStack.EMPTY;
             }
-            for (int s = 0; s < h.getSlots(); s++) {
-                net.minecraft.world.item.ItemStack probe = h.extractItem(s, amount, true);
-                if (!probe.isEmpty()) {
-                    if (!outputFilters[0].matchesItem(probe)) {
-                        continue; // 输出过滤拒绝该物品 → 试机器的下一槽
-                    }
-                    return h.extractItem(s, amount, simulate);
+            // 跨槽聚合（两遍结构）：产物常分散多格（每格几十个），旧实现单次只抽「首个非空槽」
+            // 导致管道每 tick 的抽取额度被首槽存量浪费（首格 37 < 需求 64 → 浪费 27/tick）。
+            // 第一遍：定模板类型（首个非空+过输出过滤的槽）；第二遍：遍历全部同类槽逐槽抽取
+            // 凑满 amount 合并返回——单次调用吞吐=机器产物总量，与管道满速对齐。
+            // 单一物品栈契约：跨槽只聚合同类（isSameItemSameComponents），异类跳过。
+            // SIMULATE 与 EXECUTE 同构守恒：探测拿到的聚合量，EXECUTE 逐槽严格等量执行。
+            net.minecraft.world.item.ItemStack template = net.minecraft.world.item.ItemStack.EMPTY;
+            for (int s = 0; s < h.getSlots() && template.isEmpty(); s++) {
+                net.minecraft.world.item.ItemStack probe = h.extractItem(s, 1, true);
+                if (!probe.isEmpty() && outputFilters[0].matchesItem(probe)) {
+                    template = probe;
                 }
             }
-            return net.minecraft.world.item.ItemStack.EMPTY;
+            if (template.isEmpty()) {
+                return net.minecraft.world.item.ItemStack.EMPTY;
+            }
+            net.minecraft.world.item.ItemStack result = net.minecraft.world.item.ItemStack.EMPTY;
+            int remaining = amount;
+            for (int s = 0; s < h.getSlots() && remaining > 0; s++) {
+                net.minecraft.world.item.ItemStack cur = h.getStackInSlot(s);
+                if (cur.isEmpty() || !net.minecraft.world.item.ItemStack.isSameItemSameComponents(cur, template)) {
+                    continue; // 空槽/非同类 → 跳过
+                }
+                net.minecraft.world.item.ItemStack got = h.extractItem(s, Math.min(remaining, cur.getCount()), simulate);
+                if (got.isEmpty()) {
+                    continue;
+                }
+                if (result.isEmpty()) {
+                    result = got;
+                } else {
+                    result.grow(got.getCount());
+                }
+                remaining -= got.getCount();
+            }
+            return result;
         }
         @Override
         public int getSlotLimit(int slot) { return 64; }
