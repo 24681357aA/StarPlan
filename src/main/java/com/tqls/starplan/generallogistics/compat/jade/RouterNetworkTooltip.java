@@ -67,9 +67,10 @@ public final class RouterNetworkTooltip implements IBlockComponentProvider {
             // 改为恒显示：无数据时也列出 0 值，保证同类型方块 tooltip 结构一致。
             if (diag.getInt("Handlers") > 0) {
                 tooltip.add(Component.literal(String.format(
-                        "[GL诊断] 接收端:%d[出:%d/入:%d] 可用:%d 预算:%s 已分:%s 份额:%s FE",
+                        "[GL诊断] 接收端:%d[出:%d/入:%d] 可用:%d 上限:%s 预算:%s 已分:%s 份额:%s FE",
                         diag.getInt("Handlers"), diag.getInt("Sinks"), diag.getInt("Sources"),
                         diag.getInt("Alive"),
+                        fmt(Long.MAX_VALUE),
                         fmt(diag.getLong("Budget")), fmt(diag.getLong("Inserted")),
                         fmt(diag.getLong("Share")))));
             } else {
@@ -82,12 +83,10 @@ public final class RouterNetworkTooltip implements IBlockComponentProvider {
             long eStored = diag.getLong("EnergyStored");
             long eCap = diag.getLong("EnergyCapacity");
             if (eCap > 0L) {
-                snownee.jade.api.ui.IElementHelper helper = snownee.jade.api.ui.IElementHelper.get();
                 float frac = (float) Math.max(0.0, Math.min(1.0, (double) eStored / (double) eCap));
-                Component text = Component.literal(fmt(eStored) + " / " + fmt(eCap) + " FE");
-                tooltip.add(helper.progress(frac, text,
-                        helper.progressStyle().color(0xFFCA2828),
-                        snownee.jade.api.ui.BoxStyle.getNestedBox(), true));
+                // 自绘能量条（仿 Mek：矩形条 + 1.0 标准字号文字居中叠加，清晰、不依赖 Mek 类）。
+                tooltip.add(new EnergyBarElement(frac, Component.literal(
+                        fmt(eStored) + " / " + fmt(eCap) + " FE")));
             }
         }
         // 流体不依赖 Mekanism（NeoForge FluidStack），气体已交给 Mekanism 自带 Jade 显示——

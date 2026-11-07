@@ -234,7 +234,11 @@ public final class RouterNetwork {
                                             Capabilities.EnergyStorage.BLOCK, mpos,
                                             mstate, be, facing);
                                     if (handler != null && (handler.canReceive() || handler.canExtract())) {
-                                        machines.add(new Machine(dp.dim, dp.pos, dir, mpos, dist.getOrDefault(dp, 0), CAP_ENERGY, classifyEnergy(handler)));
+                                        // 优先按 Mekanism 面配置判角色（null = 该面 NONE/禁用，不连、跳过）
+                                        Machine.EnergyRole role = classifyEnergy(world, mpos, dir, be, handler);
+                                        if (role != null) {
+                                            machines.add(new Machine(dp.dim, dp.pos, dir, mpos, dist.getOrDefault(dp, 0), CAP_ENERGY, role));
+                                        }
                                     }
                                 } catch (Throwable e) {
                                     // ignore
@@ -246,6 +250,63 @@ public final class RouterNetwork {
             }
         }
         return machines;
+    }
+
+    /**
+     * 角色判定（增强版，2026-11-07）：
+     * <ul>
+     *   <li><b>Mekanism 可配置方块</b>（{@code TileEntityConfigurableMachine}）——读「该连接面的 DataType 配置」
+     *       判定（NONE/INPUT/OUTPUT/INPUT_OUTPUT）。面配置是静态的，<b>不受容器空/满影响</b>。</li>
+     *   <li>其余方块 —— 沿用 {@link #classifyEnergy(IEnergyStorage)} 的 canReceive/canExtract + SIMULATE 探测。</li>
+     * </ul>
+     *
+     * <p>为什么必须读面配置：Mekanism 的 Forge {@code IEnergyStorage} 把 {@code canReceive()/canExtract()}
+     * 硬编码为 {@code true}（ForgeEnergyIntegration），{@code EnergyCubeEnergyContainer} 也用
+     * {@code ConstantPredicates.alwaysTrue()}——故只能落到 SIMULATE「探当前能否收」；储罐装满后
+     * receive=0、extract&gt;0 会被误判成 SOURCE_ONLY（满罐翻成源 → 路由器不再送电 → 下游聚合归零、自研条消失）。</p>
+     *
+     * <p>方向映射（容器面视角）：容器该面 {@code INPUT}=能量流入容器 → 路由器送电(SINK)；
+     * {@code OUTPUT}=能量流出容器 → 路由器取电(SOURCE)；{@code INPUT_OUTPUT}=双向(AMBIGUOUS)。</p>
+     *
+     * @return {@code null} 表示该面 NONE/禁用（不连，调用方跳过）；否则为判定出的角色。
+     */
+    @Nullable
+    public static Machine.EnergyRole classifyEnergy(Level world, BlockPos mpos, Direction dir,
+                                                    @Nullable BlockEntity be, IEnergyStorage handler) {
+        if (be != null && MekanismUtils.isMekanismInstalled()) {
+            try {
+                if (be instanceof mekanism.common.tile.prefab.TileEntityConfigurableMachine machine) {
+                    var info = machine.configComponent.getConfig(mekanism.common.lib.transmitter.TransmissionType.ENERGY);
+                    if (info != null) {
+                        // 容器侧接触面 = 路由器看它的反向
+                        Direction containerFace = dir.getOpposite();
+                        var rel = mekanism.api.RelativeSide.fromDirections(machine.getDirection(), containerFace);
+                        var dt = info.getDataType(rel);
+                        if (dt == null || dt == mekanism.common.tile.component.config.DataType.NONE || !info.isSideEnabled(rel)) {
+                            return null; // 该面不连
+                        }
+                        boolean canOut = dt.canOutput(); // OUTPUT/OUTPUT_1/OUTPUT_2/INPUT_OUTPUT
+                        boolean canIn = dt == mekanism.common.tile.component.config.DataType.INPUT
+                                || dt == mekanism.common.tile.component.config.DataType.INPUT_1
+                                || dt == mekanism.common.tile.component.config.DataType.INPUT_2
+                                || dt == mekanism.common.tile.component.config.DataType.INPUT_OUTPUT;
+                        if (canIn && canOut) {
+                            return Machine.EnergyRole.AMBIGUOUS;      // 双向
+                        }
+                        if (canIn) {
+                            return Machine.EnergyRole.SINK_ONLY;      // 容器进 → 路由器送电
+                        }
+                        if (canOut) {
+                            return Machine.EnergyRole.SOURCE_ONLY;    // 容器出 → 路由器取电
+                        }
+                        return null;
+                    }
+                }
+            } catch (Throwable ignored) {
+                // 读面配置失败 → 回退原判定
+            }
+        }
+        return classifyEnergy(handler);
     }
 
     /**
