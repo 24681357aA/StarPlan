@@ -2,6 +2,11 @@ package com.tqls.starplan.generallogistics.blockentity;
 
 import com.tqls.starplan.generallogistics.logic.CapabilityCache;
 import com.tqls.starplan.generallogistics.logic.RouterNetwork;
+import com.tqls.starplan.generallogistics.utils.GasUtils;
+import lombok.Getter;
+import mekanism.api.Action;
+import mekanism.api.energy.IStrictEnergyHandler;
+import mekanism.common.util.UnitDisplayUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -37,42 +42,41 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
     private static final long MACHINES_REFRESH_INTERVAL = 40L;
     private long machinesRefreshAt = Long.MIN_VALUE;
     private final Set<String> unchecked = new HashSet<>();
+    @Getter
     private final IEnergyStorage energyStorage = new RouterEnergyStorage();
     /** GL 自定义长整能量能力（long，到 Long.MAX≈9.22E），供 GL/第三方长整设备直接长整搬运；不依赖 Mekanism。 */
+    @Getter
     private final com.tqls.starplan.generallogistics.api.GLLongEnergyHandler longEnergyStorage = new RouterLongEnergyStorage();
     /** Mekanism 长整能量接收视图（软依赖，懒创建；无 Mekanism 时不会被实例化）。 */
     private Object strictEnergyHandler;
     /** T-D1 诊断快照：最近一次 receiveEnergy 的关键变量（Jade 悬浮显示用）。volatile=渲染线程读。 */
+    @Getter
     private volatile int diagHandlers;      // findEnergyMachines 收集的接收端总数（按位置去重）
+    @Getter
     private volatile int diagAlive;         // 本 tick 实际可接收的 handler 数
     private volatile long diagBudget;       // 本 tick 收到的总预算 FE（long：支持 9.22E 级）
     private volatile long diagInserted;     // 本 tick 实际分出去的 FE（long）
     private volatile long diagShare;        // 迭代第一轮的均分份额（long）
+    @Getter
     private volatile int diagSinks;         // 输出面(负载)数量
+    @Getter
     private volatile int diagSources;       // 输入面(纯源+两可默认输入)数量
+    @Getter
     private volatile int diagBidir;         // 双向容器数量（双名单：供应被动收+接收排最后）
     /** J-ENERGY：下游(SINK)储备/容量聚合缓存——懒计算 40t 失效（Jade 每 tick 查 getEnergyStored）。 */
     private volatile long[] downstreamEnergyCache = null; // [stored, capacity]
     private long downstreamEnergyAt = Long.MIN_VALUE;
 
-    public int getDiagHandlers() { return diagHandlers; }
-    public int getDiagAlive() { return diagAlive; }
     public int getDiagBudget() { return (int) Math.min(Integer.MAX_VALUE, diagBudget); }
     public long getDiagBudgetLong() { return diagBudget; }
     public int getDiagInserted() { return (int) Math.min(Integer.MAX_VALUE, diagInserted); }
     public long getDiagInsertedLong() { return diagInserted; }
     public int getDiagShare() { return (int) Math.min(Integer.MAX_VALUE, diagShare); }
     public long getDiagShareLong() { return diagShare; }
-    public int getDiagSinks() { return diagSinks; }
-    public int getDiagSources() { return diagSources; }
-    public int getDiagBidir() { return diagBidir; }
 
     public RouterEnergyTileEntity(@Nullable BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
     }
-
-    public IEnergyStorage getEnergyStorage() { return energyStorage; }
-    public com.tqls.starplan.generallogistics.api.GLLongEnergyHandler getLongEnergyStorage() { return longEnergyStorage; }
 
     private boolean isChecked(RouterNetwork.Machine m) {
         return !unchecked.contains(keyOf(m));
@@ -145,10 +149,10 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
             // 2) Mekanism 长整能量（J 语义，软依赖；无能力返回 -1）
             net.minecraft.world.level.block.entity.BlockEntity be = w.getBlockEntity(m.pos);
             if (be != null) {
-                long capJ = com.tqls.starplan.generallogistics.utils.GasUtils.strictEnergyCapacity(be, face);
+                long capJ = GasUtils.strictEnergyCapacity(be, face);
                 if (capJ >= 0L) {
-                    long sJ = Math.max(0L, com.tqls.starplan.generallogistics.utils.GasUtils.strictEnergyStored(be, face));
-                    long cJ = Math.max(0L, capJ);
+                    long sJ = Math.max(0L, GasUtils.strictEnergyStored(be, face));
+                    long cJ = capJ;
                     jStored = satAdd(jStored, sJ);
                     jCapacity = satAdd(jCapacity, cJ);
                     if (feUnit != null) {
@@ -223,7 +227,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
     }
 
     @Override
-    public void loadAdditional(CompoundTag compound, HolderLookup.Provider provider) {
+    public void loadAdditional(CompoundTag compound, HolderLookup.@NotNull Provider provider) {
         // P3 修复：漏调 super——PipeTileEntity 基类的字段（提取面/断开面/模式等）此前全不持久化，
         // 重启存档后能量路由器的扳手配置全部丢失。
         super.loadAdditional(compound, provider);
@@ -237,7 +241,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
     }
 
     @Override
-    public void saveAdditional(CompoundTag compound, HolderLookup.Provider provider) {
+    public void saveAdditional(@NotNull CompoundTag compound, HolderLookup.@NotNull Provider provider) {
         super.saveAdditional(compound, provider);
         ListTag list = new ListTag();
         for (String key : unchecked) list.add(StringTag.valueOf(key));
@@ -245,7 +249,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
     }
 
     @Override
-    public @NotNull CompoundTag getUpdateTag(HolderLookup.Provider provider) {
+    public @NotNull CompoundTag getUpdateTag(HolderLookup.@NotNull Provider provider) {
         CompoundTag tag = new CompoundTag();
         saveAdditional(tag, provider);
         return tag;
@@ -254,7 +258,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
     @Nullable
     @Override
     public ClientboundBlockEntityDataPacket getUpdatePacket() {
-        return ClientboundBlockEntityDataPacket.create(this);
+        return super.getUpdatePacket();
     }
 
     /** 下游能量注入目标（long）。 */
@@ -418,7 +422,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
         return strictEnergyHandler;
     }
 
-    private final class RouterStrictEnergyHandler implements mekanism.api.energy.IStrictEnergyHandler {
+    private final class RouterStrictEnergyHandler implements IStrictEnergyHandler {
         @Override public int getEnergyContainerCount() { return 1; }
         @Override public long getEnergy(int container) { return downstreamEnergyJ()[0]; }
         @Override public void setEnergy(int container, long energy) { }
@@ -427,15 +431,15 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
             long[] agg = downstreamEnergyJ();
             return Math.max(0L, agg[1] - agg[0]);
         }
-        @Override public long insertEnergy(int container, long amount, mekanism.api.Action action) {
+        @Override public long insertEnergy(int container, long amount, @NotNull Action action) {
             if (amount <= 0L) return amount;
             // Mek 入参是 J；distributeEnergy 契约是 FE——双向换算（入 J→FE，返回 FE→J）
-            var feUnit = mekanism.common.util.UnitDisplayUtils.EnergyUnit.FORGE_ENERGY;
+            var feUnit = UnitDisplayUtils.EnergyUnit.FORGE_ENERGY;
             long feAmt = feUnit.convertTo(amount);
             long feInserted = distributeEnergy(feAmt, action == mekanism.api.Action.SIMULATE);
             return amount - feUnit.convertFrom(feInserted);
         }
-        @Override public long extractEnergy(int container, long amount, mekanism.api.Action action) { return 0L; }
+        @Override public long extractEnergy(int container, long amount, @NotNull Action action) { return 0L; }
     }
 
     private class RouterEnergyStorage implements IEnergyStorage {

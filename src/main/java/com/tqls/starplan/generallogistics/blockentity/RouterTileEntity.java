@@ -4,7 +4,7 @@ import com.tqls.starplan.generallogistics.logic.CapabilityCache;
 import com.tqls.starplan.generallogistics.logic.PipeFilter;
 import com.tqls.starplan.generallogistics.logic.RouterNetwork;
 import com.tqls.starplan.generallogistics.logic.RouterWirelessStorage;
-import com.tqls.starplan.generallogistics.utils.ModLog;
+import lombok.Getter;
 import mekanism.api.Action;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.IChemicalHandler;
@@ -35,7 +35,9 @@ public class RouterTileEntity extends BlockEntity {
 
     private final PipeFilter[] inputFilters = new PipeFilter[3];
     private final PipeFilter[] outputFilters = new PipeFilter[3];
+    @Getter
     private int inputTransferMode = 0;
+    @Getter
     private int outputTransferMode = 0;
     private RouterNetwork.CachedGroup lastGroup = null;
     private List<RouterNetwork.Machine> machines = List.of();
@@ -65,7 +67,9 @@ public class RouterTileEntity extends BlockEntity {
      */
     private List<ChemicalStack> chemicalAgg = List.of();
 
+    @Getter
     private final IItemHandler itemHandler = new RouterItemHandler();
+    @Getter
     private final IFluidHandler fluidHandler = new RouterFluidHandler();
     // 软依赖 Mekanism：不在字段初始化时 new RouterChemicalHandler()（其 implements IChemicalHandler，
     // 无 Mekanism 时会类加载即崩）。改为懒创建，仅 getChemicalHandler() 首次调用时实例化，
@@ -82,11 +86,7 @@ public class RouterTileEntity extends BlockEntity {
 
     public PipeFilter getInputFilter(int type) { return inputFilters[type]; }
     public PipeFilter getOutputFilter(int type) { return outputFilters[type]; }
-    public int getInputTransferMode() { return inputTransferMode; }
-    public int getOutputTransferMode() { return outputTransferMode; }
 
-    public IItemHandler getItemHandler() { return itemHandler; }
-    public IFluidHandler getFluidHandler() { return fluidHandler; }
     public IChemicalHandler getChemicalHandler() {
         if (chemicalHandler == null) {
             chemicalHandler = new RouterChemicalHandler();
@@ -130,10 +130,10 @@ public class RouterTileEntity extends BlockEntity {
             return;
         }
         if (cfg.contains("InputMode")) {
-            inputTransferMode = Math.max(0, Math.min(2, cfg.getInt("InputMode")));
+            inputTransferMode = Math.clamp(cfg.getInt("InputMode"), 0, 2);
         }
         if (cfg.contains("OutputMode")) {
-            outputTransferMode = Math.max(0, Math.min(2, cfg.getInt("OutputMode")));
+            outputTransferMode = Math.clamp(cfg.getInt("OutputMode"), 0, 2);
         }
         var provider = level != null ? level.registryAccess() : null;
         if (cfg.contains("Config", Tag.TAG_COMPOUND)) {
@@ -153,7 +153,7 @@ public class RouterTileEntity extends BlockEntity {
             // 旧协议回落：Filters.<i> 按 Dir 定侧。
             CompoundTag filters = cfg.getCompound("Filters");
             if (!filters.isEmpty()) {
-                int dir = Math.max(0, Math.min(1, cfg.getInt("Dir")));
+                int dir = Math.clamp(cfg.getInt("Dir"), 0, 1);
                 PipeFilter[] target = dir == 0 ? inputFilters : outputFilters;
                 for (int i = 0; i < 3; i++) {
                     if (filters.contains(String.valueOf(i), Tag.TAG_COMPOUND)) {
@@ -340,7 +340,7 @@ public class RouterTileEntity extends BlockEntity {
                     continue;
                 }
                 String key = c.getChemicalHolder().getRegisteredName();
-                if (key == null || key.isEmpty()) {
+                if (key.isEmpty()) {
                     continue;
                 }
                 agg.computeIfAbsent(key, k -> new long[1])[0] += c.getAmount();
@@ -428,9 +428,6 @@ public class RouterTileEntity extends BlockEntity {
                         continue;
                     }
                     RouterNetwork.CachedGroup group = RouterNetwork.cachedGroup(w, near);
-                    if (group == null) {
-                        continue;
-                    }
                     for (RouterNetwork.Machine mm : RouterNetwork.findMachines(w, group.group, null)) {
                         if (seen.add(mm.dim.location() + "|" + mm.pos.asLong())) {
                             extras.add(mm);
@@ -669,7 +666,7 @@ public class RouterTileEntity extends BlockEntity {
                         : new FluidStack(probe.getFluid(), Integer.MAX_VALUE);
                 long recv = h.fill(test, IFluidHandler.FluidAction.SIMULATE);
                 FluidStack out = h.drain(test, IFluidHandler.FluidAction.SIMULATE);
-                long give = out == null ? 0 : out.getAmount();
+                long give = out.getAmount();
                 if (give > 0 && recv > 0) {
                     return RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL;  // 双向：双名单，送货/提取均排最后
                 }
@@ -786,7 +783,7 @@ public class RouterTileEntity extends BlockEntity {
                 return ChemicalStack.EMPTY;
             }
             String wantKey = chemicalAgg.get(tank).getChemicalHolder().getRegisteredName();
-            if (wantKey == null || wantKey.isEmpty()) {
+            if (wantKey.isEmpty()) {
                 return ChemicalStack.EMPTY;
             }
             for (RouterNetwork.Machine m : RouterNetwork.extractOrder(orderedMachines(RouterNetwork.CAP_CHEMICAL, false),
@@ -1021,7 +1018,7 @@ public class RouterTileEntity extends BlockEntity {
                 ChemicalStack c = h.getChemicalInTank(t);
                 if (c.isEmpty()) continue;
                 String key = c.getChemicalHolder().getRegisteredName();
-                if (key == null || key.isEmpty()) continue;
+                if (key.isEmpty()) continue;
                 agg.computeIfAbsent(key, k -> new long[1])[0] += c.getAmount();
                 proto.putIfAbsent(key, c.copy());
             }

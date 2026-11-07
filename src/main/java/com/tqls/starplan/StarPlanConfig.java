@@ -1,7 +1,5 @@
 package com.tqls.starplan;
 
-import java.util.List;
-
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.common.ModConfigSpec;
@@ -11,26 +9,9 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 public class StarPlanConfig {
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
-    public static final ModConfigSpec.BooleanValue LOG_DIRT_BLOCK = BUILDER
-            .comment("Whether to log the dirt block on common setup")
-            .define("logDirtBlock", true);
-
     // 步骤 4.8（X23）：GL_ENABLED 死配置已删除（开放项 5 默认案）——
     // GLModule 构造器无条件注册（GL 常开是既成事实），配置项从未被读取。
     // 注意：Toml 文件里的 generallogistics.enabled 旧键由 NeoForge 静默忽略，无需迁移。
-
-    public static final ModConfigSpec.IntValue MAGIC_NUMBER = BUILDER
-            .comment("A magic number")
-            .defineInRange("magicNumber", 42, 0, Integer.MAX_VALUE);
-
-    public static final ModConfigSpec.ConfigValue<String> MAGIC_NUMBER_INTRODUCTION = BUILDER
-            .comment("What you want the introduction message to be for the magic number")
-            .define("magicNumberIntroduction", "The magic number is... ");
-
-    // a list of strings that are treated as resource locations for items
-    public static final ModConfigSpec.ConfigValue<List<? extends String>> ITEM_STRINGS = BUILDER
-            .comment("A list of items to log on setup.")
-            .defineListAllowEmpty("items", List.of("minecraft:iron_ingot"), () -> "", StarPlanConfig::validateItemName);
 
     // ---- 问题4（P-4 / 决策 B）：GL 管道引擎配置（COMMON 段，config/starplan-common.toml）----
     /** 对抽语义：true=旧玩法双向对抽（默认，主选）；false=strict 单向（抽取面只出不进，X24 原裁决）。 */

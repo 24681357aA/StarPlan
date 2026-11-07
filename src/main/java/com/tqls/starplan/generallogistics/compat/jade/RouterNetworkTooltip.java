@@ -3,9 +3,6 @@ package com.tqls.starplan.generallogistics.compat.jade;
 import com.tqls.starplan.StarPlan;
 import com.tqls.starplan.StarPlanConfig;
 import com.tqls.starplan.generallogistics.utils.MekanismUtils;
-import mekanism.api.MekanismAPI;
-import mekanism.api.chemical.Chemical;
-import mekanism.api.chemical.ChemicalStack;
 import mekanism.common.integration.lookingat.ChemicalElement;
 import mekanism.common.integration.lookingat.FluidElement;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -15,7 +12,6 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.material.Fluid;
-import net.minecraft.world.level.material.Fluids;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.fluids.FluidStack;
@@ -81,7 +77,7 @@ public final class RouterNetworkTooltip implements IBlockComponentProvider {
             long eStored = diag.getLong("EnergyStored");
             long eCap = diag.getLong("EnergyCapacity");
             if (eCap > 0L) {
-                float frac = (float) Math.max(0.0, Math.min(1.0, (double) eStored / (double) eCap));
+                float frac = (float) Math.clamp((double) eStored / (double) eCap, 0.0, 1.0);
                 // 自绘能量条（仿 Mek：矩形条 + 1.0 标准字号文字居中叠加，清晰、不依赖 Mek 类）。
                 tooltip.add(new EnergyBarElement(frac, Component.literal(
                         fmt(eStored) + " / " + fmt(eCap) + " FE")));
@@ -96,9 +92,6 @@ public final class RouterNetworkTooltip implements IBlockComponentProvider {
         for (int i = 0; i < fluids.size(); i++) {
             CompoundTag e = fluids.getCompound(i);
             Fluid fluid = BuiltInRegistries.FLUID.get(ResourceLocation.parse(e.getString("id")));
-            if (fluid == null) {
-                fluid = Fluids.EMPTY;
-            }
             long amount = e.getLong("amount");
             FluidStack fs = new FluidStack(fluid, (int) Math.min(amount, Integer.MAX_VALUE));
             if (fs.isEmpty()) {
@@ -123,7 +116,7 @@ public final class RouterNetworkTooltip implements IBlockComponentProvider {
             }
         }
         ListTag out = new ListTag();
-        best.values().forEach(out::add);
+        out.addAll(best.values());
         return out;
     }
 }
