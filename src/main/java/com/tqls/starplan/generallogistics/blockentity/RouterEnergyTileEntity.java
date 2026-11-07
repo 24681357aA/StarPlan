@@ -115,7 +115,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
                 mek ? mekanism.common.util.UnitDisplayUtils.EnergyUnit.FORGE_ENERGY : null;
         refreshIfNeeded();
         for (RouterNetwork.Machine m : machines) {
-            if (m.energyRole != RouterNetwork.Machine.EnergyRole.SINK_ONLY) {
+            if (m.energyRole != RouterNetwork.Machine.EnergyRole.SINK_ONLY && !m.dual) {
                 continue;
             }
             Level w = machineLevel(m);
