@@ -34,6 +34,8 @@ public final class GLDataGen {
 
     public static void init(IEventBus modEventBus) {
         modEventBus.addListener(GLDataGen::onGatherData);
+        // GL 英文翻译走 Registrate 的 LANG provider（与 ecoextra .lang() 合写 en_us.json）
+        StarPlan.REGISTRATE.addDataGenerator(com.tterrag.registrate.providers.ProviderType.LANG, GLLangProvider::accept);
     }
 
     private static void onGatherData(GatherDataEvent event) {
