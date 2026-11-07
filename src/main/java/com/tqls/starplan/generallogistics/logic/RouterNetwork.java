@@ -295,6 +295,27 @@ public final class RouterNetwork {
                         return null;
                     }
                 }
+                // 非配置型 Mek 方块（感应矩阵端口/multiblock 端口等）：Forge 层 canR/canE 恒双向
+                // 看不到输入/输出模式——下探 strict 层 SIMULATE 读真实模式过滤
+                // （ProxiedEnergyContainerHolder：output 端口拒插、input 端口拒抽），按真实行为分类。
+                Direction face = dir.getOpposite();
+                long probeJ = Long.MAX_VALUE / 4;
+                long recv = GasUtils.insertStrictEnergy(be, face, probeJ, true);
+                long give = GasUtils.extractStrictEnergy(be, face, probeJ, true);
+                if (recv < 0 || give < 0) {
+                    return classifyEnergy(handler);   // strict 不可用 → 回退 Forge 层判定
+                }
+                if (give > 0 && recv > 0) {
+                    return Machine.EnergyRole.BIDIRECTIONAL;  // 真双向：双名单
+                }
+                if (recv > 0) {
+                    return Machine.EnergyRole.SINK_ONLY;      // 只进（输入模式端口）→ 精确接收端
+                }
+                if (give > 0) {
+                    return Machine.EnergyRole.SOURCE_ONLY;    // 只出（输出模式端口）→ 精确供应端
+                }
+                // 双零（满罐输入面/空罐输出面）→ 默认当接收端（送不进无害退回）
+                return Machine.EnergyRole.SINK_ONLY;
             } catch (Throwable ignored) {
                 // 读面配置失败 → 回退原判定
             }

@@ -110,6 +110,32 @@ public final class GasUtils {
         }
     }
 
+    /**
+     * 从下游 Mekanism 长整能量抽取（SIMULATE 探测用），返回实际可抽量；无能力返回 -1（哨兵）。
+     * strict 层反映方块的输入/输出模式（如感应矩阵端口 input 模式拒抽→0），供角色判定下探真实模式。
+     */
+    public static long extractStrictEnergy(BlockEntity be, Direction facing, long amount, boolean simulate) {
+        Object o = strict(be, facing);
+        if (!(o instanceof mekanism.api.energy.IStrictEnergyHandler h)) {
+            return -1L;
+        }
+        try {
+            mekanism.api.Action action = simulate ? mekanism.api.Action.SIMULATE : mekanism.api.Action.EXECUTE;
+            long total = 0L;
+            for (int i = 0; i < h.getEnergyContainerCount(); i++) {
+                long extracted = h.extractEnergy(i, amount, action);
+                if (extracted > 0L) {
+                    total += extracted;
+                    amount -= extracted;
+                    if (amount <= 0L) break;
+                }
+            }
+            return total;
+        } catch (Throwable e) {
+            return -1L;
+        }
+    }
+
     /** 该面是否暴露化学能力。 */
     public static boolean hasChemicalCapability(BlockEntity be, Direction facing) {
         return resolveChemicalHandler(be, facing) != null;

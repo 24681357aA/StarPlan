@@ -44,7 +44,7 @@ public class GLRecipeProvider extends RecipeProvider {
         // 1) logistics_core：铁锭×4 + 红石块（形状对称）
         ShapedRecipeBuilder.shaped(RecipeCategory.MISC, core)
                 .pattern("IAI")
-                .pattern("ARA")
+                .pattern("AAA")
                 .pattern("IAI")
                 .define('I', Items.IRON_INGOT)
                 .define('A', Items.REDSTONE_BLOCK)

@@ -182,10 +182,10 @@ public class NEEItems {
                 .model(ItemModelUtil.cellModel("item", "64g"))
                 .register();
 
-        ECO_BULK_ITEM_CELL_1G = bulkItemCell("eco_bulk_item_cell_1g", ECOETier.L13, "1G", ECO_CELL_COMPONENT_1G);
-        ECO_BULK_ITEM_CELL_4G = bulkItemCell("eco_bulk_item_cell_4g", ECOETier.L18, "4G", ECO_CELL_COMPONENT_4G);
-        ECO_BULK_ITEM_CELL_16G = bulkItemCell("eco_bulk_item_cell_16g", ECOETier.L24, "16G", ECO_CELL_COMPONENT_16G);
-        ECO_BULK_ITEM_CELL_64G = bulkItemCell("eco_bulk_item_cell_64g", ECOETier.L31, "64G", ECO_CELL_COMPONENT_64G);
+        ECO_BULK_ITEM_CELL_1G = bulkItemCell("eco_bulk_item_cell_1g", ECOETier.L13, "1g", ECO_CELL_COMPONENT_1G);
+        ECO_BULK_ITEM_CELL_4G = bulkItemCell("eco_bulk_item_cell_4g", ECOETier.L18, "4g", ECO_CELL_COMPONENT_4G);
+        ECO_BULK_ITEM_CELL_16G = bulkItemCell("eco_bulk_item_cell_16g", ECOETier.L24, "16g", ECO_CELL_COMPONENT_16G);
+        ECO_BULK_ITEM_CELL_64G = bulkItemCell("eco_bulk_item_cell_64g", ECOETier.L31, "64g", ECO_CELL_COMPONENT_64G);
 
         ECO_FLUID_CELL_1G = REGISTRATE
                 .item("eco_fluid_storage_cell_1g", p -> new ECOStorageCellItem(

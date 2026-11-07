@@ -25,11 +25,11 @@
       "y": 90
     },
     "facing=east,formed=true,mirrored=false,storage_mode=input": {
-      "model": "starplan:block/storage_controller/controller_l18_formed",
+      "model": "starplan:block/storage_controller/controller_l18_formed_input",
       "y": 90
     },
     "facing=east,formed=true,mirrored=false,storage_mode=output": {
-      "model": "starplan:block/storage_controller/controller_l18_formed",
+      "model": "starplan:block/storage_controller/controller_l18_formed_output",
       "y": 90
     },
     "facing=east,formed=true,mirrored=false,storage_mode=storage": {
@@ -37,11 +37,11 @@
       "y": 90
     },
     "facing=east,formed=true,mirrored=true,storage_mode=input": {
-      "model": "starplan:block/storage_controller/controller_l18_formed_mirrored",
+      "model": "starplan:block/storage_controller/controller_l18_formed_input_mirrored",
       "y": 90
     },
     "facing=east,formed=true,mirrored=true,storage_mode=output": {
-      "model": "starplan:block/storage_controller/controller_l18_formed_mirrored",
+      "model": "starplan:block/storage_controller/controller_l18_formed_output_mirrored",
       "y": 90
     },
     "facing=east,formed=true,mirrored=true,storage_mode=storage": {
@@ -67,19 +67,19 @@
       "model": "starplan:block/storage_controller/controller_l18_off"
     },
     "facing=north,formed=true,mirrored=false,storage_mode=input": {
-      "model": "starplan:block/storage_controller/controller_l18_formed"
+      "model": "starplan:block/storage_controller/controller_l18_formed_input"
     },
     "facing=north,formed=true,mirrored=false,storage_mode=output": {
-      "model": "starplan:block/storage_controller/controller_l18_formed"
+      "model": "starplan:block/storage_controller/controller_l18_formed_output"
     },
     "facing=north,formed=true,mirrored=false,storage_mode=storage": {
       "model": "starplan:block/storage_controller/controller_l18_formed"
     },
     "facing=north,formed=true,mirrored=true,storage_mode=input": {
-      "model": "starplan:block/storage_controller/controller_l18_formed_mirrored"
+      "model": "starplan:block/storage_controller/controller_l18_formed_input_mirrored"
     },
     "facing=north,formed=true,mirrored=true,storage_mode=output": {
-      "model": "starplan:block/storage_controller/controller_l18_formed_mirrored"
+      "model": "starplan:block/storage_controller/controller_l18_formed_output_mirrored"
     },
     "facing=north,formed=true,mirrored=true,storage_mode=storage": {
       "model": "starplan:block/storage_controller/controller_l18_formed_mirrored"
@@ -109,11 +109,11 @@
       "y": 180
     },
     "facing=south,formed=true,mirrored=false,storage_mode=input": {
-      "model": "starplan:block/storage_controller/controller_l18_formed",
+      "model": "starplan:block/storage_controller/controller_l18_formed_input",
       "y": 180
     },
     "facing=south,formed=true,mirrored=false,storage_mode=output": {
-      "model": "starplan:block/storage_controller/controller_l18_formed",
+      "model": "starplan:block/storage_controller/controller_l18_formed_output",
       "y": 180
     },
     "facing=south,formed=true,mirrored=false,storage_mode=storage": {
@@ -121,11 +121,11 @@
       "y": 180
     },
     "facing=south,formed=true,mirrored=true,storage_mode=input": {
-      "model": "starplan:block/storage_controller/controller_l18_formed_mirrored",
+      "model": "starplan:block/storage_controller/controller_l18_formed_input_mirrored",
       "y": 180
     },
     "facing=south,formed=true,mirrored=true,storage_mode=output": {
-      "model": "starplan:block/storage_controller/controller_l18_formed_mirrored",
+      "model": "starplan:block/storage_controller/controller_l18_formed_output_mirrored",
       "y": 180
     },
     "facing=south,formed=true,mirrored=true,storage_mode=storage": {
@@ -157,11 +157,11 @@
       "y": 270
     },
     "facing=west,formed=true,mirrored=false,storage_mode=input": {
-      "model": "starplan:block/storage_controller/controller_l18_formed",
+      "model": "starplan:block/storage_controller/controller_l18_formed_input",
       "y": 270
     },
     "facing=west,formed=true,mirrored=false,storage_mode=output": {
-      "model": "starplan:block/storage_controller/controller_l18_formed",
+      "model": "starplan:block/storage_controller/controller_l18_formed_output",
       "y": 270
     },
     "facing=west,formed=true,mirrored=false,storage_mode=storage": {
@@ -169,11 +169,11 @@
       "y": 270
     },
     "facing=west,formed=true,mirrored=true,storage_mode=input": {
-      "model": "starplan:block/storage_controller/controller_l18_formed_mirrored",
+      "model": "starplan:block/storage_controller/controller_l18_formed_input_mirrored",
       "y": 270
     },
     "facing=west,formed=true,mirrored=true,storage_mode=output": {
-      "model": "starplan:block/storage_controller/controller_l18_formed_mirrored",
+      "model": "starplan:block/storage_controller/controller_l18_formed_output_mirrored",
       "y": 270
     },
     "facing=west,formed=true,mirrored=true,storage_mode=storage": {
