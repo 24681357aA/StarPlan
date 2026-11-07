@@ -1,0 +1,8 @@
+{
+    "parent": "neoecoae:block/storage_controller/controller_formed_base",
+    "textures": {
+        "body": "starplan:block/storage/controller_formed/controller_formed_e",
+        "light": "starplan:block/storage/controller_formed/controller_formed_light_e",
+        "screen": "starplan:block/storage/controller_formed/screen_e_output"
+    }
+}

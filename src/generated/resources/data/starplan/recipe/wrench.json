@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "C": {
+      "item": "starplan:logistics_core"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    }
+  },
+  "pattern": [
+    "I",
+    "C",
+    "I"
+  ],
+  "result": {
+    "count": 1,
+    "id": "starplan:wrench"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "V": {
+      "item": "minecraft:glass_bottle"
+    }
+  },
+  "pattern": [
+    "IVI"
+  ],
+  "result": {
+    "count": 4,
+    "id": "starplan:gas_pipe"
+  }
+}

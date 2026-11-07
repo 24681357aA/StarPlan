@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_logistics_core": {
+      "conditions": {
+        "items": [
+          {
+            "items": "starplan:logistics_core"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_the_recipe": {
+      "conditions": {
+        "recipe": "starplan:item_pipe"
+      },
+      "trigger": "minecraft:recipe_unlocked"
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_logistics_core"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "starplan:item_pipe"
+    ]
+  }
+}
