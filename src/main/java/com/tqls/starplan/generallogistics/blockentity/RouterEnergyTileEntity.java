@@ -1,8 +1,10 @@
 package com.tqls.starplan.generallogistics.blockentity;
 
+import com.tqls.starplan.generallogistics.api.GLLongEnergyHandler;
 import com.tqls.starplan.generallogistics.logic.CapabilityCache;
 import com.tqls.starplan.generallogistics.logic.RouterNetwork;
 import com.tqls.starplan.generallogistics.utils.GasUtils;
+import com.tqls.starplan.generallogistics.utils.MekanismUtils;
 import lombok.Getter;
 import mekanism.api.Action;
 import mekanism.api.energy.IStrictEnergyHandler;
@@ -17,6 +19,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.energy.IEnergyStorage;
@@ -46,7 +49,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
     private final IEnergyStorage energyStorage = new RouterEnergyStorage();
     /** GL 自定义长整能量能力（long，到 Long.MAX≈9.22E），供 GL/第三方长整设备直接长整搬运；不依赖 Mekanism。 */
     @Getter
-    private final com.tqls.starplan.generallogistics.api.GLLongEnergyHandler longEnergyStorage = new RouterLongEnergyStorage();
+    private final GLLongEnergyHandler longEnergyStorage = new RouterLongEnergyStorage();
     /** Mekanism 长整能量接收视图（软依赖，懒创建；无 Mekanism 时不会被实例化）。 */
     private Object strictEnergyHandler;
     /** T-D1 诊断快照：最近一次 receiveEnergy 的关键变量（Jade 悬浮显示用）。volatile=渲染线程读。 */
@@ -115,7 +118,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
             return cached;
         }
         long feStored = 0L, feCapacity = 0L, jStored = 0L, jCapacity = 0L;
-        boolean mek = com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled();
+        boolean mek = MekanismUtils.isMekanismInstalled();
         // 换算率走 Mekanism 配置（forgeConversionRate，默认 1FE=2.5J），MEK 不在场时不需要换算。
         mekanism.common.util.UnitDisplayUtils.EnergyUnit feUnit =
                 mek ? mekanism.common.util.UnitDisplayUtils.EnergyUnit.FORGE_ENERGY : null;
@@ -131,7 +134,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
             }
             Direction face = m.side.getOpposite();
             // 1) GL 长整能量（FE 语义）
-            com.tqls.starplan.generallogistics.api.GLLongEnergyHandler gl = CapabilityCache.longEnergy(w, m.pos, face);
+            GLLongEnergyHandler gl = CapabilityCache.longEnergy(w, m.pos, face);
             if (gl != null) {
                 try {
                     long s = Math.max(0L, gl.getEnergyStored());
@@ -147,7 +150,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
                 continue;
             }
             // 2) Mekanism 长整能量（J 语义，软依赖；无能力返回 -1）
-            net.minecraft.world.level.block.entity.BlockEntity be = w.getBlockEntity(m.pos);
+            BlockEntity be = w.getBlockEntity(m.pos);
             if (be != null) {
                 long capJ = GasUtils.strictEnergyCapacity(be, face);
                 if (capJ >= 0L) {
@@ -280,7 +283,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
         EnergySink[] sinks = new EnergySink[n];
         boolean[] dead = new boolean[n];
         int alive = 0;
-        java.util.List<EnergySink> bidirSinks = new java.util.ArrayList<>();
+        List<EnergySink> bidirSinks = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             RouterNetwork.Machine.EnergyRole role = mList.get(i).energyRole;
             if (role == RouterNetwork.Machine.EnergyRole.SOURCE_ONLY || role == RouterNetwork.Machine.EnergyRole.AMBIGUOUS) {
@@ -367,12 +370,12 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
         Level w = machineLevel(m);
         if (w == null) return null;
         var face = m.side.getOpposite();
-        com.tqls.starplan.generallogistics.api.GLLongEnergyHandler gl = CapabilityCache.longEnergy(w, m.pos, face);
+        GLLongEnergyHandler gl = CapabilityCache.longEnergy(w, m.pos, face);
         if (gl != null) {
             return gl::insertEnergy;
         }
-        net.minecraft.world.level.block.entity.BlockEntity be = w.getBlockEntity(m.pos);
-        if (be != null && com.tqls.starplan.generallogistics.utils.GasUtils.strictEnergyCapacity(be, face) >= 0L) {
+        BlockEntity be = w.getBlockEntity(m.pos);
+        if (be != null && GasUtils.strictEnergyCapacity(be, face) >= 0L) {
             return (amtFe, sim) -> {
                 // FE → J 注入 Mek；插入量 J → FE 转回，保持 FE 契约。
                 // 大额防蒸发：convertFrom(FE→J) 内部 clampToLong 饱和（amtFe > Long.MAX/conv 时静默丢电），
@@ -387,7 +390,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
                 for (int batch = 0; remFe > 0L && batch < 64; batch++) {
                     long batchFe = Math.min(remFe, maxSafeFe);
                     long jAmt = feUnit.convertFrom(batchFe);
-                    long jInserted = com.tqls.starplan.generallogistics.utils.GasUtils.insertStrictEnergy(be, face, jAmt, sim);
+                    long jInserted = GasUtils.insertStrictEnergy(be, face, jAmt, sim);
                     long feIns = jInserted < 0L ? 0L : feUnit.convertTo(jInserted);
                     totalFe += feIns;
                     if (feIns <= 0L) break;      // 拒收 → 停
@@ -405,7 +408,7 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
     }
 
     /** GL 长整能量视图（long，通道不储能，只转发；stored/capacity = 下游 SINK 聚合）。 */
-    private final class RouterLongEnergyStorage implements com.tqls.starplan.generallogistics.api.GLLongEnergyHandler {
+    private final class RouterLongEnergyStorage implements GLLongEnergyHandler {
         @Override public long getEnergyStored() { return downstreamEnergy()[0]; }
         @Override public long getMaxEnergyStored() { return downstreamEnergy()[1]; }
         @Override public long insertEnergy(long maxInsert, boolean simulate) { return distributeEnergy(maxInsert, simulate); }

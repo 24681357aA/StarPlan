@@ -2,6 +2,7 @@ package com.tqls.starplan.generallogistics.logic;
 
 import com.tqls.starplan.generallogistics.blocks.PipeBlock;
 import com.tqls.starplan.generallogistics.blocks.RouterBaseBlock;
+import com.tqls.starplan.generallogistics.blocks.WirelessConnectorBlock;
 import com.tqls.starplan.generallogistics.utils.GasUtils;
 import com.tqls.starplan.generallogistics.utils.MekanismUtils;
 import com.tqls.starplan.generallogistics.utils.ModLog;
@@ -20,17 +21,9 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 
 import javax.annotation.Nullable;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 public final class RouterNetwork {
     public static final int MAX_GROUP_SIZE = 1024;
@@ -139,7 +132,7 @@ public final class RouterNetwork {
                     // 审计 P1#5：同频道无线连接器并入组（对齐参考版 1.20.1）——
                     // 组员是连接器时，把同频道其它连接器也入队，组 BFS 跨频道传播，
                     // findEnergyMachines/findMachines 天然覆盖远端路由组的机器。
-                    if (state.getBlock() instanceof com.tqls.starplan.generallogistics.blocks.WirelessConnectorBlock
+                    if (state.getBlock() instanceof WirelessConnectorBlock
                             && world instanceof ServerLevel serverLevel) {
                         String channel = RouterWirelessStorage.get(serverLevel).channelAt(dp);
                         if (channel != null && !channel.isEmpty()) {
@@ -147,7 +140,7 @@ public final class RouterNetwork {
                                 if (seen.contains(np)) continue;
                                 Level nw = levelFor(level, np.dim);
                                 if (nw != null && nw.isLoaded(np.pos)
-                                        && nw.getBlockState(np.pos).getBlock() instanceof com.tqls.starplan.generallogistics.blocks.WirelessConnectorBlock
+                                        && nw.getBlockState(np.pos).getBlock() instanceof WirelessConnectorBlock
                                         && seen.add(np)) {
                                     queue.add(np);
                                 }
@@ -282,7 +275,7 @@ public final class RouterNetwork {
                         Direction containerFace = dir.getOpposite();
                         var rel = mekanism.api.RelativeSide.fromDirections(machine.getDirection(), containerFace);
                         var dt = info.getDataType(rel);
-                        if (dt == null || dt == mekanism.common.tile.component.config.DataType.NONE || !info.isSideEnabled(rel)) {
+                        if (dt == mekanism.common.tile.component.config.DataType.NONE || !info.isSideEnabled(rel)) {
                             return null; // 该面不连
                         }
                         boolean canOut = dt.canOutput(); // OUTPUT/OUTPUT_1/OUTPUT_2/INPUT_OUTPUT
@@ -347,10 +340,12 @@ public final class RouterNetwork {
         try {
             mekanism.api.chemical.ChemicalStack probe = handler.getChemicalInTank(0);
             if (probe == null || probe.isEmpty()) {
-                // 空罐无从探类型——用任意注册化学探测（氧必然存在）
+                // 空罐无从探类型——用任意注册化学探测（氧必然存在）。
+                // ChemicalStack(Chemical,long) 已废弃 → 官方迁移：wrapAsHolder 包成 Holder<Chemical>（同 Mek CrT 集成写法）。
                 probe = new mekanism.api.chemical.ChemicalStack(
-                        MekanismAPI.CHEMICAL_REGISTRY.get(
-                                ResourceLocation.parse("mekanism:oxygen")), 1);
+                        MekanismAPI.CHEMICAL_REGISTRY.wrapAsHolder(
+                                MekanismAPI.CHEMICAL_REGISTRY.get(
+                                        ResourceLocation.parse("mekanism:oxygen"))), 1);
             }
             if (probe.isEmpty()) {
                 return Machine.EnergyRole.AMBIGUOUS;
@@ -359,7 +354,7 @@ public final class RouterNetwork {
             in.setAmount(Long.MAX_VALUE / 4);
             long recv = in.getAmount() - handler.insertChemical(in, mekanism.api.Action.SIMULATE).getAmount();
             mekanism.api.chemical.ChemicalStack out = handler.extractChemical(Long.MAX_VALUE / 4, mekanism.api.Action.SIMULATE);
-            long give = out == null ? 0 : out.getAmount();
+            long give = out.getAmount();
             if (give > 0 && recv > 0) {
                 return Machine.EnergyRole.BIDIRECTIONAL;  // 双向：双名单，送货/提取均排最后
             }
@@ -380,12 +375,12 @@ public final class RouterNetwork {
      * 先抽真正的供应源，缓冲罐只在别处无货时才被抽（用户规则：双向容器优先级最低）。
      * 能量用 {@code m.energyRole}；流体/化学品/物品由调用方传现场分类函数（各 classify）。
      */
-    public static java.util.List<Machine> extractOrder(java.util.List<Machine> list) {
+    public static List<Machine> extractOrder(List<Machine> list) {
         return extractOrder(list, m -> m.energyRole);
     }
 
-    public static java.util.List<Machine> extractOrder(java.util.List<Machine> list, java.util.function.Function<Machine, Machine.EnergyRole> classifier) {
-        java.util.Map<Machine, Machine.EnergyRole> roles = new java.util.IdentityHashMap<>(list.size() * 2);
+    public static List<Machine> extractOrder(List<Machine> list, Function<Machine, Machine.EnergyRole> classifier) {
+        Map<Machine, Machine.EnergyRole> roles = new IdentityHashMap<>(list.size() * 2);
         for (Machine m : list) {
             roles.put(m, classifier.apply(m));
         }

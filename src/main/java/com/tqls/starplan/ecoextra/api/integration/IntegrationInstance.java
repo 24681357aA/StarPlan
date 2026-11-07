@@ -6,7 +6,7 @@ import java.lang.invoke.MethodType;
 import java.util.Objects;
 
 public final class IntegrationInstance {
-    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(cn.dancingsnow.neoecoae.api.integration.IntegrationInstance.class);
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(IntegrationInstance.class);
     private final String modid;
     private final String className;
     private Class<?> clazz;
@@ -16,12 +16,8 @@ public final class IntegrationInstance {
     private MethodHandle clientLoader;
 
     public IntegrationInstance(String modid, String className) {
-        try {
-            this.modid = modid;
-            this.className = className;
-        } catch (final java.lang.Throwable $ex) {
-            throw lombok.Lombok.sneakyThrow($ex);
-        }
+        this.modid = modid;
+        this.className = className;
     }
 
     public void newInstance() {
@@ -50,8 +46,8 @@ public final class IntegrationInstance {
             if (instance == null) {
                 instance = constructor.invoke();
             }
-        } catch (final java.lang.Throwable $ex) {
-            throw lombok.Lombok.sneakyThrow($ex);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to instantiate integration " + className, t);
         }
     }
 
@@ -60,8 +56,8 @@ public final class IntegrationInstance {
             if (loader != null) {
                 loader.invoke(instance);
             }
-        } catch (final java.lang.Throwable $ex) {
-            throw lombok.Lombok.sneakyThrow($ex);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to invoke integration " + className + "#apply", t);
         }
     }
 
@@ -70,8 +66,8 @@ public final class IntegrationInstance {
             if (clientLoader != null) {
                 clientLoader.invoke(instance);
             }
-        } catch (final java.lang.Throwable $ex) {
-            throw lombok.Lombok.sneakyThrow($ex);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to invoke integration " + className + "#applyClient", t);
         }
     }
 

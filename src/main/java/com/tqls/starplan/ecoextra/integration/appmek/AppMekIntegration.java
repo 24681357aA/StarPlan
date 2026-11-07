@@ -21,6 +21,8 @@ public class AppMekIntegration {
         ECOECellModels.register(NEEAppMekItems.ECO_CHEMICAL_CELL_4G, ECOExtra.id("block/cell/storage_cell_l18_chemical"));
         ECOECellModels.register(NEEAppMekItems.ECO_CHEMICAL_CELL_16G, ECOExtra.id("block/cell/storage_cell_l24_chemical"));
         ECOECellModels.register(NEEAppMekItems.ECO_CHEMICAL_CELL_64G, ECOExtra.id("block/cell/storage_cell_l31_chemical"));
+
+        ECOExtra.MOD_BUS.addListener(this::initUpgrades);
     }
 
     private void initUpgrades(FMLCommonSetupEvent event) {

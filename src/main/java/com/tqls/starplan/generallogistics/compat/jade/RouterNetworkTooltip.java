@@ -56,7 +56,9 @@ public final class RouterNetworkTooltip implements IBlockComponentProvider {
     public void appendTooltip(ITooltip tooltip, BlockAccessor accessor, IPluginConfig config) {
         // T-D1b：电力路由器诊断行——读 ServerData（客户端 BE 字段恒 0，不可用）。
         CompoundTag diag = accessor.getServerData();
-        if (diag.contains("Handlers")) {
+        // [GL诊断] 行归 debug 开关（config/starplan-common.toml 的 debug 选项）：
+        // 正式版不向玩家显示内部诊断数据；debug=true 才显示（与自研条强制开启同一开关）。
+        if (StarPlanConfig.DEBUG_FORCE_SELF_BAR.get() && diag.contains("Handlers")) {
             // 用户反馈：同一方块两次查看显示不一致（未被推送过的路由器 diag 全 0 时整行隐藏）。
             // 改为恒显示：无数据时也列出 0 值，保证同类型方块 tooltip 结构一致。
             if (diag.getInt("Handlers") > 0) {

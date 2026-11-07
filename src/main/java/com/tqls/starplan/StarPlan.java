@@ -42,7 +42,7 @@ public class StarPlan {
 
         new ECOExtra(modEventBus, modContainer);
         new AE2LTAddon(modEventBus, modContainer);
-        new AE2LTEx(modEventBus, modContainer);
+        //new AE2LTEx(modEventBus, modContainer);
 
         modEventBus.addListener(this::commonSetup);
         modEventBus.addListener(CompatInitializer::onLoadComplete);

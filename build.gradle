@@ -174,8 +174,10 @@ dependencies {
     implementation "curse.maven:data-energistics-1565514:8841396" // Data Energistics
     implementation "curse.maven:ae2-crystal-science-1435174:8498888" //AE2 Crystal Science
     implementation "curse.maven:applied-generators-1320369:8388947" //Applied Generators
-    implementation "curse.maven:thunderbolt-core-1631756:8638565" //thunderbolt
-    implementation "curse.maven:ae2-lightning-tech-1527395:8638573" //ae2lt
+    //implementation "curse.maven:thunderbolt-core-1631756:8638565" //thunderbolt
+    implementation "curse.maven:thunderbolt-core-1631756:9363797"
+    //implementation "curse.maven:ae2-lightning-tech-1527395:8638573" //ae2lt
+    implementation "curse.maven:ae2-lightning-tech-1527395:9374836"
     implementation "curse.maven:me-beam-former-1351545:7765462" //ME Beam Former
     implementation "curse.maven:applied-enhancements-1665696:8990232"
     implementation "curse.maven:omnisequence-transfinite-1624558:8941493"

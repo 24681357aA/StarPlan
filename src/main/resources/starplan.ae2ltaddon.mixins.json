@@ -6,7 +6,6 @@
   "client": [],
   "server": [],
   "mixins": [
-    "ChannelContributionMixin"
   ],
   "injectors": {
     "defaultRequire": 1
