@@ -30,7 +30,7 @@ public class StarPlan {
     /**
      * 附属模组自己的 NERegistrate 实例，命名空间为 "starplan"。
      * 通过它可以注册方块、方块实体、等级等，并自动获得 NERegistrate 提供的
-     * onCommonSetup / onRegisterCapabilities 钩子。wd
+     * onCommonSetup / onRegisterCapabilities 钩子。
      */
     public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS =
             DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MODID);

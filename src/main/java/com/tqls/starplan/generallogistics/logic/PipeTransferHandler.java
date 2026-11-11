@@ -714,6 +714,10 @@ public final class PipeTransferHandler {
                 parkedItemRetry(level, level.dimension(), srcContainerPos, -1);
                 return false;
             }
+            // 按需拉取时序（本轮改造）：pass 开头先补投历史挂账、再清探测缓存——
+            // 使后续 SIMULATE 探测反映「清账后的真实容量」，消除「补投挤占 → EXECUTE 差量 → 残余挂账」循环。
+            parkedItemRetry(level, level.dimension(), srcContainerPos, -1);
+            itemCapMap.clear();
             int n = 0;
             for (int di : dests) {
                 if (itemHandler(di) != null) {
@@ -763,9 +767,8 @@ public final class PipeTransferHandler {
                         ItemStack extracted = src.extractItem(slot, (int) Math.min(totalAccepted, Integer.MAX_VALUE), false);
                         if (!extracted.isEmpty()) {
                             statItemExtracted += extracted.getCount();
-                            // t3 守恒修复：先补投本源上挂账的历史余量（费预算、不置 netMoved），
-                            // 腾出 insertInto 的容量语义，与本轮新抽取互不干扰。
-                            parkedItemRetry(level, dim, srcContainerPos, slot);
+                            // 历史挂账补投已前移至 pass 开头（探测前清容量），此处不再补投——
+                            // 消除「探测后挤占 → EXECUTE 差量 → 残余挂账」的时序循环。
                             ItemStack moving = extracted;
                             for (int k = 0; k < n && !moving.isEmpty(); k++) {
                                 long want = accept[k];
@@ -858,6 +861,10 @@ public final class PipeTransferHandler {
                 parkedFluidRetry(level, level.dimension(), srcContainerPos);
                 return false;
             }
+            // 按需拉取时序（同物品路径）：pass 开头先补投历史挂账、再清探测缓存——
+            // 使 SIMULATE 探测反映「清账后的真实容量」，消除「补投挤占 → EXECUTE 差量 → 残余挂账」循环。
+            parkedFluidRetry(level, level.dimension(), srcContainerPos);
+            fluidCapMap.clear();
             int n = 0;
             for (int di : dests) {
                 if (fluidHandler(di) != null) {
@@ -907,8 +914,8 @@ public final class PipeTransferHandler {
                         FluidStack drained = src.drain((int) Math.min(totalAccepted, Integer.MAX_VALUE), IFluidHandler.FluidAction.EXECUTE);
                         if (!drained.isEmpty()) {
                             statFluidDrained += drained.getAmount();
-                            // t3 守恒修复：先补投本源上挂账的历史余量（不置 netMoved）。
-                            parkedFluidRetry(level, dim, srcContainerPos);
+                            // 历史挂账补投已前移至 pass 开头（探测前清容量），此处不再补投——
+                            // 消除「探测后挤占 → EXECUTE 差量 → 残余挂账」的时序循环。
                             FluidStack moving = drained;
                             for (int k = 0; k < n && !moving.isEmpty(); k++) {
                                 long want = accept[k];
@@ -999,6 +1006,10 @@ public final class PipeTransferHandler {
                 parkedChemicalRetry(level, level.dimension(), srcContainerPos);
                 return false;
             }
+            // 按需拉取时序（同物品路径）：pass 开头先补投历史挂账、再清探测缓存——
+            // 使 SIMULATE 探测反映「清账后的真实容量」，消除「补投挤占 → EXECUTE 差量 → 残余挂账」循环。
+            parkedChemicalRetry(level, level.dimension(), srcContainerPos);
+            chemCapMap.clear();
             int n = 0;
             for (int di : dests) {
                 if (chemHandler(di) != null) {
@@ -1048,8 +1059,8 @@ public final class PipeTransferHandler {
                         ChemicalStack drained = src.extractChemical(totalAccepted, Action.EXECUTE);
                         if (!drained.isEmpty()) {
                             statChemExtracted += drained.getAmount();
-                            // t3 守恒修复：先补投本源上挂账的历史余量（不置 netMoved）。
-                            parkedChemicalRetry(level, dim, srcContainerPos);
+                            // 历史挂账补投已前移至 pass 开头（探测前清容量），此处不再补投——
+                            // 消除「探测后挤占 → EXECUTE 差量 → 残余挂账」的时序循环。
                             ChemicalStack moving = drained;
                             for (int k = 0; k < n && !moving.isEmpty(); k++) {
                                 long want = accept[k];
