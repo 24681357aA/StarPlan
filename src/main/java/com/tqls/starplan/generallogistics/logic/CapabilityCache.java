@@ -58,6 +58,15 @@ public final class CapabilityCache {
      */
     private static final Map<Long, Map<Integer, Boolean>> LAST_STATE = new ConcurrentHashMap<>();
 
+    /**
+     * R2：能力失效监听器的强引用表（{@code posKey → holder}）。
+     * <p>
+     * NeoForge 用 {@code WeakReference} 持有监听器，GL 必须自己强引用住，
+     * 否则监听器被 GC 回收后失效通知就断了。
+     * 与缓存同寿命：{@link #purgeChunk}/{@link #unloadLevel} 时同步移除。
+     */
+    private static final Map<Long, InvalidationHolder> INVALIDATION_HOLDERS = new ConcurrentHashMap<>();
+
     /** 由 {@code StarPlanConfig} 热重载时调用；关闭时顺带清空状态表避免残留。 */
     public static void setVerbose(boolean enabled) {
         verbose = enabled;
@@ -167,8 +176,80 @@ public final class CapabilityCache {
         traceAccess(pos, slot, facing, type, false, false);
         Object value = resolve(level, be, facing, type);
         faces[slot] = new CapEntry(be, value == null ? NO_CAP : value);
+        // R2：首次解析该位置时注册能力失效监听——BE 实例不变但能力变化
+        //（Mek 面配置后改 / AE2 网络激活状态切换 / 多方块成形）时精确清掉本位置条目，
+        // 避免 stale handler 或 stale NO_CAP 固化到下次 purgeAround。
+        ensureInvalidationListener(level, pos);
         observe(pos, slot, value != null, type, be);
         return value;
+    }
+
+    /**
+     * R2：为某位置注册一次能力失效监听。
+     * <p>
+     * NeoForge 的 {@code ServerLevel.registerCapabilityListener} 内部用
+     * {@link java.lang.ref.WeakReference} 持有监听器（{@code CapabilityListenerHolder.ListenerReference}），
+     * 所以必须由 GL 强引用住，否则会被 GC 回收导致监听失效——引用存放在 {@link #INVALIDATION_HOLDERS}。
+     * <p>
+     * 失效回调只清该位置的缓存条目（{@link #invalidatePos}），不动其他位置。
+     */
+    private static void ensureInvalidationListener(Level level, BlockPos pos) {
+        if (!(level instanceof net.minecraft.server.level.ServerLevel serverLevel)) {
+            return; // 客户端不注册
+        }
+        long posKey = pos.asLong();
+        if (INVALIDATION_HOLDERS.containsKey(posKey)) {
+            return; // 已注册
+        }
+        InvalidationHolder holder = new InvalidationHolder(level, pos);
+        if (INVALIDATION_HOLDERS.putIfAbsent(posKey, holder) != null) {
+            return; // 竞争失败，已有其他线程注册
+        }
+        try {
+            serverLevel.registerCapabilityListener(pos.immutable(), holder);
+        } catch (Throwable e) {
+            INVALIDATION_HOLDERS.remove(posKey);
+            ModLog.LOGGER.debug("[GL cap] register invalidation listener failed @{}: {}",
+                    pos.toShortString(), e.toString());
+        }
+    }
+
+    /**
+     * R2 监听器：失效时清掉该位置在 {@link #CACHE} 中的条目。
+     * <p>
+     * 返回 {@code true} 表示监听器希望继续接收后续失效通知（NeoForge 语义）。
+     */
+    private static final class InvalidationHolder
+            implements net.neoforged.neoforge.capabilities.ICapabilityInvalidationListener {
+        private final Level level;
+        private final BlockPos pos;
+
+        InvalidationHolder(Level level, BlockPos pos) {
+            this.level = level;
+            this.pos = pos;
+        }
+
+        @Override
+        public boolean onInvalidate() {
+            invalidatePos(level, pos);
+            return true; // 保持监听（方块可能反复失效/恢复）
+        }
+    }
+
+    /** 清掉某位置在所有类型/面上的缓存条目（保留 chunk 索引，不清整块）。 */
+    private static void invalidatePos(Level level, BlockPos pos) {
+        Map<Long, Map<Long, CapEntry[]>> dimCache = CACHE.get(level);
+        if (dimCache == null) {
+            return;
+        }
+        Map<Long, CapEntry[]> chunkCache = dimCache.get(chunkKey(pos));
+        if (chunkCache == null) {
+            return;
+        }
+        if (chunkCache.remove(pos.asLong()) != null && verbose) {
+            ModLog.LOGGER.debug("[GL cap] invalidated @{}", pos.toShortString());
+        }
+        LAST_STATE.remove(pos.asLong());
     }
 
     private static Object resolve(Level level, BlockEntity be, Direction facing, int type) {
@@ -206,10 +287,13 @@ public final class CapabilityCache {
         Map<Long, Map<Long, CapEntry[]>> dimCache = CACHE.get(level);
         if (dimCache != null) {
             Map<Long, CapEntry[]> removed = dimCache.remove(chunkPos);
-            if (verbose && removed != null) {
-                // R1：状态表与缓存同寿命，清缓存时一并清理，避免状态表随运行时长膨胀。
+            if (removed != null) {
                 for (Long posKey : removed.keySet()) {
+                    // R1：状态表与缓存同寿命，清缓存时一并清理，避免状态表随运行时长膨胀。
                     LAST_STATE.remove(posKey);
+                    // R2：监听器与缓存同寿命——条目没了，监听器也随之释放
+                    //（NeoForge 侧是 WeakReference，这里去掉强引用即可被 GC 回收）。
+                    INVALIDATION_HOLDERS.remove(posKey);
                 }
             }
             if (dimCache.isEmpty()) {
@@ -233,7 +317,15 @@ public final class CapabilityCache {
     }
 
     public static void unloadLevel(Level level) {
-        CACHE.remove(level);
+        Map<Long, Map<Long, CapEntry[]>> removed = CACHE.remove(level);
+        if (removed != null) {
+            for (Map<Long, CapEntry[]> chunkCache : removed.values()) {
+                for (Long posKey : chunkCache.keySet()) {
+                    LAST_STATE.remove(posKey);
+                    INVALIDATION_HOLDERS.remove(posKey); // R2：监听器强引用同步释放
+                }
+            }
+        }
     }
 
     private record CapEntry(BlockEntity be, Object handler) {
