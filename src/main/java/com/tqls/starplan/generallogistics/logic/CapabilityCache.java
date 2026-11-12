@@ -1,6 +1,7 @@
 package com.tqls.starplan.generallogistics.logic;
 
 import com.tqls.starplan.generallogistics.utils.GasUtils;
+import com.tqls.starplan.generallogistics.utils.ModLog;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ChunkPos;
@@ -36,6 +37,79 @@ public final class CapabilityCache {
     private static final int TYPES = 5;
     private static final Object NO_CAP = new Object();
     private static final Map<Level, Map<Long, Map<Long, CapEntry[]>>> CACHE = new ConcurrentHashMap<>();
+
+    /**
+     * R1 分级日志开关（默认关闭，零生产开销）。
+     * <p>
+     * 开启后输出解析与缓存的三级状态：
+     * <ul>
+     *   <li>{@code TRACE}：缓存命中 / 未命中（高频，需限频）；</li>
+     *   <li>{@code DEBUG}：解析结果变化（首次解析 / 从空变有 / 从有变空）；</li>
+     *   <li>{@code WARN}：解析抛异常（带 pos / face / type / BE 类名上下文）。</li>
+     * </ul>
+     * 由 {@code StarPlanConfig.DEBUG_FORCE_SELF_BAR}（配置键 {@code debug}）驱动，热重载生效。
+     */
+    private static volatile boolean verbose = false;
+
+    /**
+     * 上次观测到的解析状态（仅 verbose 开启时维护）：
+     * {@code pos → (faceIdx * TYPES + type) → 是否存在 handler}。
+     * 用于把"每 pass 都打"压成"状态变化才打"。
+     */
+    private static final Map<Long, Map<Integer, Boolean>> LAST_STATE = new ConcurrentHashMap<>();
+
+    /** 由 {@code StarPlanConfig} 热重载时调用；关闭时顺带清空状态表避免残留。 */
+    public static void setVerbose(boolean enabled) {
+        verbose = enabled;
+        if (!enabled) {
+            LAST_STATE.clear();
+        }
+    }
+
+    private static String typeName(int type) {
+        return switch (type) {
+            case TYPE_ITEM -> "item";
+            case TYPE_FLUID -> "fluid";
+            case TYPE_CHEMICAL -> "chemical";
+            case TYPE_ENERGY -> "energy";
+            case TYPE_LONG_ENERGY -> "longEnergy";
+            default -> "type" + type;
+        };
+    }
+
+    /**
+     * 缓存命中/未命中的 TRACE 输出，同样做状态变化限频：
+     * 只有"命中状态"（present/empty）与上次不同才打，避免每 pass 每槽刷屏。
+     */
+    private static void traceAccess(BlockPos pos, int slotKey, Direction facing, int type, boolean present, boolean hit) {
+        if (!verbose) {
+            return;
+        }
+        Map<Integer, Boolean> perPos = LAST_STATE.computeIfAbsent(pos.asLong(), k -> new ConcurrentHashMap<>());
+        Boolean prev = perPos.get(slotKey);
+        if (prev != null && prev == present) {
+            return; // 状态未变：不打
+        }
+        ModLog.LOGGER.trace("[GL cap] {} @{} face={} type={} -> {}",
+                hit ? "hit" : "miss", pos.toShortString(), facing, typeName(type), present ? "present" : "empty");
+    }
+
+    /** 记录一次观测；仅在 verbose 开启且状态发生变化时输出 DEBUG。 */
+    private static void observe(BlockPos pos, int slotKey, boolean present, int type, BlockEntity be) {
+        if (!verbose) {
+            return;
+        }
+        Map<Integer, Boolean> perPos = LAST_STATE.computeIfAbsent(pos.asLong(), k -> new ConcurrentHashMap<>());
+        Boolean prev = perPos.put(slotKey, present);
+        if (prev == null || prev != present) {
+            ModLog.LOGGER.debug("[GL cap] {} @{} type={} be={} (was {})",
+                    present ? "resolved" : "empty",
+                    pos.toShortString(),
+                    typeName(type),
+                    be == null ? "null" : be.getClass().getSimpleName(),
+                    prev == null ? "unobserved" : prev ? "present" : "empty");
+        }
+    }
 
     private CapabilityCache() {
     }
@@ -86,10 +160,14 @@ public final class CapabilityCache {
         CapEntry entry = faces[slot];
         BlockEntity be = level.getBlockEntity(pos);
         if (entry != null && entry.be() == be) {
-            return entry.handler() == NO_CAP ? null : entry.handler();
+            boolean present = entry.handler() != NO_CAP;
+            traceAccess(pos, slot, facing, type, present, true);
+            return present ? entry.handler() : null;
         }
+        traceAccess(pos, slot, facing, type, false, false);
         Object value = resolve(level, be, facing, type);
         faces[slot] = new CapEntry(be, value == null ? NO_CAP : value);
+        observe(pos, slot, value != null, type, be);
         return value;
     }
 
@@ -109,6 +187,10 @@ public final class CapabilityCache {
                 default -> null;
             };
         } catch (Throwable e) {
+            // R1：解析异常不再静默——带完整上下文打 WARN，便于定位"能力查询抛异常被吞"的场景。
+            ModLog.LOGGER.warn("[GL cap] resolve threw @{} face={} type={} be={}: {}",
+                    be.getBlockPos().toShortString(), facing, typeName(type),
+                    be.getClass().getName(), e.toString());
             return null;
         }
     }
@@ -123,7 +205,13 @@ public final class CapabilityCache {
         }
         Map<Long, Map<Long, CapEntry[]>> dimCache = CACHE.get(level);
         if (dimCache != null) {
-            dimCache.remove(chunkPos);
+            Map<Long, CapEntry[]> removed = dimCache.remove(chunkPos);
+            if (verbose && removed != null) {
+                // R1：状态表与缓存同寿命，清缓存时一并清理，避免状态表随运行时长膨胀。
+                for (Long posKey : removed.keySet()) {
+                    LAST_STATE.remove(posKey);
+                }
+            }
             if (dimCache.isEmpty()) {
                 CACHE.remove(level, dimCache);
             }

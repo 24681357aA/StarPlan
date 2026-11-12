@@ -189,6 +189,8 @@ public final class PipeTransferHandler {
         passSources = StarPlanConfig.PIPE_PASS_SOURCES.get();
         passBudget = StarPlanConfig.PIPE_PASS_BUDGET.get();
         bidirectionalFlag = StarPlanConfig.PIPE_BIDIRECTIONAL.get();
+        // R1：解析/缓存分级日志随 debug 开关热切换（关闭时清空状态表）。
+        CapabilityCache.setVerbose(StarPlanConfig.DEBUG_FORCE_SELF_BAR.get());
     }
 
     /** 抽取面目标集合是否含其它抽取面（true=旧玩法双向对抽，false=strict 只出不进）。 */

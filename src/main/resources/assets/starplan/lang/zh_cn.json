@@ -218,5 +218,7 @@
   "jade.starplan.fluid_entry": "流体：%s mB %s",
   "jade.starplan.gas_entry": "气体：%s mB %s",
   "jade.starplan.fluid_title": "液体：%s",
-  "jade.starplan.chem_title": "化学品：%s"
+  "jade.starplan.chem_title": "化学品：%s",
+  "config.jade.plugin_starplan.wireless_connector_tooltip": "无线连接器提示",
+  "config.jade.plugin_starplan.router_network_tooltip": "路由器网络提示"
 }
