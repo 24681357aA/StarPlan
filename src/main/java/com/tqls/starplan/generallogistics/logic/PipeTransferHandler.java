@@ -731,7 +731,10 @@ public final class PipeTransferHandler {
             }
             boolean moved = false;
             ResourceKey<Level> dim = level.dimension();
-            for (int slot = 0; slot < src.getSlots(); slot++) {
+            // 性能：源容器槽数取一次（Mek 的 getSlots() 每次调用都 new ArrayList）。
+            // 源侧只读不写（抽取在槽循环内按需执行），槽数在 pass 内稳定。
+            int srcSlots = src.getSlots();
+            for (int slot = 0; slot < srcSlots; slot++) {
                 ItemStack stack = src.getStackInSlot(slot);
                 if (!stack.isEmpty() && filter.matchesItem(stack)) {
                     int offset = mode == TRANSFER_ROUND_ROBIN ? rrOffset(n, srcTe) : 0;
@@ -748,7 +751,7 @@ public final class PipeTransferHandler {
                             if (handler == null) {
                                 continue;
                             }
-                            cap = probeItem(handler, stack);
+                            cap = probeItem(handler, stack, itemBudget);
                             caps[ci] = cap > 0L ? cap : CAP_BLOCKED;
                             if (cap <= 0L) {
                                 continue;
@@ -793,7 +796,7 @@ public final class PipeTransferHandler {
                                             caps[ci] = 0L;
                                         }
                                         if (inserted < want) {
-                                            long reProbe = probeItem(handler, stack);
+                                            long reProbe = probeItem(handler, stack, itemBudget);
                                             caps[ci] = reProbe > 0 ? reProbe : CAP_BLOCKED;
                                         }
                                     }
@@ -1158,8 +1161,20 @@ public final class PipeTransferHandler {
             return full.getAmount() - left.getAmount();
         }
 
-        private static long probeItem(IItemHandler handler, ItemStack stack) {
-            long probe = Math.min(Integer.MAX_VALUE, Math.max((long) stack.getCount() * 8L, 1024L));
+        /**
+         * 探测目标可收量（SIMULATE）。
+         * <p>
+         * 探针量 = min(源槽存量, 本轮剩余预算)：探针的目的只是「判断目标能收多少」，
+         * 塞超过「本轮最多可能搬运量」的数量没有任何信息增量。
+         * <p>
+         * 旧实现用 {@code max(源量×8, 1024)} 放大探针，实测（56 台工厂）出现
+         * {@code extracted=8192 inserted=192 returned=8000}——97% 的搬运与遍历是白做，
+         * 且每次 SIMULATE 都要遍历目标全槽（Mek 的 getSlots() 每次都重建 ArrayList）。
+         *
+         * @param budgetLimit 本轮剩余物品预算（&lt;=0 时按 1 处理，避免探针为 0 被误判 BLOCKED）
+         */
+        private static long probeItem(IItemHandler handler, ItemStack stack, int budgetLimit) {
+            long probe = Math.max(1L, Math.min((long) stack.getCount(), Math.max(1, budgetLimit)));
             ItemStack full = stack.copy();
             full.setCount((int) probe);
             ItemStack rest = insertInto(handler, full, true);
@@ -1176,7 +1191,10 @@ public final class PipeTransferHandler {
 
         private static ItemStack insertInto(IItemHandler handler, ItemStack stack, boolean simulate) {
             ItemStack s = stack.copy();
-            for (int slot = 0; slot < handler.getSlots() && !s.isEmpty(); slot++) {
+            // 性能：getSlots() 提到循环外——Mek 的 IMekanismInventory.getSlots() 每次调用都
+            // new ArrayList + addAll（jstack 实测 32/60 采样落点），循环条件里反复调用会放大分配量。
+            int slots = handler.getSlots();
+            for (int slot = 0; slot < slots && !s.isEmpty(); slot++) {
                 s = handler.insertItem(slot, s, simulate);
             }
             return s;

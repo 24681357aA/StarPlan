@@ -459,7 +459,10 @@ public class RouterTileEntity extends BlockEntity {
             if (h == null) {
                 return net.minecraft.world.item.ItemStack.EMPTY;
             }
-            for (int s = 0; s < h.getSlots(); s++) {
+            // 性能：getSlots() 在 Mek 侧每次调用都 new ArrayList + addAll（jstack 实测 32/60 采样落点），
+            // 循环条件里反复调用会把分配量放大到 N 倍——循环外取一次（tick 内槽数稳定）。
+            int slots = h.getSlots();
+            for (int s = 0; s < slots; s++) {
                 net.minecraft.world.item.ItemStack st = h.getStackInSlot(s);
                 if (!st.isEmpty()) {
                     return st;
@@ -488,7 +491,9 @@ public class RouterTileEntity extends BlockEntity {
                     if (h == null) continue;
                     int wantCount = Math.min(share, remaining.getCount());
                     net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
-                    for (int targetSlot = 0; targetSlot < h.getSlots() && !offer.isEmpty(); targetSlot++) {
+                    // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
+                    int targetSlots = h.getSlots();
+                    for (int targetSlot = 0; targetSlot < targetSlots && !offer.isEmpty(); targetSlot++) {
                         offer = h.insertItem(targetSlot, offer, simulate);
                     }
                     remaining.shrink(wantCount - offer.getCount());
@@ -503,7 +508,9 @@ public class RouterTileEntity extends BlockEntity {
                 if (w == null) continue;
                 IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
                 if (h == null) continue;
-                for (int targetSlot = 0; targetSlot < h.getSlots() && !remaining.isEmpty(); targetSlot++) {
+                // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
+                int seqSlots = h.getSlots();
+                for (int targetSlot = 0; targetSlot < seqSlots && !remaining.isEmpty(); targetSlot++) {
                     remaining = h.insertItem(targetSlot, remaining, simulate);
                 }
             }
@@ -540,7 +547,9 @@ public class RouterTileEntity extends BlockEntity {
             // 单一物品栈契约：跨槽只聚合同类（isSameItemSameComponents），异类跳过。
             // SIMULATE 与 EXECUTE 同构守恒：探测拿到的聚合量，EXECUTE 逐槽严格等量执行。
             net.minecraft.world.item.ItemStack template = net.minecraft.world.item.ItemStack.EMPTY;
-            for (int s = 0; s < h.getSlots() && template.isEmpty(); s++) {
+            // 性能：getSlots() 提到循环外，两遍结构共用同一槽数快照（Mek 每次调用都 new ArrayList）。
+            int slotCount = h.getSlots();
+            for (int s = 0; s < slotCount && template.isEmpty(); s++) {
                 net.minecraft.world.item.ItemStack probe = h.extractItem(s, 1, true);
                 if (!probe.isEmpty() && outputFilters[0].matchesItem(probe)) {
                     template = probe;
@@ -551,7 +560,7 @@ public class RouterTileEntity extends BlockEntity {
             }
             net.minecraft.world.item.ItemStack result = net.minecraft.world.item.ItemStack.EMPTY;
             int remaining = amount;
-            for (int s = 0; s < h.getSlots() && remaining > 0; s++) {
+            for (int s = 0; s < slotCount && remaining > 0; s++) {
                 net.minecraft.world.item.ItemStack cur = h.getStackInSlot(s);
                 if (cur.isEmpty() || !net.minecraft.world.item.ItemStack.isSameItemSameComponents(cur, template)) {
                     continue; // 空槽/非同类 → 跳过

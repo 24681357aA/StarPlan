@@ -94,7 +94,9 @@ public final class WirelessLedger {
 
     private static ItemStack insertIntoAll(IItemHandler dst, ItemStack stack) {
         ItemStack rest = stack.copy();
-        for (int slot = 0; slot < dst.getSlots() && !rest.isEmpty(); slot++) {
+        // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
+        int slots = dst.getSlots();
+        for (int slot = 0; slot < slots && !rest.isEmpty(); slot++) {
             rest = dst.insertItem(slot, rest, false);
         }
         return rest;

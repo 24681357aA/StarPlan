@@ -66,7 +66,9 @@ public final class WirelessManagerTransferHandler {
                     WirelessLedger.retryItems(pass.level, pass.level.dimension(), src.pos, -1);
                     continue;
                 }
-                for (int slot = 0; slot < srcHandler.getSlots(); ++slot) {
+                // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
+                int srcSlots = srcHandler.getSlots();
+                for (int slot = 0; slot < srcSlots; ++slot) {
                     ItemStack stack = srcHandler.getStackInSlot(slot);
                     if (!stack.isEmpty() && filter.matchesItem(stack)) {
                         int offset = cfg.transferMode == 0 ? rrOffset(n, cfg) : 0;
@@ -264,7 +266,9 @@ public final class WirelessManagerTransferHandler {
 
     private static ItemStack insertInto(IItemHandler handler, ItemStack stack, boolean simulate) {
         ItemStack s = stack.copy();
-        for (int slot = 0; slot < handler.getSlots() && !s.isEmpty(); ++slot) {
+        // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
+        int slots = handler.getSlots();
+        for (int slot = 0; slot < slots && !s.isEmpty(); ++slot) {
             s = handler.insertItem(slot, s, simulate);
         }
         return s;
