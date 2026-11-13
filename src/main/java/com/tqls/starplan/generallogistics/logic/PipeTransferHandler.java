@@ -51,10 +51,20 @@ public final class PipeTransferHandler {
     public static final int TRANSFER_NEAREST = 1;
     public static final int TRANSFER_FARTHEST = 2;
 
-    /** 步骤 4.3（X18）→ 问题4（P-4/决策 B）：每 pass 预算改配置驱动（volatile 快照，热重载）。 */
+    /** 步骤 4.3（X18）→ 问题4（P-4/决策 B）：每 pass 源数上限（volatile 快照，热重载）。 */
     private static volatile int passSources = 8;
-    private static volatile int passBudget = 64;
-    /** 缓存双向对抽开关（volatile 快照，与上两项同批 applyEngineConfig 刷新）。 */
+    /**
+     * 每 pass 时间预算（纳秒）：4ms = 单 tick（50ms）的 8%。
+     * <p>
+     * 替代原 {@code pipePassBudget}（数量预算）。为什么换：
+     * A+C 改造 + 聚合 handler 修复后，单次搬运量已由「目标真实空位」决定，
+     * 数量预算的「防探测失真」作用消失，只剩「防 TPS 尖峰」——时间才是正确度量。
+     * <p>
+     * 4ms 取值依据：56 台工厂实测单 pass 耗时约 2ms，留 2 倍余量；
+     * 巨型网络触顶后自动顺延下一 pass（不丢数据，只降吞吐）。
+     */
+    private static final long PASS_TIME_BUDGET_NS = 4_000_000L;
+    /** 缓存双向对抽开关（volatile 快照，与 passSources 同批 applyEngineConfig 刷新）。 */
     private static volatile boolean bidirectionalFlag = true;
 
     private static final long CAP_BLOCKED = -1L;
@@ -187,7 +197,7 @@ public final class PipeTransferHandler {
     /** 问题4（P-4 / 决策 B）：COMMON 配置快照应用（COMMON spec 在 mod loading 期已加载完成）。 */
     public static void applyEngineConfig() {
         passSources = StarPlanConfig.PIPE_PASS_SOURCES.get();
-        passBudget = StarPlanConfig.PIPE_PASS_BUDGET.get();
+        // 时间预算改造：pipePassBudget（数量预算）已删除，改为硬编码 PASS_TIME_BUDGET_NS。
         bidirectionalFlag = StarPlanConfig.PIPE_BIDIRECTIONAL.get();
         // R1：解析/缓存分级日志随 debug 开关热切换（关闭时清空状态表）。
         CapabilityCache.setVerbose(StarPlanConfig.DEBUG_FORCE_SELF_BAR.get());
@@ -352,13 +362,20 @@ public final class PipeTransferHandler {
     private static boolean runNetworkPass(Level level, BlockPos rootPos, CachedNetwork net) {
         NetworkGraph graph = net.graph;
         Pass pass = new Pass(level, graph);
-        // 步骤 4.3（X18）→ P-4：每 pass 预算——配置驱动（pipePassSources/pipePassBudget），
-        // 未跑完的源顺延下一 pass（idleWait 机制不变，预算防止巨型网络单 tick 尖峰）。
+        // P-4 → 时间预算改造：数量预算（pipePassBudget）已移除，改为硬编码时间预算。
+        // 语义：每 pass 最多跑 PASS_TIME_BUDGET_NS（4ms），超时则剩余源顺延下一 pass。
+        // 为什么用时间而非数量：A+C+聚合 handler 修复后，单次搬运量已由「目标真实空位」决定，
+        // 数量预算失去防失真作用，只剩「防 TPS 尖峰」一个用途——时间维度才是正确度量。
+        final long deadline = System.nanoTime() + PASS_TIME_BUDGET_NS;
+        // 每 pass 源数上限（保留）：保证多源轮转公平性，与时间预算正交。
         final int budgetSources = passSources;
         int startedAt = Math.floorMod(net.rrResume, Math.max(1, graph.sources.length));
         boolean moved = false;
         int ran = 0;
         for (int i = 0; i < graph.sources.length && ran < budgetSources; i++) {
+            if (System.nanoTime() > deadline) {
+                break; // 时间预算耗尽：剩余源顺延下一 pass（rrResume 游标继续）
+            }
             int pi = (startedAt + i) % graph.sources.length;
             SourcePlan plan = graph.sources[pi];
             // 步骤 4.2（X17）：异常隔离——每个源独立 try/catch(Throwable 非 Error)，
@@ -383,12 +400,14 @@ public final class PipeTransferHandler {
                         plan.conn().containerPos(), plan.conn().side(), t);
             }
         }
-        // 续跑游标：预算截断时下一 pass 从断点继续（对齐 rr 轮转语义）。
+        // 续跑游标：时间预算截断时下一 pass 从断点继续（对齐 rr 轮转语义）。
         net.rrResume = (startedAt + ran) % Math.max(1, graph.sources.length);
         // 步骤 4.3（X18）：moved 改净变化判定——extract 失败回源时（insertItem 回灌）
         // "extracted 非空"不代表净移动；Pass 记录 netMoved（插入成功且非回灌）才推进空闲退避。
         moved |= pass.netMoved;
-        net.idleWait = moved ? 4 : Math.min(40, net.idleWait + 8);
+        // 时间预算改造：超时也视为「繁忙」（不进入空闲退避），避免把大网络误判为无负载。
+        boolean timedOut = System.nanoTime() > deadline;
+        net.idleWait = (moved || timedOut) ? 4 : Math.min(40, net.idleWait + 8);
         net.nextRun = level.getGameTime() + net.idleWait;
         return moved;
     }
@@ -589,8 +608,16 @@ public final class PipeTransferHandler {
         final int[] active;
         /** 步骤 4.3（X18）：净移动标志——仅"插入成功"才置位（extract 失败回源不算）。 */
         boolean netMoved;
-        /** 步骤 4.3（X18）：本 pass 剩余物品预算（流体 mB/1000、化学按消耗量同折算）。 */
-        int itemBudget = passBudget;
+        /**
+         * 时间预算改造：本 pass 的截止时刻（{@link System#nanoTime()} 基准）。
+         * <p>
+         * 替代原 {@code itemBudget}（数量预算）。各 transferXxx 的槽/tank 循环开头检查
+         * {@code System.nanoTime() > deadline} 即跳出，剩余部分顺延下一 pass。
+         * 不再需要「流体 mB/1000、化学按消耗量折算」这类单位换算。
+         */
+        final long deadline;
+        /** 本 pass 起始时刻（用于统计耗时 elapsed）。 */
+        final long startedAt;
         // t3 守恒修复：pass 级对账计数（extracted = inserted + returned + parked + 账目净变化），
         // transferXxx 结束时打一条 debug，供实测定位"物品去哪了"。
         long statItemExtracted;
@@ -619,6 +646,19 @@ public final class PipeTransferHandler {
             int n = graph.conns.size();
             this.accept = new long[n];
             this.active = new int[n];
+            // 时间预算改造：pass 级 deadline（各 transferXxx 的循环开头检查）。
+            this.startedAt = System.nanoTime();
+            this.deadline = this.startedAt + PASS_TIME_BUDGET_NS;
+        }
+
+        /** 本 pass 已耗时（毫秒，保留 1 位小数），供日志观察是否触顶。 */
+        double elapsedMs() {
+            return (System.nanoTime() - startedAt) / 1_000_000.0;
+        }
+
+        /** 时间预算是否已耗尽（各 transferXxx 的槽/tank 循环开头调用）。 */
+        boolean timedOut() {
+            return System.nanoTime() > deadline;
         }
 
         IItemHandler itemHandler(int ci) {
@@ -681,8 +721,8 @@ public final class PipeTransferHandler {
         }
 
         boolean transferSource(PipeTileEntity srcTe, SourcePlan plan) {
-            // 步骤 4.3（X18）：pass 预算耗尽则本源顺延（返回 false，不动 idleWait 判定）。
-            if (itemBudget <= 0) {
+            // 时间预算改造：预算耗尽则本源顺延（返回 false，不动 idleWait 判定）。
+            if (timedOut()) {
                 return false;
             }
             int mask = srcTe.mediaMask();
@@ -695,13 +735,13 @@ public final class PipeTransferHandler {
                     moved |= transferItems(src, plan.conn().containerPos(), srcTe.filterFor(PipeTileEntity.MEDIA_ITEM), mode, dests, srcTe);
                 }
             }
-            if (itemBudget > 0 && (mask & PipeTileEntity.MEDIA_FLUID) != 0) {
+            if ((mask & PipeTileEntity.MEDIA_FLUID) != 0) {
                 IFluidHandler src = CapabilityCache.fluid(level, plan.conn().containerPos(), plan.conn().side().getOpposite());
                 if (src != null) {
                     moved |= transferFluids(src, plan.conn().containerPos(), srcTe.filterFor(PipeTileEntity.MEDIA_FLUID), mode, dests, srcTe);
                 }
             }
-            if (itemBudget > 0 && (mask & PipeTileEntity.MEDIA_CHEMICAL) != 0) {
+            if ((mask & PipeTileEntity.MEDIA_CHEMICAL) != 0) {
                 Object srcObj = CapabilityCache.chemical(level, plan.conn().containerPos(), plan.conn().side().getOpposite());
                 if (srcObj instanceof IChemicalHandler src) {
                     moved |= transferChemical(src, plan.conn().containerPos(), srcTe.filterFor(PipeTileEntity.MEDIA_CHEMICAL), mode, dests, srcTe);
@@ -735,6 +775,9 @@ public final class PipeTransferHandler {
             // 源侧只读不写（抽取在槽循环内按需执行），槽数在 pass 内稳定。
             int srcSlots = src.getSlots();
             for (int slot = 0; slot < srcSlots; slot++) {
+                if (timedOut()) {
+                    break; // 时间预算耗尽：本 pass 剩余源槽顺延下一 pass
+                }
                 ItemStack stack = src.getStackInSlot(slot);
                 if (!stack.isEmpty() && filter.matchesItem(stack)) {
                     int offset = mode == TRANSFER_ROUND_ROBIN ? rrOffset(n, srcTe) : 0;
@@ -751,7 +794,7 @@ public final class PipeTransferHandler {
                             if (handler == null) {
                                 continue;
                             }
-                            cap = probeItem(handler, stack, itemBudget);
+                            cap = probeItem(handler, stack);
                             caps[ci] = cap > 0L ? cap : CAP_BLOCKED;
                             if (cap <= 0L) {
                                 continue;
@@ -768,29 +811,15 @@ public final class PipeTransferHandler {
                         }
                     }
 
-                    // [临时诊断] 打印探测 cap 与分配结果——验证 C 改造（探针是否真与 budget 解耦）。
+                    // [临时诊断] 打印探测 cap 与分配结果（时间预算改造后不再有 budget 截断）。
                     if (ModLog.LOGGER.isDebugEnabled()) {
                         StringBuilder sb = new StringBuilder();
                         for (int k = 0; k < n; k++) {
                             if (k > 0) sb.append(',');
                             sb.append(caps[active[(k + offset) % n]]);
                         }
-                        ModLog.LOGGER.debug("[GL diag] probe caps=[{}] accepted={} budget={} srcCount={}",
-                                sb, totalAccepted, itemBudget, stack.getCount());
-                    }
-
-                    // C 改造：budget 在执行层截断（探测已与 budget 解耦，预算语义在此处生效）。
-                    // 分配总量超预算时按比例缩减各目标份额，保证「每 pass 最多搬 budget 个」。
-                    if (totalAccepted > itemBudget) {
-                        double scale = (double) itemBudget / (double) totalAccepted;
-                        long rescaled = 0L;
-                        for (int k = 0; k < n; k++) {
-                            if (accept[k] > 0L) {
-                                accept[k] = Math.max(1L, (long) (accept[k] * scale));
-                                rescaled += accept[k];
-                            }
-                        }
-                        totalAccepted = rescaled;
+                        ModLog.LOGGER.debug("[GL diag] probe caps=[{}] accepted={} elapsed={}ms srcCount={}",
+                                sb, totalAccepted, String.format("%.2f", elapsedMs()), stack.getCount());
                     }
 
                     if (totalAccepted > 0L) {
@@ -815,13 +844,12 @@ public final class PipeTransferHandler {
                                             moving.shrink(inserted);
                                             statItemInserted += inserted;
                                             netMoved = true; // 步骤 4.3：仅净插入计移动
-                                            itemBudget = Math.max(0, itemBudget - inserted);
                                             // T-F2：插入后缓存失效——下轮重新 SIMULATE 探测真实空余。
                                             // 此前做 caps-inserted 递减，缓存与真实空余脱节（几何递减一半的根因）。
                                             caps[ci] = 0L;
                                         }
                                         if (inserted < want) {
-                                            long reProbe = probeItem(handler, stack, itemBudget);
+                                            long reProbe = probeItem(handler, stack);
                                             caps[ci] = reProbe > 0 ? reProbe : CAP_BLOCKED;
                                         }
                                     }
@@ -843,7 +871,6 @@ public final class PipeTransferHandler {
                                             back = rest;
                                             statItemInserted += inserted;
                                             netMoved = true;
-                                            itemBudget = Math.max(0, itemBudget - inserted);
                                         }
                                     }
                                 }
@@ -878,9 +905,9 @@ public final class PipeTransferHandler {
                 }
             }
             if (statItemExtracted > 0) {
-                ModLog.LOGGER.debug("[GL] item pass @{}: extracted={} inserted={} returned={} parked={} budget={}",
+                ModLog.LOGGER.debug("[GL] item pass @{}: extracted={} inserted={} returned={} parked={} elapsed={}ms",
                         srcContainerPos.toShortString(), statItemExtracted, statItemInserted,
-                        statItemReturned, statItemParked, itemBudget);
+                        statItemReturned, statItemParked, String.format("%.2f", elapsedMs()));
             }
             return moved;
         }
@@ -907,6 +934,9 @@ public final class PipeTransferHandler {
             boolean moved = false;
             ResourceKey<Level> dim = level.dimension();
             for (int tank = 0; tank < src.getTanks(); tank++) {
+                if (timedOut()) {
+                    break; // 时间预算耗尽：本 pass 剩余 tank 顺延下一 pass
+                }
                 FluidStack stack = src.getFluidInTank(tank);
                 if (!stack.isEmpty() && filter.matchesFluid(stack)) {
                     int offset = mode == TRANSFER_ROUND_ROBIN ? rrOffset(n, srcTe) : 0;
@@ -961,7 +991,6 @@ public final class PipeTransferHandler {
                                             moving.shrink(filled);
                                             statFluidInserted += filled;
                                             netMoved = true; // 步骤 4.3：仅净插入计移动
-                                            itemBudget = Math.max(0, itemBudget - Math.max(1, filled / 1000));
                                             // T-F2：同物品——缓存失效，下轮重探真实空余。
                                             caps[ci] = 0L;
                                         }
@@ -986,7 +1015,6 @@ public final class PipeTransferHandler {
                                             back.shrink(filled);
                                             statFluidInserted += filled;
                                             netMoved = true;
-                                            itemBudget = Math.max(0, itemBudget - Math.max(1, filled / 1000));
                                         }
                                     }
                                 }
@@ -1021,9 +1049,9 @@ public final class PipeTransferHandler {
                 }
             }
             if (statFluidDrained > 0) {
-                ModLog.LOGGER.debug("[GL] fluid pass @{}: drained={} inserted={} returned={} parked={} budget={}",
+                ModLog.LOGGER.debug("[GL] fluid pass @{}: drained={} inserted={} returned={} parked={} elapsed={}ms",
                         srcContainerPos.toShortString(), statFluidDrained, statFluidInserted,
-                        statFluidReturned, statFluidParked, itemBudget);
+                        statFluidReturned, statFluidParked, String.format("%.2f", elapsedMs()));
             }
             return moved;
         }
@@ -1052,6 +1080,9 @@ public final class PipeTransferHandler {
             boolean moved = false;
             ResourceKey<Level> dim = level.dimension();
             for (int tank = 0; tank < src.getChemicalTanks(); tank++) {
+                if (timedOut()) {
+                    break; // 时间预算耗尽：本 pass 剩余 tank 顺延下一 pass
+                }
                 ChemicalStack stack = src.getChemicalInTank(tank);
                 if (!stack.isEmpty() && filter.matchesChemical(stack)) {
                     int offset = mode == TRANSFER_ROUND_ROBIN ? rrOffset(n, srcTe) : 0;
@@ -1107,7 +1138,6 @@ public final class PipeTransferHandler {
                                             moving.shrink(inserted);
                                             statChemInserted += inserted;
                                             netMoved = true; // 步骤 4.3：仅净插入计移动
-                                            itemBudget = Math.max(0, itemBudget - (int) Math.max(1, inserted / 1000));
                                             // T-F2：同物品——缓存失效，下轮重探真实空余。
                                             caps[ci] = 0L;
                                         }
@@ -1133,7 +1163,6 @@ public final class PipeTransferHandler {
                                             back = left;
                                             statChemInserted += inserted;
                                             netMoved = true;
-                                            itemBudget = Math.max(0, itemBudget - (int) Math.max(1, inserted / 1000));
                                         }
                                     }
                                 }
@@ -1169,9 +1198,9 @@ public final class PipeTransferHandler {
                 }
             }
             if (statChemExtracted > 0) {
-                ModLog.LOGGER.debug("[GL] chemical pass @{}: extracted={} inserted={} returned={} parked={} budget={}",
+                ModLog.LOGGER.debug("[GL] chemical pass @{}: extracted={} inserted={} returned={} parked={} elapsed={}ms",
                         srcContainerPos.toShortString(), statChemExtracted, statChemInserted,
-                        statChemReturned, statChemParked, itemBudget);
+                        statChemReturned, statChemParked, String.format("%.2f", elapsedMs()));
             }
             return moved;
         }
@@ -1220,7 +1249,7 @@ public final class PipeTransferHandler {
          *
          * @param budgetLimit 保留参数（调用方语义兼容），不影响探针量
          */
-        private static long probeItem(IItemHandler handler, ItemStack stack, int budgetLimit) {
+        private static long probeItem(IItemHandler handler, ItemStack stack) {
             long probe = Math.min((long) stack.getCount(), PROBE_CAP);
             if (probe <= 0L) {
                 return 0L;

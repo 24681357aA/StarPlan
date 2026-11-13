@@ -24,10 +24,11 @@ public class StarPlanConfig {
             .comment("Max extraction sources processed per pipe engine pass (round-robin resumes next pass). Legacy no-budget setup: 256.")
             .defineInRange("pipePassSources", 8, 1, 256);
 
-    /** 每 pass 物品预算（件）；流体按 1000mB/件折算、化学同数量级。 */
-    public static final ModConfigSpec.IntValue PIPE_PASS_BUDGET = BUILDER
-            .comment("Max items moved per pipe engine pass (fluids counted as 1000mB per item, chemicals equivalent). Legacy no-budget setup: 4096.")
-            .defineInRange("pipePassBudget", 64, 1, 4096);
+    // 时间预算改造（2026-11-13）：原 pipePassBudget（每 pass 物品数量上限）已移除。
+    // 原因：A+C 改造 + 聚合 handler 修复后，单次搬运量由「目标真实空位」决定，
+    // 数量预算失去防失真作用，只剩防 TPS 尖峰——改用硬编码 4ms 时间预算
+    // （PipeTransferHandler.PASS_TIME_BUDGET_NS），无需玩家调参。
+    // 老存档的 pipePassBudget 键会被 NeoForge 报「未知配置项」警告，不影响运行。
 
     // ---- 调试开关（COMMON 段）：控制自研能量条强制显示 ----
     /** true = 自研能量条恒显示（与 Mekanism 条并存，对比调试）；false = 正常策略（有 Mekanism 时仅显示 Mekanism 条，无 Mekanism 才用自研条）。 */
