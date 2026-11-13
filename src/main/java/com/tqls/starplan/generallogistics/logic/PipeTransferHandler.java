@@ -362,6 +362,8 @@ public final class PipeTransferHandler {
     private static boolean runNetworkPass(Level level, BlockPos rootPos, CachedNetwork net) {
         NetworkGraph graph = net.graph;
         Pass pass = new Pass(level, graph);
+        // 槽级续跑游标（槽位饥饿修复）：把上一 pass 的断点交给 Pass，本 pass 结束后写回。
+        pass.slotCursor = net.nextSlot;
         // P-4 → 时间预算改造：数量预算（pipePassBudget）已移除，改为硬编码时间预算。
         // 语义：每 pass 最多跑 PASS_TIME_BUDGET_NS（4ms），超时则剩余源顺延下一 pass。
         // 为什么用时间而非数量：A+C+聚合 handler 修复后，单次搬运量已由「目标真实空位」决定，
@@ -402,6 +404,8 @@ public final class PipeTransferHandler {
         }
         // 续跑游标：时间预算截断时下一 pass 从断点继续（对齐 rr 轮转语义）。
         net.rrResume = (startedAt + ran) % Math.max(1, graph.sources.length);
+        // 槽级续跑游标（槽位饥饿修复）：记录本 pass 停在哪个槽，下一 pass 从那里继续。
+        net.nextSlot = pass.slotCursor;
         // 步骤 4.3（X18）：moved 改净变化判定——extract 失败回源时（insertItem 回灌）
         // "extracted 非空"不代表净移动；Pass 记录 netMoved（插入成功且非回灌）才推进空闲退避。
         moved |= pass.netMoved;
@@ -576,6 +580,18 @@ public final class PipeTransferHandler {
         int idleWait = 4;
         /** 步骤 4.3：pass 预算续跑游标（下一 pass 起始源下标）。 */
         int rrResume;
+        /**
+         * 槽级续跑游标：下一 pass 从「源容器的第几个槽」开始遍历。
+         * <p>
+         * 背景（2026-11-13 槽位饥饿修复）：抽取侧 src 可能是聚合 handler（路由器，
+         * {@code getSlots()}=下游机器数，257 台时=257 槽），而时间预算的 break 在槽循环内。
+         * 若每次 pass 都从 slot 0 开始，4ms 只够处理前几个槽，
+         * <b>后面的槽永远轮不到 → 那些机器的产物永久堆积</b>。
+         * <p>
+         * 此游标记录断点，让下一 pass 从断点继续，环形覆盖所有槽。
+         * 与源级 {@link #rrResume} 同构。
+         */
+        int nextSlot;
 
         CachedNetwork(NetworkGraph graph) {
             this.graph = graph;
@@ -650,6 +666,54 @@ public final class PipeTransferHandler {
             this.startedAt = System.nanoTime();
             this.deadline = this.startedAt + PASS_TIME_BUDGET_NS;
         }
+
+        /**
+         * 目标 handler 槽数缓存（按 connection index）。
+         * <p>
+         * 性能动机（2026-11-13 实测）：单源耗时 4~6ms，其中大头是
+         * {@code insertInto} 每次调用都执行 {@code handler.getSlots()}——
+         * Mek 的 {@code IMekanismInventory.getSlots()} <b>每次调用都 new ArrayList + addAll</b>。
+         * 单源 27 槽 × 69 目标 × 2 次（探测+执行）= 3726 次重建。
+         * <p>
+         * 缓存后每 pass 每目标只取一次（69 次），降约 98%。
+         * <p>
+         * 安全性：pass 生命周期仅数毫秒，Mek 机器槽数在此期间不变
+         *（多方块成形/碎裂不会在毫秒内反复）；且 {@code caps[ci]=0} 失效机制
+         * 已保证「插入后重探」，槽数变化最坏情况是本次插入少塞，下一 pass 自然修正。
+         */
+        private int[] handlerSlots;
+        private boolean[] handlerSlotsKnown;
+
+        /** 取目标 handler 的槽数（pass 内缓存，首次调用时读取）。 */
+        int cachedSlots(int ci, IItemHandler h) {
+            if (handlerSlots == null) {
+                int n = graph.conns.size();
+                handlerSlots = new int[n];
+                handlerSlotsKnown = new boolean[n];
+            }
+            if (!handlerSlotsKnown[ci]) {
+                handlerSlots[ci] = h.getSlots();
+                handlerSlotsKnown[ci] = true;
+            }
+            return handlerSlots[ci];
+        }
+
+        /** 槽数缓存失效（目标 handler 换了实例时调用，如能力失效后重解析）。 */
+        void invalidateSlots(int ci) {
+            if (handlerSlotsKnown != null) {
+                handlerSlotsKnown[ci] = false;
+            }
+        }
+
+        /**
+         * 槽级续跑游标：下一 pass 应从「源容器的第几个槽」开始遍历。
+         * <p>
+         * 槽位饥饿修复（2026-11-13）：抽取侧 src 可能是聚合 handler（路由器，
+         * {@code getSlots()}=下游机器数），时间预算的 break 在槽循环内。
+         * 若每次 pass 都从 slot 0 开始，4ms 只够处理前几个槽，后面的槽永远轮不到
+         * → 那些机器的产物永久堆积。此游标让下一 pass 从断点继续，环形覆盖全部槽。
+         */
+        int slotCursor;
 
         /** 本 pass 已耗时（毫秒，保留 1 位小数），供日志观察是否触顶。 */
         double elapsedMs() {
@@ -774,9 +838,15 @@ public final class PipeTransferHandler {
             // 性能：源容器槽数取一次（Mek 的 getSlots() 每次调用都 new ArrayList）。
             // 源侧只读不写（抽取在槽循环内按需执行），槽数在 pass 内稳定。
             int srcSlots = src.getSlots();
-            for (int slot = 0; slot < srcSlots; slot++) {
+            // 槽位饥饿修复：环形遍历 + 断点续跑。
+            // 若 srcSlots 变化（如路由器下游机器增减），对游标取模保证合法。
+            int startSlot = srcSlots > 0 ? Math.floorMod(slotCursor, srcSlots) : 0;
+            for (int i = 0; i < srcSlots; i++) {
+                int slot = (startSlot + i) % srcSlots;
                 if (timedOut()) {
-                    break; // 时间预算耗尽：本 pass 剩余源槽顺延下一 pass
+                    // 时间预算耗尽：记录断点，下一 pass 从这里继续（而不是回到 slot 0）。
+                    slotCursor = slot;
+                    break;
                 }
                 ItemStack stack = src.getStackInSlot(slot);
                 if (!stack.isEmpty() && filter.matchesItem(stack)) {
@@ -794,7 +864,7 @@ public final class PipeTransferHandler {
                             if (handler == null) {
                                 continue;
                             }
-                            cap = probeItem(handler, stack);
+                            cap = probeItem(handler, stack, cachedSlots(ci, handler));
                             caps[ci] = cap > 0L ? cap : CAP_BLOCKED;
                             if (cap <= 0L) {
                                 continue;
@@ -838,7 +908,7 @@ public final class PipeTransferHandler {
                                     if (handler != null) {
                                         ItemStack part = moving.copy();
                                         part.setCount((int) Math.min(moving.getCount(), want));
-                                        ItemStack rest = insertInto(handler, part, false);
+                                        ItemStack rest = insertInto(handler, part, false, cachedSlots(ci, handler));
                                         int inserted = part.getCount() - rest.getCount();
                                         if (inserted > 0) {
                                             moving.shrink(inserted);
@@ -849,7 +919,7 @@ public final class PipeTransferHandler {
                                             caps[ci] = 0L;
                                         }
                                         if (inserted < want) {
-                                            long reProbe = probeItem(handler, stack);
+                                            long reProbe = probeItem(handler, stack, cachedSlots(ci, handler));
                                             caps[ci] = reProbe > 0 ? reProbe : CAP_BLOCKED;
                                         }
                                     }
@@ -865,7 +935,7 @@ public final class PipeTransferHandler {
                                     int ci = active[(k + offset) % n];
                                     IItemHandler handler = itemHandler(ci);
                                     if (handler != null) {
-                                        ItemStack rest = insertInto(handler, back, false);
+                                        ItemStack rest = insertInto(handler, back, false, cachedSlots(ci, handler));
                                         int inserted = back.getCount() - rest.getCount();
                                         if (inserted > 0) {
                                             back = rest;
@@ -904,6 +974,11 @@ public final class PipeTransferHandler {
                     }
                 }
             }
+            // 槽位饥饿修复：若本 pass 完整跑完（未超时 break），游标推进一格——
+            // 下一 pass 从下一个槽开始，避免每次都从同一位置起扫（轮转公平性）。
+            if (!timedOut() && srcSlots > 0) {
+                slotCursor = (startSlot + 1) % srcSlots;
+            }
             if (statItemExtracted > 0) {
                 ModLog.LOGGER.debug("[GL] item pass @{}: extracted={} inserted={} returned={} parked={} elapsed={}ms",
                         srcContainerPos.toShortString(), statItemExtracted, statItemInserted,
@@ -933,9 +1008,14 @@ public final class PipeTransferHandler {
             }
             boolean moved = false;
             ResourceKey<Level> dim = level.dimension();
-            for (int tank = 0; tank < src.getTanks(); tank++) {
+            // 槽位饥饿修复：流体 tank 同样环形遍历 + 断点续跑（与物品共用 slotCursor）。
+            int tankCount = src.getTanks();
+            int startTank = tankCount > 0 ? Math.floorMod(slotCursor, tankCount) : 0;
+            for (int ti = 0; ti < tankCount; ti++) {
+                int tank = (startTank + ti) % tankCount;
                 if (timedOut()) {
-                    break; // 时间预算耗尽：本 pass 剩余 tank 顺延下一 pass
+                    slotCursor = tank; // 记录断点
+                    break;
                 }
                 FluidStack stack = src.getFluidInTank(tank);
                 if (!stack.isEmpty() && filter.matchesFluid(stack)) {
@@ -1079,9 +1159,14 @@ public final class PipeTransferHandler {
             }
             boolean moved = false;
             ResourceKey<Level> dim = level.dimension();
-            for (int tank = 0; tank < src.getChemicalTanks(); tank++) {
+            // 槽位饥饿修复：气体 tank 同样环形遍历 + 断点续跑（与物品共用 slotCursor）。
+            int chemTankCount = src.getChemicalTanks();
+            int startChemTank = chemTankCount > 0 ? Math.floorMod(slotCursor, chemTankCount) : 0;
+            for (int ti = 0; ti < chemTankCount; ti++) {
+                int tank = (startChemTank + ti) % chemTankCount;
                 if (timedOut()) {
-                    break; // 时间预算耗尽：本 pass 剩余 tank 顺延下一 pass
+                    slotCursor = tank; // 记录断点
+                    break;
                 }
                 ChemicalStack stack = src.getChemicalInTank(tank);
                 if (!stack.isEmpty() && filter.matchesChemical(stack)) {
@@ -1249,14 +1334,21 @@ public final class PipeTransferHandler {
          *
          * @param budgetLimit 保留参数（调用方语义兼容），不影响探针量
          */
-        private static long probeItem(IItemHandler handler, ItemStack stack) {
+        /**
+         * 探测目标可收量（SIMULATE）。
+         * <p>
+         * 探针量 = {@code min(源槽存量, PROBE_CAP)}，与 budget 无关。
+         *
+         * @param slots 目标 handler 的槽数（由 {@link Pass#cachedSlots} 缓存，避免重复 getSlots）
+         */
+        private static long probeItem(IItemHandler handler, ItemStack stack, int slots) {
             long probe = Math.min((long) stack.getCount(), PROBE_CAP);
             if (probe <= 0L) {
                 return 0L;
             }
             ItemStack full = stack.copy();
             full.setCount((int) probe);
-            ItemStack rest = insertInto(handler, full, true);
+            ItemStack rest = insertInto(handler, full, true, slots);
             return probe - rest.getCount();
         }
 
@@ -1268,7 +1360,14 @@ public final class PipeTransferHandler {
             return handler.fill(copy, IFluidHandler.FluidAction.SIMULATE);
         }
 
-        private static ItemStack insertInto(IItemHandler handler, ItemStack stack, boolean simulate) {
+        /**
+         * 逐槽插入（聚合 handler 只调一次）。
+         *
+         * @param slots 目标槽数（由 {@link Pass#cachedSlots} 缓存传入）。
+         *              性能动机：Mek 的 {@code getSlots()} 每次调用都 new ArrayList + addAll，
+         *              单源 27 槽 × 69 目标 × 2 次 = 3726 次重建；缓存后每 pass 每目标只取一次。
+         */
+        private static ItemStack insertInto(IItemHandler handler, ItemStack stack, boolean simulate, int slots) {
             ItemStack s = stack.copy();
             // 聚合 handler（如 RouterItemHandler）：insertItem 忽略 slot、每次都对全部下游机器
             // 做完整探测+分配。若按 IItemHandler 惯例遍历 slot，会对同一目标重复执行 N 次
@@ -1277,9 +1376,6 @@ public final class PipeTransferHandler {
             if (handler instanceof com.tqls.starplan.generallogistics.api.AggregatedItemHandler) {
                 return handler.insertItem(0, s, simulate);
             }
-            // 性能：getSlots() 提到循环外——Mek 的 IMekanismInventory.getSlots() 每次调用都
-            // new ArrayList + addAll（jstack 实测 32/60 采样落点），循环条件里反复调用会放大分配量。
-            int slots = handler.getSlots();
             for (int slot = 0; slot < slots && !s.isEmpty(); slot++) {
                 s = handler.insertItem(slot, s, simulate);
             }
@@ -1349,7 +1445,8 @@ public final class PipeTransferHandler {
                 if (parked == null || parked.isEmpty()) {
                     continue;
                 }
-                ItemStack left = insertInto(dst, parked, false);
+                // 补投频率低（仅挂账存在时），槽数直接现取即可，不进 pass 缓存。
+                ItemStack left = insertInto(dst, parked, false, dst.getSlots());
                 int settled = parked.getCount() - left.getCount();
                 if (settled > 0) {
                     statItemParked -= settled;

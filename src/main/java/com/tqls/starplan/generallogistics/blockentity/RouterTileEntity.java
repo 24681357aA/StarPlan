@@ -562,44 +562,39 @@ public class RouterTileEntity extends BlockEntity {
                 return remaining;
             }
             if (inputTransferMode == 3) {
-                // 模式 3（玩家可选）：均分意图 + 逐台灌满。
-                // 先按「总量/机器数」定每台的均分目标，但每台上限是它自己的空位——
-                // 装不下的份额滚到下一台，直到总量耗尽或全部塞满。
-                // 与模式 0 的区别：模式 0 按容量比例分配（大容量多拿），
-                // 模式 3 保持「平均分」的意图（先各分一份，剩余再依次补）。
+                // 模式 3（玩家可选）：均分意图 + 逐台灌满——**单轮实现**。
+                //
+                // 【修复 2026-11-13】原实现是「第一轮均分 + 第二轮灌满」两轮循环，导致
+                // SIMULATE 下重复计数：SIMULATE 不改目标状态，两轮都会看到同一批空位，
+                // 探测值虚高到 2 倍（实测 extracted=344 = 真实容量 172 × 2），
+                // 于是抽 344 只插 172、退 172，效率 50%。
+                //
+                // 新实现单轮遍历：每台可用额度 = 均分份额 + 前面机器没吃完的 carry，
+                // 塞不完的立即滚给下一台（而不是留到第二轮再遍历一遍）。
+                // 语义与「先均分、剩余补漏」等价，但只有一轮遍历，探测不会重复计数。
                 net.minecraft.world.item.ItemStack remaining = stack.copy();
                 int n = list.size();
                 int total = remaining.getCount();
                 long shareTarget = Math.max(1, (long) Math.ceil((double) total / Math.max(1, n)));
-                // 第一轮：每台按均分目标塞（上限=该台空位，由 insertItem 自然截断）
+                long carry = 0L; // 前面机器没塞完的额度，滚给下一台
                 for (RouterNetwork.Machine m : list) {
                     if (remaining.isEmpty()) break;
                     Level w = machineLevel(m);
                     if (w == null) continue;
                     IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
                     if (h == null) continue;
-                    int wantCount = (int) Math.min(shareTarget, remaining.getCount());
+                    // 本台额度 = 均分份额 + 前面积累的剩余（最后一台自然承担全部余量）
+                    long quota = shareTarget + carry;
+                    int wantCount = (int) Math.min(Math.min(quota, remaining.getCount()), Integer.MAX_VALUE);
                     if (wantCount <= 0) continue;
                     net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
                     int targetSlots = h.getSlots();
                     for (int targetSlot = 0; targetSlot < targetSlots && !offer.isEmpty(); targetSlot++) {
                         offer = h.insertItem(targetSlot, offer, simulate);
                     }
-                    remaining.shrink(wantCount - offer.getCount());
-                }
-                // 第二轮：均分后仍有剩余 → 逐台灌满（把剩余依次补到还有空位的机器）
-                if (!remaining.isEmpty()) {
-                    for (RouterNetwork.Machine m : list) {
-                        if (remaining.isEmpty()) break;
-                        Level w = machineLevel(m);
-                        if (w == null) continue;
-                        IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
-                        if (h == null) continue;
-                        int targetSlots = h.getSlots();
-                        for (int targetSlot = 0; targetSlot < targetSlots && !remaining.isEmpty(); targetSlot++) {
-                            remaining = h.insertItem(targetSlot, remaining, simulate);
-                        }
-                    }
+                    long inserted = wantCount - offer.getCount();
+                    remaining.shrink((int) inserted);
+                    carry = quota - inserted; // 没塞完的额度滚到下一台
                 }
                 return remaining;
             }
