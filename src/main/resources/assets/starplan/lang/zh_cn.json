@@ -110,6 +110,7 @@
   "gui.general_logistics.mode.round_robin": "均分",
   "gui.general_logistics.mode.nearest": "最近优先",
   "gui.general_logistics.mode.farthest": "最远优先",
+  "gui.general_logistics.mode.balanced_fill": "均分+灌满",
   "gui.general_logistics.target": "所接方块",
   "gui.general_logistics.extract": "抽出 · %s",
   "gui.general_logistics.side.north": "北",

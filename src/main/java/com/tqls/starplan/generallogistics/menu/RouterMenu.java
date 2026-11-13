@@ -123,8 +123,15 @@ public class RouterMenu extends AbstractContainerMenu {
         return dir * 3 + type;
     }
 
+    /**
+     * 传输模式取值范围：0=均分（按容量比例）、1=最近优先、2=最远优先、3=均分意图+逐台灌满。
+     * <p>
+     * 模式 3 语义：先按「总量/机器数」定均分目标，但每台的上限是它自己的空位——
+     * 装不下的份额滚到下一台，直到所有机器塞满或总量耗尽。
+     * 与模式 0 的区别：模式 0 按容量比例分配（大容量多拿），模式 3 保持均分意图（先平均分，剩余滚落）。
+     */
     private static int clampMode(int m) {
-        return Math.max(0, Math.min(2, m));
+        return Math.max(0, Math.min(3, m));
     }
 
     /** 从子表装载视图现值（缺键 = PipeFilter 默认）。 */
@@ -186,6 +193,11 @@ public class RouterMenu extends AbstractContainerMenu {
     public int getFilterType() { return type; }
     public int getInputTransferMode() { return inputTransferMode; }
     public int getOutputTransferMode() { return outputTransferMode; }
+
+    /** 当前方向视图对应的传输模式（GUI 按钮读写用，与 {@link #setTransferMode} 对称）。 */
+    public int getTransferMode() {
+        return direction == 0 ? inputTransferMode : outputTransferMode;
+    }
     public int getFilterMode() { return current.filterMode; }
     public boolean isBlacklist() { return current.blacklist; }
     public boolean isIgnoreNbt() { return current.ignoreNbt; }

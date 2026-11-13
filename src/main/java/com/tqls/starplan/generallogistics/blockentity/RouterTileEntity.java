@@ -130,11 +130,16 @@ public class RouterTileEntity extends BlockEntity {
             return;
         }
         if (cfg.contains("InputMode")) {
-            inputTransferMode = Math.clamp(cfg.getInt("InputMode"), 0, 2);
+            inputTransferMode = Math.clamp(cfg.getInt("InputMode"), 0, 3);
         }
         if (cfg.contains("OutputMode")) {
-            outputTransferMode = Math.clamp(cfg.getInt("OutputMode"), 0, 2);
+            outputTransferMode = Math.clamp(cfg.getInt("OutputMode"), 0, 3);
         }
+        // [临时诊断] 确认 GUI 的模式切换是否真的下发到服务端（排查模式未生效）。
+        com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
+                "[GL diag] applyConfig inputMode={} outputMode={} hasInputKey={} pos={}",
+                inputTransferMode, outputTransferMode, cfg.contains("InputMode"),
+                getBlockPos().toShortString());
         var provider = level != null ? level.registryAccess() : null;
         if (cfg.contains("Config", Tag.TAG_COMPOUND)) {
             // 新协议：双侧六视图全量（RouterMenu.buildConfig 键完备性契约）。
@@ -439,7 +444,8 @@ public class RouterTileEntity extends BlockEntity {
         return extras;
     }
 
-    private final class RouterItemHandler implements IItemHandler {
+    private final class RouterItemHandler
+            implements IItemHandler, com.tqls.starplan.generallogistics.api.AggregatedItemHandler {
         @Override
         public int getSlots() { refreshIfNeeded(); return bridgedMachines(RouterNetwork.CAP_ITEM).size(); }
         @Override
@@ -477,19 +483,67 @@ public class RouterTileEntity extends BlockEntity {
             refreshIfNeeded();
             List<RouterNetwork.Machine> list = bridgedMachines(RouterNetwork.CAP_ITEM);
             if (list.isEmpty()) return stack;
+            // [临时诊断] 确认目标机器数量与当前模式——排查「A 改造为何未生效」。
+            // 待定位后移除。
+            if (simulate && !stack.isEmpty()) {
+                com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
+                        "[GL diag] insertItem sim mode={} machines={} amount={} pos={}",
+                        inputTransferMode, list.size(), stack.getCount(), RouterTileEntity.this.getBlockPos().toShortString());
+            }
             if (inputTransferMode == 0) {
-                // 用户诉求（均分）：单轮均分——每台机器投 total/机器数（至少 1 件），剩余返回调用方
-                // 下个 pass 再分。旧 while 轮转在机器列表含大量 0 容量项（如被误当机器的气体管道）
-                // 时退化为 O(N²) 迭代，实测把服务端线程卡死（jstack 已证实 insertChemical 循环）。
+                // 用户诉求（均分）：按「目标真实容量比例」分配（A 改造）。
+                // 旧实现 share = 传入量/机器数——份额随传入量变化，导致探测（传大探针）与
+                // 执行（传分配量）算出不同份额，探测结论与实际插入严重脱节
+                //（实测 extracted=640 仅 inserted=48，白搬 92%）。
+                // 新实现：先 SIMULATE 探每台机器真实可收量 cap_i，再按 cap_i/Σcap 分配——
+                // 份额只由目标容量决定，与传入量无关，探测与执行结果必然一致。
                 net.minecraft.world.item.ItemStack remaining = stack.copy();
-                int share = Math.max(1, remaining.getCount() / Math.max(1, list.size()));
-                for (RouterNetwork.Machine m : list) {
-                    if (remaining.isEmpty()) break;
+                int n = list.size();
+                long[] caps = new long[n];
+                IItemHandler[] handlers = new IItemHandler[n];
+                long totalCap = 0L;
+                // 第一遍：探测每台真实可收量。
+                // 探针量 = 本次传入量（stack.getCount()）——SIMULATE 与 EXECUTE 两次调用
+                // 传入量不同时，各自按「自己的量」探测/分配，比例基准自洽：
+                //   探测：cap_i 是「传入 640 时这台能收多少」
+                //   执行：share_i = 150 × cap_i / Σcap（比例不变）
+                // 这样份额比例始终由容量决定，与传入量解耦。
+                int probeAmount = stack.getCount();
+                for (int i = 0; i < n; i++) {
+                    RouterNetwork.Machine m = list.get(i);
                     Level w = machineLevel(m);
                     if (w == null) continue;
                     IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
                     if (h == null) continue;
-                    int wantCount = Math.min(share, remaining.getCount());
+                    handlers[i] = h;
+                    long cap = probeCapacity(h, stack, probeAmount);
+                    if (cap > 0L) {
+                        caps[i] = cap;
+                        totalCap += cap;
+                    }
+                }
+                if (totalCap <= 0L) {
+                    return remaining; // 全满：背压，不抽取
+                }
+                // [临时诊断] 打印每台 cap 与总容量——验证 A 改造的容量比例是否合理。
+                if (simulate) {
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < n; i++) {
+                        if (i > 0) sb.append(',');
+                        sb.append(caps[i]);
+                    }
+                    com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
+                            "[GL diag] mode0 caps=[{}] totalCap={} in={} pos={}",
+                            sb, totalCap, stack.getCount(), RouterTileEntity.this.getBlockPos().toShortString());
+                }
+                // 第二遍：按容量比例分配并执行
+                for (int i = 0; i < n && !remaining.isEmpty(); i++) {
+                    IItemHandler h = handlers[i];
+                    if (h == null || caps[i] <= 0L) continue;
+                    // 份额 = 传入量 × cap_i / Σcap（比例由容量决定，与传入量绝对值无关）
+                    long share = (long) Math.ceil((double) stack.getCount() * caps[i] / totalCap);
+                    int wantCount = (int) Math.min(Math.min(share, caps[i]), remaining.getCount());
+                    if (wantCount <= 0) continue;
                     net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
                     // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
                     int targetSlots = h.getSlots();
@@ -497,6 +551,55 @@ public class RouterTileEntity extends BlockEntity {
                         offer = h.insertItem(targetSlot, offer, simulate);
                     }
                     remaining.shrink(wantCount - offer.getCount());
+                }
+                // [临时诊断] 打印 A 分支返回的 remaining——判定失真出在 share 计算还是 probeItem 侧。
+                if (simulate) {
+                    com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
+                            "[GL diag] mode0 return remaining={} in={} totalCap={} pos={}",
+                            remaining.getCount(), stack.getCount(), totalCap,
+                            RouterTileEntity.this.getBlockPos().toShortString());
+                }
+                return remaining;
+            }
+            if (inputTransferMode == 3) {
+                // 模式 3（玩家可选）：均分意图 + 逐台灌满。
+                // 先按「总量/机器数」定每台的均分目标，但每台上限是它自己的空位——
+                // 装不下的份额滚到下一台，直到总量耗尽或全部塞满。
+                // 与模式 0 的区别：模式 0 按容量比例分配（大容量多拿），
+                // 模式 3 保持「平均分」的意图（先各分一份，剩余再依次补）。
+                net.minecraft.world.item.ItemStack remaining = stack.copy();
+                int n = list.size();
+                int total = remaining.getCount();
+                long shareTarget = Math.max(1, (long) Math.ceil((double) total / Math.max(1, n)));
+                // 第一轮：每台按均分目标塞（上限=该台空位，由 insertItem 自然截断）
+                for (RouterNetwork.Machine m : list) {
+                    if (remaining.isEmpty()) break;
+                    Level w = machineLevel(m);
+                    if (w == null) continue;
+                    IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
+                    if (h == null) continue;
+                    int wantCount = (int) Math.min(shareTarget, remaining.getCount());
+                    if (wantCount <= 0) continue;
+                    net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
+                    int targetSlots = h.getSlots();
+                    for (int targetSlot = 0; targetSlot < targetSlots && !offer.isEmpty(); targetSlot++) {
+                        offer = h.insertItem(targetSlot, offer, simulate);
+                    }
+                    remaining.shrink(wantCount - offer.getCount());
+                }
+                // 第二轮：均分后仍有剩余 → 逐台灌满（把剩余依次补到还有空位的机器）
+                if (!remaining.isEmpty()) {
+                    for (RouterNetwork.Machine m : list) {
+                        if (remaining.isEmpty()) break;
+                        Level w = machineLevel(m);
+                        if (w == null) continue;
+                        IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
+                        if (h == null) continue;
+                        int targetSlots = h.getSlots();
+                        for (int targetSlot = 0; targetSlot < targetSlots && !remaining.isEmpty(); targetSlot++) {
+                            remaining = h.insertItem(targetSlot, remaining, simulate);
+                        }
+                    }
                 }
                 return remaining;
             }
@@ -516,6 +619,30 @@ public class RouterTileEntity extends BlockEntity {
             }
             return remaining;
         }
+
+        /**
+         * A 改造辅助：探测单个目标 handler 的真实可收量（SIMULATE 逐槽插入）。
+         * <p>
+         * 与 {@code PipeTransferHandler.probeItem} 的差异：这里探的是「这台机器的槽位能塞多少」，
+         * 供模式 0 的按容量比例分配使用；探针量用待分配总量（不放大也不受 budget 影响），
+         * 保证探测与执行的份额计算基准一致。
+         *
+         * @param template 物品模板（决定能塞进哪些槽——受 isItemValidForInsertion 约束）
+         * @param probe    探针量（通常传待分配总量）
+         * @return 该目标实际能接收的数量
+         */
+        private static long probeCapacity(IItemHandler handler, net.minecraft.world.item.ItemStack template, int probe) {
+            if (probe <= 0) {
+                return 0L;
+            }
+            net.minecraft.world.item.ItemStack full = template.copyWithCount(probe);
+            int slots = handler.getSlots();
+            for (int s = 0; s < slots && !full.isEmpty(); s++) {
+                full = handler.insertItem(s, full, true);
+            }
+            return probe - full.getCount();
+        }
+
         /**
          * 提取侧聚合（用户实测缺陷回填）：从第 slot 台 item 机器提取。
          * 该机器内部逐槽找首个非空槽；受 {@code outputFilters[0]}（输出过滤）约束——

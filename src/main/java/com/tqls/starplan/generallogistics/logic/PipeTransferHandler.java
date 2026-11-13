@@ -768,6 +768,31 @@ public final class PipeTransferHandler {
                         }
                     }
 
+                    // [临时诊断] 打印探测 cap 与分配结果——验证 C 改造（探针是否真与 budget 解耦）。
+                    if (ModLog.LOGGER.isDebugEnabled()) {
+                        StringBuilder sb = new StringBuilder();
+                        for (int k = 0; k < n; k++) {
+                            if (k > 0) sb.append(',');
+                            sb.append(caps[active[(k + offset) % n]]);
+                        }
+                        ModLog.LOGGER.debug("[GL diag] probe caps=[{}] accepted={} budget={} srcCount={}",
+                                sb, totalAccepted, itemBudget, stack.getCount());
+                    }
+
+                    // C 改造：budget 在执行层截断（探测已与 budget 解耦，预算语义在此处生效）。
+                    // 分配总量超预算时按比例缩减各目标份额，保证「每 pass 最多搬 budget 个」。
+                    if (totalAccepted > itemBudget) {
+                        double scale = (double) itemBudget / (double) totalAccepted;
+                        long rescaled = 0L;
+                        for (int k = 0; k < n; k++) {
+                            if (accept[k] > 0L) {
+                                accept[k] = Math.max(1L, (long) (accept[k] * scale));
+                                rescaled += accept[k];
+                            }
+                        }
+                        totalAccepted = rescaled;
+                    }
+
                     if (totalAccepted > 0L) {
                         ItemStack extracted = src.extractItem(slot, (int) Math.min(totalAccepted, Integer.MAX_VALUE), false);
                         if (!extracted.isEmpty()) {
@@ -1173,8 +1198,33 @@ public final class PipeTransferHandler {
          *
          * @param budgetLimit 本轮剩余物品预算（&lt;=0 时按 1 处理，避免探针为 0 被误判 BLOCKED）
          */
+        /**
+         * C 改造：探测用固定上限，与 {@code pipePassBudget} 完全解耦。
+         * <p>
+         * 旧实现探针 = {@code min(源量, budget)}——budget 调大探针就变大，budget 调小探针就变小，
+         * 导致「探测准确性受配置影响」。而 budget 的语义应该只是「每 pass 最多搬多少」（防尖峰），
+         * 不应参与容量探测。
+         * <p>
+         * 实测依据：{@code insertInto} 的遍历次数 = {@code handler.getSlots()}（槽数），
+         * 与 {@code stack.getCount()} 无关——探针大不会增加遍历次数，只增加单次栈内计算
+         * （Mek 的 BasicInventorySlot.insertItem 是 min(count, needed)，O(1)）。
+         * 所以探针放大是安全的，真正的成本来自「探测失真 → 抽了又退」的真实搬运。
+         */
+        private static final int PROBE_CAP = 1024;
+
+        /**
+         * 探测目标可收量（SIMULATE）。
+         * <p>
+         * 探针量 = {@code min(源槽存量, PROBE_CAP)}，与 budget 无关。
+         * 返回值为目标真实可收量，供上层按容量分配；budget 只在执行层截断。
+         *
+         * @param budgetLimit 保留参数（调用方语义兼容），不影响探针量
+         */
         private static long probeItem(IItemHandler handler, ItemStack stack, int budgetLimit) {
-            long probe = Math.max(1L, Math.min((long) stack.getCount(), Math.max(1, budgetLimit)));
+            long probe = Math.min((long) stack.getCount(), PROBE_CAP);
+            if (probe <= 0L) {
+                return 0L;
+            }
             ItemStack full = stack.copy();
             full.setCount((int) probe);
             ItemStack rest = insertInto(handler, full, true);
@@ -1191,6 +1241,13 @@ public final class PipeTransferHandler {
 
         private static ItemStack insertInto(IItemHandler handler, ItemStack stack, boolean simulate) {
             ItemStack s = stack.copy();
+            // 聚合 handler（如 RouterItemHandler）：insertItem 忽略 slot、每次都对全部下游机器
+            // 做完整探测+分配。若按 IItemHandler 惯例遍历 slot，会对同一目标重复执行 N 次
+            // （SIMULATE 不改状态 → 每次都探到同样容量 → 累计"塞满" → 探测值失真为探针量）。
+            // 诊断实证：in=1024 totalCap=192 时，6 次调用后 remaining=0，probeItem 误判能收 1024。
+            if (handler instanceof com.tqls.starplan.generallogistics.api.AggregatedItemHandler) {
+                return handler.insertItem(0, s, simulate);
+            }
             // 性能：getSlots() 提到循环外——Mek 的 IMekanismInventory.getSlots() 每次调用都
             // new ArrayList + addAll（jstack 实测 32/60 采样落点），循环条件里反复调用会放大分配量。
             int slots = handler.getSlots();

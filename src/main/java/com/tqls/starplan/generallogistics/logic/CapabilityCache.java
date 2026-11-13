@@ -170,12 +170,25 @@ public final class CapabilityCache {
         BlockEntity be = level.getBlockEntity(pos);
         if (entry != null && entry.be() == be) {
             boolean present = entry.handler() != NO_CAP;
-            traceAccess(pos, slot, facing, type, present, true);
-            return present ? entry.handler() : null;
+            if (present) {
+                traceAccess(pos, slot, facing, type, true, true);
+                return entry.handler();
+            }
+            // R5：NO_CAP 条目——超过重探间隔才允许重解析，避免「首次查询失败永久固化」。
+            // 未到间隔直接返回 null（保持缓存收益，不每 pass 重探）。
+            long now = level.getGameTime();
+            if (now - entry.resolvedAt() < NO_CAP_RETRY_TICKS) {
+                traceAccess(pos, slot, facing, type, false, true);
+                return null;
+            }
+            if (verbose) {
+                ModLog.LOGGER.trace("[GL cap] retry empty @{} face={} type={} (age {}t)",
+                        pos.toShortString(), facing, typeName(type), now - entry.resolvedAt());
+            }
         }
         traceAccess(pos, slot, facing, type, false, false);
         Object value = resolve(level, be, facing, type);
-        faces[slot] = new CapEntry(be, value == null ? NO_CAP : value);
+        faces[slot] = new CapEntry(be, value == null ? NO_CAP : value, level.getGameTime());
         // R2：首次解析该位置时注册能力失效监听——BE 实例不变但能力变化
         //（Mek 面配置后改 / AE2 网络激活状态切换 / 多方块成形）时精确清掉本位置条目，
         // 避免 stale handler 或 stale NO_CAP 固化到下次 purgeAround。
@@ -328,6 +341,18 @@ public final class CapabilityCache {
         }
     }
 
-    private record CapEntry(BlockEntity be, Object handler) {
+    /**
+     * R5：{@code NO_CAP} 条目的重探间隔（tick）。
+     * <p>
+     * 背景：{@code NO_CAP} 在 BE 实例不变时会一直命中——若首次查询时能力尚未就绪
+     * （Mek 多方块未成形 / AE2 网络未激活 / 机器刚放置），该位置会一直不可传输，
+     * 直到下次 {@link #purgeAround}（结构变更）或 R2 的失效通知。
+     * <p>
+     * 折衷：保留 NO_CAP 缓存（避免每 pass 重探），但超过本间隔后允许重探一次——
+     * 兼顾性能与「能力恢复可被发现」。200 tick = 10 秒。
+     */
+    private static final long NO_CAP_RETRY_TICKS = 200L;
+
+    private record CapEntry(BlockEntity be, Object handler, long resolvedAt) {
     }
 }

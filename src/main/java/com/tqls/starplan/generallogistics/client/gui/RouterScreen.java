@@ -34,6 +34,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
     private Button typeButton;
     private Button modeButton;
     private Button blacklistButton;
+    private Button transferModeButton;
     private net.minecraft.client.gui.components.EditBox tagInput;
     private int editingIndex = -1;
 
@@ -88,9 +89,29 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                 }).bounds(this.leftPos + 72, this.topPos + 86, 60, 11).build();
         this.addRenderableWidget(this.blacklistButton);
 
+        // 传输模式按钮（4 态循环）：均分(按容量比例) / 最近优先 / 最远优先 / 均分+逐台灌满。
+        // 此前模式只能通过配置文件改（InputMode/OutputMode），玩家无法在 GUI 调整——此按钮补上入口。
+        this.transferModeButton = Button.builder(
+                Component.translatable(transferModeKey(this.menu.getTransferMode())),
+                b -> {
+                    this.menu.setTransferMode((this.menu.getTransferMode() + 1) % 4);
+                    refreshControlLabels();
+                }).bounds(this.leftPos + 8, this.topPos + 98, 124, 11).build();
+        this.addRenderableWidget(this.transferModeButton);
+
         // P-7c：tag 编辑基建（与 PipeScreen/UniversalPipeScreen 同款）。
         this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos, () -> this.menu.getFilterMode() == 1, 99);
         this.addRenderableWidget(this.tagInput);
+    }
+
+    /** 传输模式 → 语言键（4 态）。 */
+    private static String transferModeKey(int mode) {
+        return switch (mode) {
+            case 1 -> "gui.general_logistics.mode.nearest";
+            case 2 -> "gui.general_logistics.mode.farthest";
+            case 3 -> "gui.general_logistics.mode.balanced_fill";
+            default -> "gui.general_logistics.mode.round_robin";
+        };
     }
 
     private static String typeKey(int type) {
@@ -110,6 +131,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                 ? "gui.general_logistics.filter_mode.list" : "gui.general_logistics.filter_mode.tag"));
         this.blacklistButton.setMessage(Component.translatable(this.menu.isBlacklist()
                 ? "gui.general_logistics.blacklist" : "gui.general_logistics.whitelist"));
+        this.transferModeButton.setMessage(Component.translatable(transferModeKey(this.menu.getTransferMode())));
         // 视图切换后 EditBox 显隐按新视图 filterMode 双开关同步，输入与编辑态清空。
         GLTagEditor.syncVisible(this.tagInput, this.menu.getFilterMode() == 1);
         this.tagInput.setValue("");
