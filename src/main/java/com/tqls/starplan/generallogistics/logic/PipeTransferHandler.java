@@ -949,9 +949,11 @@ public final class PipeTransferHandler {
                                     int returned = back.getCount() - left.getCount();
                                     if (returned > 0) {
                                         statItemReturned += returned;
-                                        ModLog.LOGGER.debug("[GL] item return-to-source at {} slot {}: {}x {}",
-                                                srcContainerPos.toShortString(), slot, returned,
-                                                BuiltInRegistries.ITEM.getKey(back.getItem()));
+                                        if (ModLog.LOGGER.isDebugEnabled()) {
+                                            ModLog.LOGGER.debug("[GL] item return-to-source at {} slot {}: {}x {}",
+                                                    srcContainerPos.toShortString(), slot, returned,
+                                                    BuiltInRegistries.ITEM.getKey(back.getItem()));
+                                        }
                                     }
                                     if (!left.isEmpty()) {
                                         // 真正的最后一道防线：余量挂账，下个 pass 优先补投
@@ -979,7 +981,7 @@ public final class PipeTransferHandler {
             if (!timedOut() && srcSlots > 0) {
                 slotCursor = (startSlot + 1) % srcSlots;
             }
-            if (statItemExtracted > 0) {
+            if (statItemExtracted > 0 && ModLog.LOGGER.isDebugEnabled()) {
                 ModLog.LOGGER.debug("[GL] item pass @{}: extracted={} inserted={} returned={} parked={} elapsed={}ms",
                         srcContainerPos.toShortString(), statItemExtracted, statItemInserted,
                         statItemReturned, statItemParked, String.format("%.2f", elapsedMs()));
@@ -1102,9 +1104,11 @@ public final class PipeTransferHandler {
                                     int refilled = src.fill(back, IFluidHandler.FluidAction.EXECUTE);
                                     if (refilled > 0) {
                                         statFluidReturned += refilled;
-                                        ModLog.LOGGER.debug("[GL] fluid return-to-source at {}: {} mB {}",
-                                                srcContainerPos.toShortString(), refilled,
-                                                BuiltInRegistries.FLUID.getKey(back.getFluid()));
+                                        if (ModLog.LOGGER.isDebugEnabled()) {
+                                            ModLog.LOGGER.debug("[GL] fluid return-to-source at {}: {} mB {}",
+                                                    srcContainerPos.toShortString(), refilled,
+                                                    BuiltInRegistries.FLUID.getKey(back.getFluid()));
+                                        }
                                         back.shrink(refilled);
                                     }
                                     if (!back.isEmpty()) {
@@ -1128,7 +1132,7 @@ public final class PipeTransferHandler {
                     }
                 }
             }
-            if (statFluidDrained > 0) {
+            if (statFluidDrained > 0 && ModLog.LOGGER.isDebugEnabled()) {
                 ModLog.LOGGER.debug("[GL] fluid pass @{}: drained={} inserted={} returned={} parked={} elapsed={}ms",
                         srcContainerPos.toShortString(), statFluidDrained, statFluidInserted,
                         statFluidReturned, statFluidParked, String.format("%.2f", elapsedMs()));
@@ -1256,9 +1260,11 @@ public final class PipeTransferHandler {
                                     long returned = back.getAmount() - left.getAmount();
                                     if (returned > 0L) {
                                         statChemReturned += returned;
-                                        ModLog.LOGGER.debug("[GL] chemical return-to-source at {}: {} of {}",
-                                                srcContainerPos.toShortString(), returned,
-                                                back.getChemical().getTranslationKey());
+                                        if (ModLog.LOGGER.isDebugEnabled()) {
+                                            ModLog.LOGGER.debug("[GL] chemical return-to-source at {}: {} of {}",
+                                                    srcContainerPos.toShortString(), returned,
+                                                    back.getChemical().getTranslationKey());
+                                        }
                                         back = left;
                                     }
                                     if (!back.isEmpty()) {
@@ -1282,7 +1288,7 @@ public final class PipeTransferHandler {
                     }
                 }
             }
-            if (statChemExtracted > 0) {
+            if (statChemExtracted > 0 && ModLog.LOGGER.isDebugEnabled()) {
                 ModLog.LOGGER.debug("[GL] chemical pass @{}: extracted={} inserted={} returned={} parked={} elapsed={}ms",
                         srcContainerPos.toShortString(), statChemExtracted, statChemInserted,
                         statChemReturned, statChemParked, String.format("%.2f", elapsedMs()));
@@ -1450,9 +1456,11 @@ public final class PipeTransferHandler {
                 int settled = parked.getCount() - left.getCount();
                 if (settled > 0) {
                     statItemParked -= settled;
-                    ModLog.LOGGER.debug("[GL] item ledger retry at {} slot {}: settled {}x {}",
-                            srcContainerPos.toShortString(), key.slot(), settled,
-                            BuiltInRegistries.ITEM.getKey(parked.getItem()));
+                    if (ModLog.LOGGER.isDebugEnabled()) {
+                        ModLog.LOGGER.debug("[GL] item ledger retry at {} slot {}: settled {}x {}",
+                                srcContainerPos.toShortString(), key.slot(), settled,
+                                BuiltInRegistries.ITEM.getKey(parked.getItem()));
+                    }
                 }
                 if (left.isEmpty()) {
                     ledger.remove(key, parked);
@@ -1492,9 +1500,11 @@ public final class PipeTransferHandler {
                 if (filled > 0) {
                     statFluidParked -= filled;
                     parked.shrink(filled);
-                    ModLog.LOGGER.debug("[GL] fluid ledger retry at {}: settled {} mB {}",
-                            srcContainerPos.toShortString(), filled,
-                            BuiltInRegistries.FLUID.getKey(parked.getFluid()));
+                    if (ModLog.LOGGER.isDebugEnabled()) {
+                        ModLog.LOGGER.debug("[GL] fluid ledger retry at {}: settled {} mB {}",
+                                srcContainerPos.toShortString(), filled,
+                                BuiltInRegistries.FLUID.getKey(parked.getFluid()));
+                    }
                 }
                 if (parked.isEmpty()) {
                     ledger.remove(key, parked);
@@ -1532,9 +1542,11 @@ public final class PipeTransferHandler {
                 long settled = parked.getAmount() - left.getAmount();
                 if (settled > 0L) {
                     statChemParked -= settled;
-                    ModLog.LOGGER.debug("[GL] chemical ledger retry at {}: settled {} of {}",
-                            srcContainerPos.toShortString(), settled,
-                            parked.getChemical().getTranslationKey());
+                    if (ModLog.LOGGER.isDebugEnabled()) {
+                        ModLog.LOGGER.debug("[GL] chemical ledger retry at {}: settled {} of {}",
+                                srcContainerPos.toShortString(), settled,
+                                parked.getChemical().getTranslationKey());
+                    }
                 }
                 if (left.isEmpty()) {
                     ledger.remove(key, parked);
