@@ -136,6 +136,7 @@ public class RouterTileEntity extends BlockEntity {
             outputTransferMode = Math.clamp(cfg.getInt("OutputMode"), 0, 3);
         }
         // [临时诊断] 确认 GUI 的模式切换是否真的下发到服务端（排查模式未生效）。
+        // 低频（仅 applyConfig 时），不接 diagLogOn 总闸。
         com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
                 "[GL diag] applyConfig inputMode={} outputMode={} hasInputKey={} pos={}",
                 inputTransferMode, outputTransferMode, cfg.contains("InputMode"),
@@ -496,7 +497,9 @@ public class RouterTileEntity extends BlockEntity {
             if (list.isEmpty()) return stack;
             // [临时诊断] 确认目标机器数量与当前模式——排查「A 改造为何未生效」。
             // 待定位后移除。
-            if (simulate && !stack.isEmpty()) {
+            if (simulate && !stack.isEmpty()
+                    && com.tqls.starplan.generallogistics.logic.PipeTransferHandler.diagLogOn
+                    && com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.isDebugEnabled()) {
                 com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
                         "[GL diag] insertItem sim mode={} machines={} amount={} pos={}",
                         inputTransferMode, list.size(), stack.getCount(), RouterTileEntity.this.getBlockPos().toShortString());
@@ -559,7 +562,10 @@ public class RouterTileEntity extends BlockEntity {
                     return remaining; // 全满：背压，不抽取
                 }
                 // [临时诊断] 打印每台 cap 与总容量——验证 A 改造的容量比例是否合理。
-                if (simulate) {
+                // 总闸：debug && pipeDiagLog（PipeTransferHandler.diagLogOn）。
+                if (simulate
+                        && com.tqls.starplan.generallogistics.logic.PipeTransferHandler.diagLogOn
+                        && com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.isDebugEnabled()) {
                     StringBuilder sb = new StringBuilder();
                     for (int i = 0; i < n; i++) {
                         if (i > 0) sb.append(',');
@@ -598,7 +604,10 @@ public class RouterTileEntity extends BlockEntity {
                     }
                 }
                 // [临时诊断] 打印 A 分支返回的 remaining——判定失真出在 share 计算还是 probeItem 侧。
-                if (simulate) {
+                // 总闸：debug && pipeDiagLog（PipeTransferHandler.diagLogOn）。
+                if (simulate
+                        && com.tqls.starplan.generallogistics.logic.PipeTransferHandler.diagLogOn
+                        && com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.isDebugEnabled()) {
                     com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
                             "[GL diag] mode0 return remaining={} in={} totalCap={} pos={}",
                             remaining.getCount(), stack.getCount(), totalCap,

@@ -66,6 +66,12 @@ public final class PipeTransferHandler {
     private static final long PASS_TIME_BUDGET_NS = 4_000_000L;
     /** 缓存双向对抽开关（volatile 快照，与 passSources 同批 applyEngineConfig 刷新）。 */
     private static volatile boolean bidirectionalFlag = true;
+    /**
+     * P0-2 后续：管道诊断日志总闸（volatile 快照，热重载）。
+     * 语义：{@code debug && pipeDiagLog} 同时为 true 时才输出 [GL diag] 诊断日志。
+     * RouterTileEntity 的传输诊断日志也读这个字段（public，同包外引用）。
+     */
+    public static volatile boolean diagLogOn = false;
 
     private static final long CAP_BLOCKED = -1L;
     private static final Map<Level, Map<Long, CachedNetwork>> NETWORK_CACHE = new ConcurrentHashMap<>();
@@ -199,6 +205,8 @@ public final class PipeTransferHandler {
         passSources = StarPlanConfig.PIPE_PASS_SOURCES.get();
         // 时间预算改造：pipePassBudget（数量预算）已删除，改为硬编码 PASS_TIME_BUDGET_NS。
         bidirectionalFlag = StarPlanConfig.PIPE_BIDIRECTIONAL.get();
+        // P0-2 后续：诊断日志总闸 = debug 总开关 && 管道诊断独立开关（pipeDiagLog）。
+        diagLogOn = StarPlanConfig.DEBUG_FORCE_SELF_BAR.get() && StarPlanConfig.PIPE_DIAG_LOG.get();
         // R1：解析/缓存分级日志随 debug 开关热切换（关闭时清空状态表）。
         CapabilityCache.setVerbose(StarPlanConfig.DEBUG_FORCE_SELF_BAR.get());
     }
@@ -882,7 +890,8 @@ public final class PipeTransferHandler {
                     }
 
                     // [临时诊断] 打印探测 cap 与分配结果（时间预算改造后不再有 budget 截断）。
-                    if (ModLog.LOGGER.isDebugEnabled()) {
+                    // 总闸：debug && pipeDiagLog 同时开启才输出（diagLogOn，applyEngineConfig 刷新）。
+                    if (diagLogOn && ModLog.LOGGER.isDebugEnabled()) {
                         StringBuilder sb = new StringBuilder();
                         for (int k = 0; k < n; k++) {
                             if (k > 0) sb.append(',');

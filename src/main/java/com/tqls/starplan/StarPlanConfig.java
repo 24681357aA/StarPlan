@@ -24,6 +24,17 @@ public class StarPlanConfig {
             .comment("Max extraction sources processed per pipe engine pass (round-robin resumes next pass). Legacy no-budget setup: 256.")
             .defineInRange("pipePassSources", 8, 1, 256);
 
+    /**
+     * 管道引擎诊断日志（[GL diag] ...）独立开关（P0-2 后续，2026-11-14）。
+     * <p>
+     * 诊断输出需要 <b>两个开关同时打开</b>：{@code debug} 与 {@code pipeDiagLog}。
+     * 默认 true——即"debug 打开了，这个开关也是打开的"时输出诊断日志；
+     * debug=false 时无论本项如何都不输出（诊断日志曾占 debug.log 98%，每小时 113MB）。
+     */
+    public static final ModConfigSpec.BooleanValue PIPE_DIAG_LOG = BUILDER
+            .comment("Verbose pipe-engine diagnostic logs ([GL diag] ...). Takes effect only when 'debug' is also true. Default true so enabling 'debug' alone turns diagnostics on.")
+            .define("pipeDiagLog", true);
+
     // 时间预算改造（2026-11-13）：原 pipePassBudget（每 pass 物品数量上限）已移除。
     // 原因：A+C 改造 + 聚合 handler 修复后，单次搬运量由「目标真实空位」决定，
     // 数量预算失去防失真作用，只剩防 TPS 尖峰——改用硬编码 4ms 时间预算
