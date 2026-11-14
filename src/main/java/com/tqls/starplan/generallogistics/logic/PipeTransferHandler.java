@@ -648,6 +648,11 @@ public final class PipeTransferHandler {
         long statItemInserted;
         long statItemReturned;
         long statItemParked;
+        // 分段计时（P0 归因）：probe=SIMULATE 探测 / extract=EXECUTE 抽源 / insert=EXECUTE 塞目标。
+        // pass 汇总日志按 debug 级输出三段占比，定位「抽源 vs 塞目标」哪段占大头。
+        long probeNanos;
+        long extractNanos;
+        long insertNanos;
         long statFluidDrained;
         long statFluidInserted;
         long statFluidReturned;
@@ -872,7 +877,9 @@ public final class PipeTransferHandler {
                             if (handler == null) {
                                 continue;
                             }
+                            long probeT0 = System.nanoTime();
                             cap = probeItem(handler, stack, cachedSlots(ci, handler));
+                            probeNanos += System.nanoTime() - probeT0;
                             caps[ci] = cap > 0L ? cap : CAP_BLOCKED;
                             if (cap <= 0L) {
                                 continue;
@@ -902,7 +909,9 @@ public final class PipeTransferHandler {
                     }
 
                     if (totalAccepted > 0L) {
+                        long extractT0 = System.nanoTime();
                         ItemStack extracted = src.extractItem(slot, (int) Math.min(totalAccepted, Integer.MAX_VALUE), false);
+                        extractNanos += System.nanoTime() - extractT0;
                         if (!extracted.isEmpty()) {
                             statItemExtracted += extracted.getCount();
                             // 历史挂账补投已前移至 pass 开头（探测前清容量），此处不再补投——
@@ -917,7 +926,9 @@ public final class PipeTransferHandler {
                                     if (handler != null) {
                                         ItemStack part = moving.copy();
                                         part.setCount((int) Math.min(moving.getCount(), want));
+                                        long insertT0 = System.nanoTime();
                                         ItemStack rest = insertInto(handler, part, false, cachedSlots(ci, handler));
+                                        insertNanos += System.nanoTime() - insertT0;
                                         int inserted = part.getCount() - rest.getCount();
                                         if (inserted > 0) {
                                             moving.shrink(inserted);
@@ -944,7 +955,9 @@ public final class PipeTransferHandler {
                                     int ci = active[(k + offset) % n];
                                     IItemHandler handler = itemHandler(ci);
                                     if (handler != null) {
+                                        long insertT0b = System.nanoTime();
                                         ItemStack rest = insertInto(handler, back, false, cachedSlots(ci, handler));
+                                        insertNanos += System.nanoTime() - insertT0b;
                                         int inserted = back.getCount() - rest.getCount();
                                         if (inserted > 0) {
                                             back = rest;
@@ -991,9 +1004,12 @@ public final class PipeTransferHandler {
                 slotCursor = (startSlot + 1) % srcSlots;
             }
             if (statItemExtracted > 0 && ModLog.LOGGER.isDebugEnabled()) {
-                ModLog.LOGGER.debug("[GL] item pass @{}: extracted={} inserted={} returned={} parked={} elapsed={}ms",
+                ModLog.LOGGER.debug("[GL] item pass @{}: extracted={} inserted={} returned={} parked={} elapsed={}ms"
+                                + " [probe={} extract={} insert={} ms]",
                         srcContainerPos.toShortString(), statItemExtracted, statItemInserted,
-                        statItemReturned, statItemParked, String.format("%.2f", elapsedMs()));
+                        statItemReturned, statItemParked, String.format("%.2f", elapsedMs()),
+                        String.format("%.2f", probeNanos / 1e6), String.format("%.2f", extractNanos / 1e6),
+                        String.format("%.2f", insertNanos / 1e6));
             }
             return moved;
         }

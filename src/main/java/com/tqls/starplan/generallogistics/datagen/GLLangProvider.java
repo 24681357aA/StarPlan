@@ -67,6 +67,7 @@ public final class GLLangProvider {
         provider.add("gui.general_logistics.mode.farthest", "Farthest");
         provider.add("gui.general_logistics.mode.nearest", "Nearest");
         provider.add("gui.general_logistics.mode.round_robin", "Round Robin");
+        provider.add("gui.general_logistics.mode.slot_cache", "Round Robin + Slot Cache");
         provider.add("gui.general_logistics.none", "None");
         provider.add("gui.general_logistics.preview", "Logistics transfer enabled");
         provider.add("gui.general_logistics.router_group", "Router Group");

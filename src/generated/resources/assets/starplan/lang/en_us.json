@@ -84,6 +84,8 @@
   "gui.general_logistics.mode.farthest": "Farthest",
   "gui.general_logistics.mode.nearest": "Nearest",
   "gui.general_logistics.mode.round_robin": "Round Robin",
+  "gui.general_logistics.mode.slot_cache": "Round Robin + Slot Cache",
+  "gui.general_logistics.mode.balanced_fill": "Balanced Fill",
   "gui.general_logistics.none": "None",
   "gui.general_logistics.preview": "Logistics transfer enabled",
   "gui.general_logistics.router_group": "Router Group",

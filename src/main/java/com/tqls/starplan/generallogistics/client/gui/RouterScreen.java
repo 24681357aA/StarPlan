@@ -94,7 +94,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
         this.transferModeButton = Button.builder(
                 Component.translatable(transferModeKey(this.menu.getTransferMode())),
                 b -> {
-                    this.menu.setTransferMode((this.menu.getTransferMode() + 1) % 4);
+                    this.menu.setTransferMode((this.menu.getTransferMode() + 1) % 5);
                     refreshControlLabels();
                 }).bounds(this.leftPos + 8, this.topPos + 98, 124, 11).build();
         this.addRenderableWidget(this.transferModeButton);
@@ -110,6 +110,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
             case 1 -> "gui.general_logistics.mode.nearest";
             case 2 -> "gui.general_logistics.mode.farthest";
             case 3 -> "gui.general_logistics.mode.balanced_fill";
+            case 4 -> "gui.general_logistics.mode.slot_cache";
             default -> "gui.general_logistics.mode.round_robin";
         };
     }

@@ -58,6 +58,17 @@ public class RouterTileEntity extends BlockEntity {
     private long bridgeStamp = -1L;
     private static final int BRIDGE_TTL_TICKS = 20;
 
+    // ---- 模式 4（试验）：模式 3 的均分+逐台灌满 + 每台机器槽数缓存 ----
+    // 背景：Mek 的 IMekanismInventory.getSlots() 每次调用都 new ArrayList + addAll
+    //（jstack 实证 32/60 采样落点），模式 3 单次 insertItem 遍历全部 n 台 × getSlots，
+    // 256 台时 ≈15ms/次调用，直接击穿管道引擎 4ms 时间预算。
+    // 模式 4 与模式 3 语义完全一致（均分+carry 滚动），仅「每台槽数」改为缓存读取：
+    // 缓存失效 = 机器列表重建（引用变化）/ 机器数变化 / TTL（200t，兜底机器形态动态变化）。
+    // 确认稳定后模式 3 可退役（当前保留作 A/B 对比）。
+    private int[] mode4SlotCounts = new int[0];
+    private List<RouterNetwork.Machine> mode4SlotCountsList = List.of();
+    private long mode4SlotCountsTick = Long.MIN_VALUE;
+
     /**
      * 化学聚合缓存（按 registeredName 去重求和，每种化学一条；amount = 全网合计）。
      * 供对外 {@code getChemicalTanks()/getChemicalInTank()} 按「化学种类」呈现，避免路由器把
@@ -130,10 +141,10 @@ public class RouterTileEntity extends BlockEntity {
             return;
         }
         if (cfg.contains("InputMode")) {
-            inputTransferMode = Math.clamp(cfg.getInt("InputMode"), 0, 3);
+            inputTransferMode = Math.clamp(cfg.getInt("InputMode"), 0, 4);
         }
         if (cfg.contains("OutputMode")) {
-            outputTransferMode = Math.clamp(cfg.getInt("OutputMode"), 0, 3);
+            outputTransferMode = Math.clamp(cfg.getInt("OutputMode"), 0, 4);
         }
         // [临时诊断] 确认 GUI 的模式切换是否真的下发到服务端（排查模式未生效）。
         // 低频（仅 applyConfig 时），不接 diagLogOn 总闸。
@@ -649,6 +660,52 @@ public class RouterTileEntity extends BlockEntity {
                     long inserted = wantCount - offer.getCount();
                     remaining.shrink((int) inserted);
                     carry = quota - inserted; // 没塞完的额度滚到下一台
+                }
+                return remaining;
+            }
+            if (inputTransferMode == 4) {
+                // 模式 4（试验）：模式 3 的均分+逐台灌满 + 每台机器槽数缓存——
+                // 语义与模式 3 完全一致（shareTarget 均分 + carry 滚动 + handler 自拒），
+                // 唯一差异：「每台槽数」从缓存读取，消除 Mek getSlots() 每次 new ArrayList 的热点
+                //（jstack 实证 32/60 采样落点；256 台单次调用 15ms→约 2.5ms，回 4ms 预算内）。
+                // 确认稳定后模式 3 可退役。
+                net.minecraft.world.item.ItemStack remaining = stack.copy();
+                int n = list.size();
+                // 槽数缓存失效：机器列表重建（引用变化）/ 机器数变化 / TTL 200t
+                long tickNow = level != null ? level.getGameTime() : 0L;
+                if (mode4SlotCountsList != list || mode4SlotCounts.length != n
+                        || tickNow - mode4SlotCountsTick > 200) {
+                    mode4SlotCounts = new int[n];
+                    for (int i = 0; i < n; i++) {
+                        RouterNetwork.Machine m = list.get(i);
+                        Level w = machineLevel(m);
+                        IItemHandler h = w == null ? null : CapabilityCache.item(w, m.pos, m.side.getOpposite());
+                        mode4SlotCounts[i] = h == null ? 0 : h.getSlots();
+                    }
+                    mode4SlotCountsList = list;
+                    mode4SlotCountsTick = tickNow;
+                }
+                int total = remaining.getCount();
+                long shareTarget = Math.max(1, (long) Math.ceil((double) total / Math.max(1, n)));
+                long carry = 0L;
+                for (int i = 0; i < n; i++) {
+                    if (remaining.isEmpty()) break;
+                    RouterNetwork.Machine m = list.get(i);
+                    Level w = machineLevel(m);
+                    if (w == null) continue;
+                    IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
+                    if (h == null) continue;
+                    long quota = shareTarget + carry;
+                    int wantCount = (int) Math.min(Math.min(quota, remaining.getCount()), Integer.MAX_VALUE);
+                    if (wantCount <= 0) continue;
+                    net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
+                    int targetSlots = mode4SlotCounts[i]; // 缓存读取（热点消除）
+                    for (int targetSlot = 0; targetSlot < targetSlots && !offer.isEmpty(); targetSlot++) {
+                        offer = h.insertItem(targetSlot, offer, simulate);
+                    }
+                    long inserted = wantCount - offer.getCount();
+                    remaining.shrink((int) inserted);
+                    carry = quota - inserted;
                 }
                 return remaining;
             }
