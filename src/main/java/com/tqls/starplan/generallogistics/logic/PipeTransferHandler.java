@@ -367,9 +367,12 @@ public final class PipeTransferHandler {
         }
     }
 
+    /** P0-3：目标容量缓存（itemCapMap 等）的 TTL——每 40t 全量失效一次，校正机器自身消耗导致的漂移。 */
+    private static final long ITEM_CAP_TTL_TICKS = 40;
+
     private static boolean runNetworkPass(Level level, BlockPos rootPos, CachedNetwork net) {
         NetworkGraph graph = net.graph;
-        Pass pass = new Pass(level, graph);
+        Pass pass = new Pass(level, net);
         // 槽级续跑游标（槽位饥饿修复）：把上一 pass 的断点交给 Pass，本 pass 结束后写回。
         pass.slotCursor = net.nextSlot;
         // P-4 → 时间预算改造：数量预算（pipePassBudget）已移除，改为硬编码时间预算。
@@ -377,6 +380,21 @@ public final class PipeTransferHandler {
         // 为什么用时间而非数量：A+C+聚合 handler 修复后，单次搬运量已由「目标真实空位」决定，
         // 数量预算失去防失真作用，只剩「防 TPS 尖峰」一个用途——时间维度才是正确度量。
         final long deadline = System.nanoTime() + PASS_TIME_BUDGET_NS;
+        // P0-3：caps 缓存 TTL 失效（三资源统一）——跨 pass 保留 + EXECUTE 增量修正下，
+        // 仅机器自身 tick 消耗导致的漂移需要周期性校正（40t 一次，均摊可忽略）。
+        long capNow = level.getGameTime();
+        if (capNow - net.itemCapStamp >= ITEM_CAP_TTL_TICKS) {
+            net.itemCapMap.clear();
+            net.itemCapStamp = capNow;
+        }
+        if (capNow - net.fluidCapStamp >= ITEM_CAP_TTL_TICKS) {
+            net.fluidCapMap.clear();
+            net.fluidCapStamp = capNow;
+        }
+        if (capNow - net.chemCapStamp >= ITEM_CAP_TTL_TICKS) {
+            net.chemCapMap.clear();
+            net.chemCapStamp = capNow;
+        }
         // 每 pass 源数上限（保留）：保证多源轮转公平性，与时间预算正交。
         final int budgetSources = passSources;
         int startedAt = Math.floorMod(net.rrResume, Math.max(1, graph.sources.length));
@@ -581,6 +599,34 @@ public final class PipeTransferHandler {
 
     // ---- 图 / 计划 / 缓存对象 ----
 
+    /**
+     * P0-3：容量缓存 key（从 Pass 内部提升到外层）——CachedNetwork 与 Pass 都要引用。
+     * ItemKey 手写 equals/hashCode（组件 patch 用 Objects.equals 比较，保证同物品同组件命中）。
+     */
+    record ItemKey(Item item, Object patch) {
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (!(o instanceof ItemKey other)) {
+                return false;
+            }
+            return item == other.item && java.util.Objects.equals(patch, other.patch);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * item.hashCode() + java.util.Objects.hashCode(patch);
+        }
+    }
+
+    record FluidKey(Fluid fluid) {
+    }
+
+    record ChemicalKey(Chemical chemical) {
+    }
+
     private static final class CachedNetwork {
         final NetworkGraph graph;
         final long[] memberKeys;
@@ -600,6 +646,23 @@ public final class PipeTransferHandler {
          * 与源级 {@link #rrResume} 同构。
          */
         int nextSlot;
+        /**
+         * P0-3：目标容量探测缓存（跨 pass 保留）——按物品 key 缓存各目标 handler 的可收量。
+         * <p>
+         * 背景（2026-11-14 分段计时归因）：供应 pass 的 probe 段 ≈7.3ms = 256 台×27 槽的
+         * 6912 次跨 mod SIMULATE 调用。此前 caps 缓存在 Pass 实例上（每 pass 新建 → 每 pass
+         * 全量重探）。迁移到网络级后跨 pass 复用，probe 段仅 TTL 到期时发生一次。
+         * <p>
+         * 失效策略：①EXECUTE 实际插入后按 inserted 增量扣减（占用容量同步反映）；
+         * ②TTL 40t 全量失效一次（机器自身 tick 消耗 GL 无法感知，漂移只会偏小 → 少抽，不超发）；
+         * ③{@code ICapabilityInvalidationListener}（CapabilityCache 层）覆盖方块能力变化。
+         */
+        final Map<ItemKey, long[]> itemCapMap = new HashMap<>();
+        long itemCapStamp = Long.MIN_VALUE;
+        final Map<FluidKey, long[]> fluidCapMap = new HashMap<>();
+        long fluidCapStamp = Long.MIN_VALUE;
+        final Map<ChemicalKey, long[]> chemCapMap = new HashMap<>();
+        long chemCapStamp = Long.MIN_VALUE;
 
         CachedNetwork(NetworkGraph graph) {
             this.graph = graph;
@@ -664,14 +727,21 @@ public final class PipeTransferHandler {
         private Object[] itemHandlers;
         private Object[] fluidHandlers;
         private Object[] chemHandlers;
-        private final Map<ItemKey, long[]> itemCapMap = new HashMap<>();
-        private final Map<FluidKey, long[]> fluidCapMap = new HashMap<>();
-        private final Map<ChemicalKey, long[]> chemCapMap = new HashMap<>();
+        private final CachedNetwork net;
+        private final Map<ItemKey, long[]> itemCapMap;
+        private final Map<FluidKey, long[]> fluidCapMap;
+        private final Map<ChemicalKey, long[]> chemCapMap;
         private static final Object NO_HANDLER = new Object();
 
-        Pass(Level level, NetworkGraph graph) {
+        Pass(Level level, CachedNetwork net) {
             this.level = level;
-            this.graph = graph;
+            this.net = net;
+            this.graph = net.graph;
+            // P0-3：caps 缓存迁移到网络级（net 持有，跨 pass 复用）——
+            // Pass 保留引用别名，写入与 TTL 失效都直接作用于 net 的 map。
+            this.itemCapMap = net.itemCapMap;
+            this.fluidCapMap = net.fluidCapMap;
+            this.chemCapMap = net.chemCapMap;
             int n = graph.conns.size();
             this.accept = new long[n];
             this.active = new int[n];
@@ -833,10 +903,10 @@ public final class PipeTransferHandler {
                 parkedItemRetry(level, level.dimension(), srcContainerPos, -1);
                 return false;
             }
-            // 按需拉取时序（本轮改造）：pass 开头先补投历史挂账、再清探测缓存——
-            // 使后续 SIMULATE 探测反映「清账后的真实容量」，消除「补投挤占 → EXECUTE 差量 → 残余挂账」循环。
+            // 按需拉取时序：pass 开头先补投历史挂账——使 SIMULATE 探测反映清账后的真实容量。
+            // caps 探测缓存已迁移到网络级（net.itemCapMap，跨 pass 复用），
+            // TTL 失效统一在 runNetworkPass 处理——本处不再每源清空，消除「每 pass 全量重探 256 台」。
             parkedItemRetry(level, level.dimension(), srcContainerPos, -1);
-            itemCapMap.clear();
             int n = 0;
             for (int di : dests) {
                 if (itemHandler(di) != null) {
@@ -934,9 +1004,12 @@ public final class PipeTransferHandler {
                                             moving.shrink(inserted);
                                             statItemInserted += inserted;
                                             netMoved = true; // 步骤 4.3：仅净插入计移动
-                                            // T-F2：插入后缓存失效——下轮重新 SIMULATE 探测真实空余。
-                                            // 此前做 caps-inserted 递减，缓存与真实空余脱节（几何递减一半的根因）。
-                                            caps[ci] = 0L;
+                                            // P0-3：EXECUTE 增量修正（替代 T-F2 全失效）——实际插入占用容量，
+                                            // caps 同步扣减保持跨 pass 精确；机器自身消耗的漂移由 TTL 校正
+                                            //（方向安全：漂移只会偏小 → 少抽，不超发）。
+                                            // 探针口径已统一（PROBE_CAP=1024、探针≤源量），递减不再有
+                                            // 历史「几何递减」的口径混乱。
+                                            caps[ci] = Math.max(0L, caps[ci] - inserted);
                                         }
                                         if (inserted < want) {
                                             long reProbe = probeItem(handler, stack, cachedSlots(ci, handler));
@@ -1020,10 +1093,9 @@ public final class PipeTransferHandler {
                 parkedFluidRetry(level, level.dimension(), srcContainerPos);
                 return false;
             }
-            // 按需拉取时序（同物品路径）：pass 开头先补投历史挂账、再清探测缓存——
-            // 使 SIMULATE 探测反映「清账后的真实容量」，消除「补投挤占 → EXECUTE 差量 → 残余挂账」循环。
+            // 按需拉取时序（同物品路径）：pass 开头先补投历史挂账——使 SIMULATE 探测反映清账后的真实容量。
+            // caps 探测缓存已迁移到网络级（net.fluidCapMap），TTL 失效统一在 runNetworkPass 处理。
             parkedFluidRetry(level, level.dimension(), srcContainerPos);
-            fluidCapMap.clear();
             int n = 0;
             for (int di : dests) {
                 if (fluidHandler(di) != null) {
@@ -1098,8 +1170,9 @@ public final class PipeTransferHandler {
                                             moving.shrink(filled);
                                             statFluidInserted += filled;
                                             netMoved = true; // 步骤 4.3：仅净插入计移动
-                                            // T-F2：同物品——缓存失效，下轮重探真实空余。
-                                            caps[ci] = 0L;
+                                            // P0-3：EXECUTE 增量修正（替代 T-F2 全失效）——fill 占用容量同步扣减，
+                                            // 机器自身消耗的漂移由 TTL 校正（方向安全：偏小少抽，不超发）。
+                                            caps[ci] = Math.max(0L, caps[ci] - filled);
                                         }
                                         if (filled < want) {
                                             long reProbe = probeFluid(handler, stack);
@@ -1173,10 +1246,9 @@ public final class PipeTransferHandler {
                 parkedChemicalRetry(level, level.dimension(), srcContainerPos);
                 return false;
             }
-            // 按需拉取时序（同物品路径）：pass 开头先补投历史挂账、再清探测缓存——
-            // 使 SIMULATE 探测反映「清账后的真实容量」，消除「补投挤占 → EXECUTE 差量 → 残余挂账」循环。
+            // 按需拉取时序（同物品路径）：pass 开头先补投历史挂账——使 SIMULATE 探测反映清账后的真实容量。
+            // caps 探测缓存已迁移到网络级（net.chemCapMap），TTL 失效统一在 runNetworkPass 处理。
             parkedChemicalRetry(level, level.dimension(), srcContainerPos);
-            chemCapMap.clear();
             int n = 0;
             for (int di : dests) {
                 if (chemHandler(di) != null) {
@@ -1252,8 +1324,9 @@ public final class PipeTransferHandler {
                                             moving.shrink(inserted);
                                             statChemInserted += inserted;
                                             netMoved = true; // 步骤 4.3：仅净插入计移动
-                                            // T-F2：同物品——缓存失效，下轮重探真实空余。
-                                            caps[ci] = 0L;
+                                            // P0-3：EXECUTE 增量修正（替代 T-F2 全失效）——插入占用容量同步扣减，
+                                            // 机器自身消耗的漂移由 TTL 校正（方向安全：偏小少抽，不超发）。
+                                            caps[ci] = Math.max(0L, caps[ci] - inserted);
                                         }
                                         if (inserted < want) {
                                             long reProbe = probeGas(handler, stack);
@@ -1419,30 +1492,6 @@ public final class PipeTransferHandler {
             }
             int rotation = srcTe.getAndIncrementRr() % size;
             return (size - rotation) % size;
-        }
-
-        record ItemKey(Item item, Object patch) {
-            @Override
-            public boolean equals(Object o) {
-                if (this == o) {
-                    return true;
-                }
-                if (!(o instanceof ItemKey other)) {
-                    return false;
-                }
-                return item == other.item && java.util.Objects.equals(patch, other.patch);
-            }
-
-            @Override
-            public int hashCode() {
-                return 31 * item.hashCode() + java.util.Objects.hashCode(patch);
-            }
-        }
-
-        record FluidKey(Fluid fluid) {
-        }
-
-        record ChemicalKey(Chemical chemical) {
         }
 
         // ---- t3 守恒修复：挂账余量补投（按源容器坐标消费 PENDING_*_RETURNS）----
