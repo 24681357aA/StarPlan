@@ -446,6 +446,17 @@ public class RouterTileEntity extends BlockEntity {
 
     private final class RouterItemHandler
             implements IItemHandler, com.tqls.starplan.generallogistics.api.AggregatedItemHandler {
+        // 探测缓存（2026-11-13）：模式 0 第一遍逐台探测每次约 3.9ms（56 台工厂实测），
+        // 一个 pass 的多源槽循环会对同一目标重复探测（SIMULATE 不改状态，容量不变）。
+        // 缓存最近一次探测的 caps/total：同 tick + 同物品（含组件）+ 同机器列表实例时复用；
+        // EXECUTE 实际插入后增量修正（占用容量同步扣减，保证同 tick 内后续 SIMULATE 精确）；
+        // 机器列表重建（引用变化）或跨 tick 自动失效。
+        private net.minecraft.world.item.Item probeCacheItem;
+        private Object probeCachePatch;
+        private long probeCacheTick = Long.MIN_VALUE;
+        private List<RouterNetwork.Machine> probeCacheList;
+        private long[] probeCacheCaps;
+        private long probeCacheTotal;
         @Override
         public int getSlots() { refreshIfNeeded(); return bridgedMachines(RouterNetwork.CAP_ITEM).size(); }
         @Override
@@ -509,18 +520,40 @@ public class RouterTileEntity extends BlockEntity {
                 //   执行：share_i = 150 × cap_i / Σcap（比例不变）
                 // 这样份额比例始终由容量决定，与传入量解耦。
                 int probeAmount = stack.getCount();
-                for (int i = 0; i < n; i++) {
-                    RouterNetwork.Machine m = list.get(i);
-                    Level w = machineLevel(m);
-                    if (w == null) continue;
-                    IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
-                    if (h == null) continue;
-                    handlers[i] = h;
-                    long cap = probeCapacity(h, stack, probeAmount);
-                    if (cap > 0L) {
-                        caps[i] = cap;
-                        totalCap += cap;
+                // 探测缓存命中：同 tick + 同物品（含组件）+ 同机器列表实例 → 直接复用 caps/total。
+                // 复用时跳过第一遍逐台探测（56 台工厂实测每次约 3.9ms，pass 内多源槽会重复探测）。
+                // EXECUTE 后有增量修正，同 tick 内缓存保持精确；跨 tick 自动失效（机器消耗腾空间）。
+                long tickNow = level != null ? level.getGameTime() : Long.MIN_VALUE;
+                boolean probeCacheHit = probeCacheCaps != null && probeCacheCaps.length == n
+                        && probeCacheItem == stack.getItem()
+                        && java.util.Objects.equals(probeCachePatch, stack.getComponentsPatch())
+                        && probeCacheTick == tickNow
+                        && probeCacheList == list;
+                if (probeCacheHit) {
+                    caps = probeCacheCaps;
+                    totalCap = probeCacheTotal;
+                } else {
+                    for (int i = 0; i < n; i++) {
+                        RouterNetwork.Machine m = list.get(i);
+                        Level w = machineLevel(m);
+                        if (w == null) continue;
+                        IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
+                        if (h == null) continue;
+                        handlers[i] = h;
+                        long cap = probeCapacity(h, stack, probeAmount);
+                        if (cap > 0L) {
+                            caps[i] = cap;
+                            totalCap += cap;
+                        }
                     }
+                    // 写缓存（克隆副本：本地 caps 与缓存分离，EXECUTE 修正只作用缓存）
+                    // 写缓存（克隆副本：本地 caps 与缓存分离，EXECUTE 修正只作用缓存）
+                    probeCacheItem = stack.getItem();
+                    probeCachePatch = stack.getComponentsPatch();
+                    probeCacheTick = tickNow;
+                    probeCacheList = list;
+                    probeCacheCaps = caps.clone();
+                    probeCacheTotal = totalCap;
                 }
                 if (totalCap <= 0L) {
                     return remaining; // 全满：背压，不抽取
@@ -551,6 +584,18 @@ public class RouterTileEntity extends BlockEntity {
                         offer = h.insertItem(targetSlot, offer, simulate);
                     }
                     remaining.shrink(wantCount - offer.getCount());
+                    // 探测缓存增量修正：EXECUTE 实际插入占用容量，缓存同步扣减——
+                    // 保证同 tick 内后续 SIMULATE/EXECUTE 用「插入后的剩余容量」，
+                    // 避免「缓存虚高 → 探测超发 → 抽了退回」。
+                    // cacheHit 时 caps 与 probeCacheCaps 同引用，本地 caps[i] 同步减小也正确
+                    //（反映该机器实际剩余容量）；miss 时 probeCacheCaps 是克隆副本，互不影响。
+                    if (!simulate && probeCacheCaps != null && i < probeCacheCaps.length) {
+                        int delta = wantCount - offer.getCount();
+                        if (delta > 0) {
+                            probeCacheCaps[i] = Math.max(0L, probeCacheCaps[i] - delta);
+                            probeCacheTotal = Math.max(0L, probeCacheTotal - delta);
+                        }
+                    }
                 }
                 // [临时诊断] 打印 A 分支返回的 remaining——判定失真出在 share 计算还是 probeItem 侧。
                 if (simulate) {
