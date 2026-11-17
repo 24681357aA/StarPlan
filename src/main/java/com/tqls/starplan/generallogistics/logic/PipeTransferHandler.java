@@ -369,6 +369,8 @@ public final class PipeTransferHandler {
 
     /** P0-3：目标容量缓存（itemCapMap 等）的 TTL——每 40t 全量失效一次，校正机器自身消耗导致的漂移。 */
     private static final long ITEM_CAP_TTL_TICKS = 40;
+    /** P0-4：非饱和/BLOCKED 缓存的短 TTL——机器消耗腾出空位后 200ms 内重探感知，消除断料窗口。 */
+    private static final long ITEM_CAP_SHORT_TTL_TICKS = 4;
 
     private static boolean runNetworkPass(Level level, BlockPos rootPos, CachedNetwork net) {
         NetworkGraph graph = net.graph;
@@ -658,6 +660,8 @@ public final class PipeTransferHandler {
          * ③{@code ICapabilityInvalidationListener}（CapabilityCache 层）覆盖方块能力变化。
          */
         final Map<ItemKey, long[]> itemCapMap = new HashMap<>();
+        /** P0-4：caps[ci] 的探测写入时间（与 itemCapMap 平行同 key）——非饱和小值的短 TTL 失效判定用。 */
+        final Map<ItemKey, long[]> itemCapProbeTick = new HashMap<>();
         long itemCapStamp = Long.MIN_VALUE;
         final Map<FluidKey, long[]> fluidCapMap = new HashMap<>();
         long fluidCapStamp = Long.MIN_VALUE;
@@ -716,6 +720,10 @@ public final class PipeTransferHandler {
         long probeNanos;
         long extractNanos;
         long insertNanos;
+        // P0-3 补全：srcScan=源槽循环的 getStackInSlot+filter 扫描（过载 ME 接口第三方成本）；
+        // parked=挂账补投耗时。补全后 pass 全部耗时都有归属。
+        long srcScanNanos;
+        long parkedNanos;
         long statFluidDrained;
         long statFluidInserted;
         long statFluidReturned;
@@ -729,6 +737,7 @@ public final class PipeTransferHandler {
         private Object[] chemHandlers;
         private final CachedNetwork net;
         private final Map<ItemKey, long[]> itemCapMap;
+        private final Map<ItemKey, long[]> itemCapProbeTick;
         private final Map<FluidKey, long[]> fluidCapMap;
         private final Map<ChemicalKey, long[]> chemCapMap;
         private static final Object NO_HANDLER = new Object();
@@ -740,6 +749,7 @@ public final class PipeTransferHandler {
             // P0-3：caps 缓存迁移到网络级（net 持有，跨 pass 复用）——
             // Pass 保留引用别名，写入与 TTL 失效都直接作用于 net 的 map。
             this.itemCapMap = net.itemCapMap;
+            this.itemCapProbeTick = net.itemCapProbeTick;
             this.fluidCapMap = net.fluidCapMap;
             this.chemCapMap = net.chemCapMap;
             int n = graph.conns.size();
@@ -840,6 +850,11 @@ public final class PipeTransferHandler {
             return itemCapMap.computeIfAbsent(key, k -> new long[graph.conns.size()]);
         }
 
+        /** P0-4：caps 的探测写入时间戳（与 itemCaps 同 key 同尺寸，探测写入时同步更新）。 */
+        long[] itemCapTicks(ItemKey key) {
+            return itemCapProbeTick.computeIfAbsent(key, k -> new long[graph.conns.size()]);
+        }
+
         long[] fluidCaps(FluidKey key) {
             return fluidCapMap.computeIfAbsent(key, k -> new long[graph.conns.size()]);
         }
@@ -906,7 +921,10 @@ public final class PipeTransferHandler {
             // 按需拉取时序：pass 开头先补投历史挂账——使 SIMULATE 探测反映清账后的真实容量。
             // caps 探测缓存已迁移到网络级（net.itemCapMap，跨 pass 复用），
             // TTL 失效统一在 runNetworkPass 处理——本处不再每源清空，消除「每 pass 全量重探 256 台」。
+            // P0-3 补全：补投耗时计入 parked 段（无归属缺口候选之一）。
+            long parkedT0 = System.nanoTime();
             parkedItemRetry(level, level.dimension(), srcContainerPos, -1);
+            parkedNanos += System.nanoTime() - parkedT0;
             int n = 0;
             for (int di : dests) {
                 if (itemHandler(di) != null) {
@@ -931,10 +949,18 @@ public final class PipeTransferHandler {
                     slotCursor = slot;
                     break;
                 }
+                // P0-3 补全：源槽扫描计时——getStackInSlot 走第三方 handler（过载 ME 接口的
+                // PatternSlotHolder 每次 new ArrayList）。scanT0 必须在 getStackInSlot 之前。
+                long scanT0 = System.nanoTime();
                 ItemStack stack = src.getStackInSlot(slot);
-                if (!stack.isEmpty() && filter.matchesItem(stack)) {
+                boolean matched = !stack.isEmpty() && filter.matchesItem(stack);
+                srcScanNanos += System.nanoTime() - scanT0;
+                if (matched) {
                     int offset = mode == TRANSFER_ROUND_ROBIN ? rrOffset(n, srcTe) : 0;
                     long[] caps = itemCaps(new ItemKey(stack.getItem(), stack.getComponentsPatch()));
+                    long[] capTicks = itemCapTicks(new ItemKey(stack.getItem(), stack.getComponentsPatch()));
+                    long tickNow = level.getGameTime();
+                    long probeNow = Math.min(stack.getCount(), PROBE_CAP);
                     long remaining = stack.getCount();
                     long totalAccepted = 0L;
                     clearAccept(n);
@@ -942,6 +968,15 @@ public final class PipeTransferHandler {
                     for (int k = 0; k < n && remaining > 0; k++) {
                         int ci = active[(k + offset) % n];
                         long cap = caps[ci];
+                        // P0-4：非饱和短 TTL——caps 只感知塞入占用（EXECUTE 递减），不感知机器
+                        // 加工消耗腾出的空位，缓存值单调递减。缓存值 < 本次探针量（非饱和或已
+                        // 递减）或 BLOCKED 时，4t（200ms）即失效重探，空位恢复后快速感知；
+                        // 饱和值（caps==探针，空位充足）仍走 itemCapMap 的 40t 长缓存。
+                        if (cap != 0L && (cap < 0L || cap < probeNow)
+                                && tickNow - capTicks[ci] >= ITEM_CAP_SHORT_TTL_TICKS) {
+                            caps[ci] = 0L;
+                            cap = 0L;
+                        }
                         if (cap == 0L) {
                             IItemHandler handler = itemHandler(ci);
                             if (handler == null) {
@@ -951,6 +986,7 @@ public final class PipeTransferHandler {
                             cap = probeItem(handler, stack, cachedSlots(ci, handler));
                             probeNanos += System.nanoTime() - probeT0;
                             caps[ci] = cap > 0L ? cap : CAP_BLOCKED;
+                            capTicks[ci] = tickNow;
                             if (cap <= 0L) {
                                 continue;
                             }
@@ -1078,11 +1114,12 @@ public final class PipeTransferHandler {
             }
             if (statItemExtracted > 0 && ModLog.LOGGER.isDebugEnabled()) {
                 ModLog.LOGGER.debug("[GL] item pass @{}: extracted={} inserted={} returned={} parked={} elapsed={}ms"
-                                + " [probe={} extract={} insert={} ms]",
+                                + " [probe={} extract={} insert={} srcScan={} park={} ms]",
                         srcContainerPos.toShortString(), statItemExtracted, statItemInserted,
                         statItemReturned, statItemParked, String.format("%.2f", elapsedMs()),
                         String.format("%.2f", probeNanos / 1e6), String.format("%.2f", extractNanos / 1e6),
-                        String.format("%.2f", insertNanos / 1e6));
+                        String.format("%.2f", insertNanos / 1e6), String.format("%.2f", srcScanNanos / 1e6),
+                        String.format("%.2f", parkedNanos / 1e6));
             }
             return moved;
         }
