@@ -69,6 +69,28 @@ public class RouterTileEntity extends BlockEntity {
     private List<RouterNetwork.Machine> mode4SlotCountsList = List.of();
     private long mode4SlotCountsTick = Long.MIN_VALUE;
 
+    // ---- 可插入槽位缓存（A 通用 + B Mek 专用 + C 优先上次成功）----
+    // 背景（2026-11-15）：模式 4 遍历 getSlots() 全部 18 槽（9 输入 + 9 输出），
+    // 但输出槽 insertItem 必然被拒——256 台 × 9 = 2304 次跨 mod 调用纯浪费（占 50%）。
+    // 三层策略：
+    //   B（Mek 专用）：IMekanismInventory.getInventorySlots + isItemValid 精准筛出可插入槽，
+    //                  零试探（isItemValid 是纯 validator.test，无容器遍历）。
+    //   A（通用）：非 Mek handler 首次全遍历试探一次，记录哪些槽接受（输出槽会被拒）。
+    //   C（通用）：lastGoodSlot 记住上次成功的槽，热路径优先试它（通常 1 次命中）。
+    // 缓存按 ItemKey（含组件）分键——isItemValid 依赖物品类型（粉碎工厂只收矿石）。
+    /** 每台机器的可插入槽索引（按 ItemKey 分键，与 itemCapMap 同结构）。 */
+    private final java.util.Map<RouterNetwork.Machine, int[]> insertableSlotsCache = new java.util.IdentityHashMap<>();
+    /** 缓存所属的机器列表引用（引用变化 = 机器增减 → 整体失效）。 */
+    private List<RouterNetwork.Machine> insertableSlotsList = List.of();
+    /** 缓存所属的物品 key（物品变化 → 整体失效；Map 的 key 已是 Machine，故这里记当前物品）。 */
+    private net.minecraft.world.item.Item insertableSlotsItem;
+    private Object insertableSlotsPatch;
+    /** 上次成功插入的槽索引（C 方案：-1 = 未知，热路径优先试它）。 */
+    private int[] lastGoodSlot = new int[0];
+    /** 槽位缓存刷新时刻（TTL 200t，与 mode4SlotCounts 同节奏）。 */
+    private long insertableSlotsTick = Long.MIN_VALUE;
+    private static final int SLOT_CACHE_TTL_TICKS = 200;
+
     /**
      * 化学聚合缓存（按 registeredName 去重求和，每种化学一条；amount = 全网合计）。
      * 供对外 {@code getChemicalTanks()/getChemicalInTank()} 按「化学种类」呈现，避免路由器把
@@ -699,9 +721,37 @@ public class RouterTileEntity extends BlockEntity {
                     int wantCount = (int) Math.min(Math.min(quota, remaining.getCount()), Integer.MAX_VALUE);
                     if (wantCount <= 0) continue;
                     net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
-                    int targetSlots = mode4SlotCounts[i]; // 缓存读取（热点消除）
-                    for (int targetSlot = 0; targetSlot < targetSlots && !offer.isEmpty(); targetSlot++) {
-                        offer = h.insertItem(targetSlot, offer, simulate);
+                    // 可插入槽位（A 通用 + B Mek 专用 + C 优先上次成功）：
+                    // 只遍历真正接受该物品的槽——输出槽（9 个）不再产生跨 mod 调用。
+                    int[] insertSlots = insertableSlotsFor(m, h, remaining, tickNow);
+                    // 确保 lastGoodSlot 有本台的槽位（-1 = 未知）
+                    if (lastGoodSlot.length <= i) {
+                        int[] grown = new int[Math.max(n, i + 1)];
+                        java.util.Arrays.fill(grown, -1);
+                        System.arraycopy(lastGoodSlot, 0, grown, 0, lastGoodSlot.length);
+                        lastGoodSlot = grown;
+                    }
+                    // C：优先试上次成功的槽（通常 1 次调用命中）
+                    int last = lastGoodSlot[i];
+                    int goodSlot = -1;   // 本次实际成功插入的槽
+                    if (last >= 0 && !offer.isEmpty()) {
+                        int before = offer.getCount();
+                        offer = h.insertItem(last, offer, simulate);
+                        if (offer.getCount() < before) {
+                            goodSlot = last;   // 命中
+                        }
+                    }
+                    for (int idx : insertSlots) {
+                        if (offer.isEmpty()) break;
+                        if (idx == last) continue;   // 已试过
+                        int before = offer.getCount();
+                        offer = h.insertItem(idx, offer, simulate);
+                        if (offer.getCount() < before && goodSlot < 0) {
+                            goodSlot = idx;          // 记录首个实际成功的槽
+                        }
+                    }
+                    if (goodSlot >= 0) {
+                        lastGoodSlot[i] = goodSlot;   // 下次优先试它
                     }
                     long inserted = wantCount - offer.getCount();
                     remaining.shrink((int) inserted);
@@ -747,6 +797,81 @@ public class RouterTileEntity extends BlockEntity {
                 full = handler.insertItem(s, full, true);
             }
             return probe - full.getCount();
+        }
+
+        /**
+         * 取「这台机器能插入该物品的槽索引」（A 通用 + B Mek 专用 + C 优先缓存）。
+         *
+         * <p>
+         * 三层策略（详见字段注释）：
+         * <ol>
+         *   <li><b>B（Mek 专用）</b>：{@code isMekanismInstalled()} 时走
+         *       {@code GLMekSlotAdapter}——{@code IInventorySlot.isItemValid} 精准筛出可插入槽，零试探。</li>
+         *   <li><b>A（通用）</b>：非 Mek handler 首次全遍历试探一次（{@code insertItem(SIMULATE, 1 个)}），
+         *       记录哪些槽接受——输出槽会被拒，从此不再访问。</li>
+         *   <li><b>C</b>：结果按「机器 → 槽索引数组」缓存，热路径直接读。</li>
+         * </ol>
+         *
+         * <p>
+         * 缓存失效：机器列表引用变化 / 物品 key 变化 / TTL 200t。
+         *
+         * @return 可插入槽索引数组（空数组 = 该机器对这类物品完全拒收）
+         */
+        private int[] insertableSlotsFor(RouterNetwork.Machine m, IItemHandler handler,
+                                         net.minecraft.world.item.ItemStack template, long tickNow) {
+            boolean itemChanged = insertableSlotsItem != template.getItem()
+                    || !java.util.Objects.equals(insertableSlotsPatch, template.getComponentsPatch());
+            if (insertableSlotsList != bridgedItem || itemChanged
+                    || tickNow - insertableSlotsTick > SLOT_CACHE_TTL_TICKS) {
+                insertableSlotsCache.clear();
+                insertableSlotsList = bridgedItem;
+                insertableSlotsItem = template.getItem();
+                insertableSlotsPatch = template.getComponentsPatch();
+                insertableSlotsTick = tickNow;
+                if (lastGoodSlot.length != 0) {
+                    java.util.Arrays.fill(lastGoodSlot, -1);
+                }
+            }
+            int[] cached = insertableSlotsCache.get(m);
+            if (cached != null) {
+                return cached;
+            }
+            int[] computed = computeInsertableSlots(m, handler, template);
+            insertableSlotsCache.put(m, computed);
+            return computed;
+        }
+
+        /** 计算可插入槽索引（B Mek 优先 → A 通用试探兜底）。 */
+        private int[] computeInsertableSlots(RouterNetwork.Machine m, IItemHandler handler,
+                                             net.minecraft.world.item.ItemStack template) {
+            // B：Mekanism 专用（isItemValid 精准，零试探）
+            if (com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled()) {
+                int[] mekSlots = com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
+                        .insertableSlots(handler, m.side.getOpposite(), template);
+                if (mekSlots != null) {
+                    return mekSlots;
+                }
+            }
+            // A：通用路径——全遍历一次，记录哪些槽接受（输出槽会被拒）
+            int slots = handler.getSlots();
+            if (slots <= 0) {
+                return new int[0];
+            }
+            net.minecraft.world.item.ItemStack probe = template.copyWithCount(1);
+            int[] buf = new int[slots];
+            int count = 0;
+            for (int s = 0; s < slots; s++) {
+                net.minecraft.world.item.ItemStack rest = handler.insertItem(s, probe, true);
+                if (rest.getCount() < probe.getCount()) {
+                    buf[count++] = s;
+                }
+            }
+            if (count == 0) {
+                return new int[0];
+            }
+            int[] out = new int[count];
+            System.arraycopy(buf, 0, out, 0, count);
+            return out;
         }
 
         /**
