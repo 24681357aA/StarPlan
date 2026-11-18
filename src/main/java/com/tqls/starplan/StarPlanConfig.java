@@ -41,6 +41,39 @@ public class StarPlanConfig {
     // （PipeTransferHandler.PASS_TIME_BUDGET_NS），无需玩家调参。
     // 老存档的 pipePassBudget 键会被 NeoForge 报「未知配置项」警告，不影响运行。
 
+    // ---- 吞吐调参（2026-11-15，借鉴 Pipez 的升级系统）----
+    /**
+     * 探针量上限（决定单 pass 最大搬运量）。
+     * <p>
+     * 吞吐 = min(探针量, 源供给, 目标空位) ÷ pass 间隔。探针量是「探测的发现能力」，
+     * 也是单 pass 的搬运上限——<b>它不是性能参数，是吞吐上限</b>。
+     * <p>
+     * 参考值（256 台终极粉碎工厂，9 输入槽 × 64 = 576/台容量）：
+     * <ul>
+     *   <li>1024（默认）：每台 4 个/pass，配合间隔 4t = 256/t</li>
+     *   <li>4096：每台 16 个，配合间隔 2t = 2048/t</li>
+     *   <li>16384：每台 64 个（刚好单槽满），配合间隔 1t = 16384/t</li>
+     * </ul>
+     * 注意：探针量放大后单 pass 搬运量同步放大，{@code PASS_TIME_BUDGET_NS}（4ms）
+     * 可能成为截断瓶颈——必要时同步放宽。
+     */
+    public static final ModConfigSpec.IntValue PIPE_PROBE_CAP = BUILDER
+            .comment("Probe amount cap = max items moved per pipe pass. Throughput = min(probeCap, sourceSupply, targetSpace) / activeInterval. 1024=conservative, 4096=recommended, 16384=aggressive.")
+            .defineInRange("pipeProbeCap", 1024, 64, 1048576);
+
+    /**
+     * pass 间隔（tick）。吞吐与间隔成反比。
+     * <p>
+     * 4（默认）= 每 200ms 一轮（保守，MSPT 低）；2 = 每 100ms（推荐）；
+     * 1 = 每 50ms（激进，MSPT 约翻倍）。
+     * <p>
+     * 注意：间隔缩短会让单 pass 成本按比例摊到每 tick——单 pass 3.42ms 时，
+     * 间隔 1t 的每 tick 开销 = 3.42ms（TPS 仍满，但遇其他 mod 峰值时余量变小）。
+     */
+    public static final ModConfigSpec.IntValue PIPE_ACTIVE_INTERVAL = BUILDER
+            .comment("Pipe engine pass interval in ticks. Throughput is inversely proportional. 4=conservative (200ms), 2=recommended (100ms), 1=aggressive (50ms).")
+            .defineInRange("pipeActiveInterval", 4, 1, 20);
+
     // ---- 调试开关（COMMON 段）：控制自研能量条强制显示 ----
     /** true = 自研能量条恒显示（与 Mekanism 条并存，对比调试）；false = 正常策略（有 Mekanism 时仅显示 Mekanism 条，无 Mekanism 才用自研条）。 */
     public static final ModConfigSpec.BooleanValue DEBUG_FORCE_SELF_BAR = BUILDER

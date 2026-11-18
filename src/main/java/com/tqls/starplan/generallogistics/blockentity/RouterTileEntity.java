@@ -717,6 +717,8 @@ public class RouterTileEntity extends BlockEntity {
                     if (w == null) continue;
                     IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
                     if (h == null) continue;
+                    // Pipez 式廉价预判：全满机器直接跳过，省一次跨 mod insertItem 调用
+                    if (isHandlerFull(h, mode4SlotCounts[i])) continue;
                     long quota = shareTarget + carry;
                     int wantCount = (int) Math.min(Math.min(quota, remaining.getCount()), Integer.MAX_VALUE);
                     if (wantCount <= 0) continue;
@@ -769,6 +771,8 @@ public class RouterTileEntity extends BlockEntity {
                 if (h == null) continue;
                 // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
                 int seqSlots = h.getSlots();
+                // Pipez 式廉价预判：全满机器直接跳过
+                if (isHandlerFull(h, seqSlots)) continue;
                 for (int targetSlot = 0; targetSlot < seqSlots && !remaining.isEmpty(); targetSlot++) {
                     remaining = h.insertItem(targetSlot, remaining, simulate);
                 }
@@ -797,6 +801,31 @@ public class RouterTileEntity extends BlockEntity {
                 full = handler.insertItem(s, full, true);
             }
             return probe - full.getCount();
+        }
+
+        /**
+         * 廉价全满预判（借鉴 Pipez 的 {@code isFull}）。
+         *
+         * <p>
+         * 动机：往一台机器 {@code insertItem} 前，若它已经全满，那次跨 mod 调用纯属浪费
+         * （Mek 内部会遍历容器再拒收）。用 {@code getStackInSlot} + {@code getSlotLimit}
+         * 做本地预判——这些是 GL 侧的廉价调用，比跨 mod 的 {@code insertItem} 便宜得多。
+         *
+         * <p>
+         * 判定语义：所有槽的 {@code getCount() >= getSlotLimit(slot)} 才算满。
+         * 注意这与「这个槽能不能收**这种物品**」无关（那是 insertableSlots 的职责）——
+         * 这里只回答「还有没有任何物理空间」。
+         *
+         * @return true = 全满，调用方应跳过这台机器
+         */
+        private static boolean isHandlerFull(IItemHandler handler, int slots) {
+            for (int s = 0; s < slots; s++) {
+                net.minecraft.world.item.ItemStack inSlot = handler.getStackInSlot(s);
+                if (inSlot.getCount() < handler.getSlotLimit(s)) {
+                    return false;   // 有空位
+                }
+            }
+            return true;
         }
 
         /**

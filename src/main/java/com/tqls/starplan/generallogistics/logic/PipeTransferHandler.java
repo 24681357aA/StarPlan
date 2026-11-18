@@ -67,6 +67,21 @@ public final class PipeTransferHandler {
     /** 缓存双向对抽开关（volatile 快照，与 passSources 同批 applyEngineConfig 刷新）。 */
     private static volatile boolean bidirectionalFlag = true;
     /**
+     * 探针量上限（volatile 快照，热重载）——决定单 pass 最大搬运量。
+     * <p>
+     * 吞吐 = min(probeCap, 源供给, 目标空位) ÷ pass 间隔。默认 1024（保守）；
+     * 4096=推荐（配合间隔 2t → 2048/t）；16384=激进（配合间隔 1t）。
+     * 玩家可在 config/starplan-common.toml 的 {@code pipeProbeCap} 调整。
+     */
+    private static volatile int probeCap = 1024;
+    /**
+     * pass 间隔（tick，volatile 快照，热重载）——吞吐与它成反比。
+     * <p>
+     * 默认 4（200ms，保守）；2=推荐（100ms）；1=激进（50ms）。
+     * 玩家可在 config/starplan-common.toml 的 {@code pipeActiveInterval} 调整。
+     */
+    private static volatile int activeInterval = 4;
+    /**
      * P0-2 后续：管道诊断日志总闸（volatile 快照，热重载）。
      * 语义：{@code debug && pipeDiagLog} 同时为 true 时才输出 [GL diag] 诊断日志。
      * RouterTileEntity 的传输诊断日志也读这个字段（public，同包外引用）。
@@ -203,6 +218,9 @@ public final class PipeTransferHandler {
     /** 问题4（P-4 / 决策 B）：COMMON 配置快照应用（COMMON spec 在 mod loading 期已加载完成）。 */
     public static void applyEngineConfig() {
         passSources = StarPlanConfig.PIPE_PASS_SOURCES.get();
+        // 吞吐调参（2026-11-15，借鉴 Pipez 升级系统）：探针量与 pass 间隔可配。
+        probeCap = StarPlanConfig.PIPE_PROBE_CAP.get();
+        activeInterval = StarPlanConfig.PIPE_ACTIVE_INTERVAL.get();
         // 时间预算改造：pipePassBudget（数量预算）已删除，改为硬编码 PASS_TIME_BUDGET_NS。
         bidirectionalFlag = StarPlanConfig.PIPE_BIDIRECTIONAL.get();
         // P0-2 后续：诊断日志总闸 = debug 总开关 && 管道诊断独立开关（pipeDiagLog）。
@@ -439,7 +457,9 @@ public final class PipeTransferHandler {
         moved |= pass.netMoved;
         // 时间预算改造：超时也视为「繁忙」（不进入空闲退避），避免把大网络误判为无负载。
         boolean timedOut = System.nanoTime() > deadline;
-        net.idleWait = (moved || timedOut) ? 4 : Math.min(40, net.idleWait + 8);
+        // 吞吐调参（2026-11-15）：忙碌间隔改为可配置的 activeInterval（默认 4t，1t=激进）。
+        // 空转退避仍保留（40t 上限），避免无负载网络空转浪费 CPU。
+        net.idleWait = (moved || timedOut) ? activeInterval : Math.min(40, net.idleWait + 8);
         net.nextRun = level.getGameTime() + net.idleWait;
         return moved;
     }
@@ -960,7 +980,7 @@ public final class PipeTransferHandler {
                     long[] caps = itemCaps(new ItemKey(stack.getItem(), stack.getComponentsPatch()));
                     long[] capTicks = itemCapTicks(new ItemKey(stack.getItem(), stack.getComponentsPatch()));
                     long tickNow = level.getGameTime();
-                    long probeNow = Math.min(stack.getCount(), PROBE_CAP);
+                    long probeNow = Math.min(stack.getCount(), probeCap);
                     long remaining = stack.getCount();
                     long totalAccepted = 0L;
                     clearAccept(n);
@@ -1043,7 +1063,7 @@ public final class PipeTransferHandler {
                                             // P0-3：EXECUTE 增量修正（替代 T-F2 全失效）——实际插入占用容量，
                                             // caps 同步扣减保持跨 pass 精确；机器自身消耗的漂移由 TTL 校正
                                             //（方向安全：漂移只会偏小 → 少抽，不超发）。
-                                            // 探针口径已统一（PROBE_CAP=1024、探针≤源量），递减不再有
+                                            // 探针口径已统一（probeCap、探针≤源量），递减不再有
                                             // 历史「几何递减」的口径混乱。
                                             caps[ci] = Math.max(0L, caps[ci] - inserted);
                                         }
@@ -1464,13 +1484,15 @@ public final class PipeTransferHandler {
          * 与 {@code stack.getCount()} 无关——探针大不会增加遍历次数，只增加单次栈内计算
          * （Mek 的 BasicInventorySlot.insertItem 是 min(count, needed)，O(1)）。
          * 所以探针放大是安全的，真正的成本来自「探测失真 → 抽了又退」的真实搬运。
+         * <p>
+         * 2026-11-15：改为可配置（{@code pipeProbeCap}，字段 {@link PipeTransferHandler#probeCap}）——
+         * 探针量决定单 pass 搬运上限，是吞吐旋钮而非纯性能参数。
          */
-        private static final int PROBE_CAP = 1024;
 
         /**
          * 探测目标可收量（SIMULATE）。
          * <p>
-         * 探针量 = {@code min(源槽存量, PROBE_CAP)}，与 budget 无关。
+         * 探针量 = {@code min(源槽存量, probeCap)}，与 budget 无关。
          * 返回值为目标真实可收量，供上层按容量分配；budget 只在执行层截断。
          *
          * @param budgetLimit 保留参数（调用方语义兼容），不影响探针量
@@ -1478,12 +1500,12 @@ public final class PipeTransferHandler {
         /**
          * 探测目标可收量（SIMULATE）。
          * <p>
-         * 探针量 = {@code min(源槽存量, PROBE_CAP)}，与 budget 无关。
+         * 探针量 = {@code min(源槽存量, probeCap)}，与 budget 无关。
          *
          * @param slots 目标 handler 的槽数（由 {@link Pass#cachedSlots} 缓存，避免重复 getSlots）
          */
         private static long probeItem(IItemHandler handler, ItemStack stack, int slots) {
-            long probe = Math.min((long) stack.getCount(), PROBE_CAP);
+            long probe = Math.min((long) stack.getCount(), probeCap);
             if (probe <= 0L) {
                 return 0L;
             }
