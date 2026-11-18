@@ -977,8 +977,9 @@ public final class PipeTransferHandler {
                 srcScanNanos += System.nanoTime() - scanT0;
                 if (matched) {
                     int offset = mode == TRANSFER_ROUND_ROBIN ? rrOffset(n, srcTe) : 0;
-                    long[] caps = itemCaps(new ItemKey(stack.getItem(), stack.getComponentsPatch()));
-                    long[] capTicks = itemCapTicks(new ItemKey(stack.getItem(), stack.getComponentsPatch()));
+                    ItemKey itemKey = new ItemKey(stack.getItem(), stack.getComponentsPatch());
+                    long[] caps = itemCaps(itemKey);
+                    long[] capTicks = itemCapTicks(itemKey);
                     long tickNow = level.getGameTime();
                     long probeNow = Math.min(stack.getCount(), probeCap);
                     long remaining = stack.getCount();
@@ -1002,8 +1003,10 @@ public final class PipeTransferHandler {
                             if (handler == null) {
                                 continue;
                             }
+                            // P2（2026-11-15 架构修正）：移除双值自适应——路由器 SIMULATE
+                            // 已改为 O(1) 容量缓存，探针量大小不再影响成本，无需猜测。
                             long probeT0 = System.nanoTime();
-                            cap = probeItem(handler, stack, cachedSlots(ci, handler));
+                            cap = probeItem(handler, stack, cachedSlots(ci, handler), probeNow);
                             probeNanos += System.nanoTime() - probeT0;
                             caps[ci] = cap > 0L ? cap : CAP_BLOCKED;
                             capTicks[ci] = tickNow;
@@ -1068,7 +1071,9 @@ public final class PipeTransferHandler {
                                             caps[ci] = Math.max(0L, caps[ci] - inserted);
                                         }
                                         if (inserted < want) {
-                                            long reProbe = probeItem(handler, stack, cachedSlots(ci, handler));
+                                            // 真实重探（插入不足 = 目标容量估计偏大）：用满额探针量
+                                            // 拿到真实值。P2：双值自适应已移除（路由器 O(1) 缓存）。
+                                            long reProbe = probeItem(handler, stack, cachedSlots(ci, handler), probeCap);
                                             caps[ci] = reProbe > 0 ? reProbe : CAP_BLOCKED;
                                         }
                                     }
@@ -1504,8 +1509,8 @@ public final class PipeTransferHandler {
          *
          * @param slots 目标 handler 的槽数（由 {@link Pass#cachedSlots} 缓存，避免重复 getSlots）
          */
-        private static long probeItem(IItemHandler handler, ItemStack stack, int slots) {
-            long probe = Math.min((long) stack.getCount(), probeCap);
+        private static long probeItem(IItemHandler handler, ItemStack stack, int slots, long probeAmount) {
+            long probe = Math.min(Math.min((long) stack.getCount(), probeCap), probeAmount);
             if (probe <= 0L) {
                 return 0L;
             }
