@@ -82,6 +82,16 @@ public class RouterTileEntity extends BlockEntity {
     private final java.util.Map<RouterNetwork.Machine, int[]> insertableSlotsCache = new java.util.IdentityHashMap<>();
     /** 缂撳瓨鎵€灞炵殑鏈哄櫒鍒楄〃寮曠敤锛堝紩鐢ㄥ彉鍖?= 鏈哄櫒澧炲噺 鈫?鏁翠綋澶辨晥锛夈€?*/
     private List<RouterNetwork.Machine> insertableSlotsList = List.of();
+    /**
+     * 记录的机器数量（2026-11-15 修复）。
+     * <p>
+     * bridgedItem 每 20t（BRIDGE_TTL_TICKS）被 recomputeBridged 重建为<b>新 ArrayList</b>，
+     * 但其中 Machine 对象是稳定的（mergeWithCap 复用原对象引用）。
+     * 旧失效条件用 {@code insertableSlotsList != bridgedItem}（引用比较）→ 每 20t 误判失效
+     * → 清空缓存 → 昂贵的 insertItem(SIMULATE) 全量重算（256台×18槽≈4608次跨mod调用）。
+     * 改为「数量变化」判断：只有机器增减才失效，bridgedItem 重建但数量不变时缓存长期有效。
+     */
+    private int insertableSlotsMachineCount = -1;
     /** 缂撳瓨鎵€灞炵殑鐗╁搧 key锛堢墿鍝佸彉鍖?鈫?鏁翠綋澶辨晥锛汳ap 鐨?key 宸叉槸 Machine锛屾晠杩欓噷璁板綋鍓嶇墿鍝侊級銆?*/
     private net.minecraft.world.item.Item insertableSlotsItem;
     private Object insertableSlotsPatch;
@@ -612,18 +622,31 @@ public class RouterTileEntity extends BlockEntity {
                 for (int i = 0; i < n && !remaining.isEmpty(); i++) {
                     IItemHandler h = handlers[i];
                     if (h == null || caps[i] <= 0L) continue;
+                    RouterNetwork.Machine m = list.get(i);
                     // 浠介 = 浼犲叆閲?脳 cap_i / 危cap锛堟瘮渚嬬敱瀹归噺鍐冲畾锛屼笌浼犲叆閲忕粷瀵瑰€兼棤鍏筹級
                     long share = (long) Math.ceil((double) stack.getCount() * caps[i] / totalCap);
                     int wantCount = (int) Math.min(Math.min(share, caps[i]), remaining.getCount());
                     if (wantCount <= 0) continue;
                     net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
                     // 鎬ц兘锛歡etSlots() 鎻愬埌寰幆澶栵紙Mek 姣忔璋冪敤閮?new ArrayList锛夈€?
-                    int targetSlots = h.getSlots();
-                    for (int targetSlot = 0; targetSlot < targetSlots && !offer.isEmpty(); targetSlot++) {
-                        offer = h.insertItem(targetSlot, offer, simulate);
+                    // P2 (2026-11-15): insertable-slots cache (excludes output slots) + lastGoodSlot priority.
+                    int[] insertSlots = insertableSlotsFor(m, h, remaining, tickNow);
+                    if (lastGoodSlot.length <= i) {
+                        int[] grown = new int[Math.max(n, i + 1)];
+                        java.util.Arrays.fill(grown, -1);
+                        System.arraycopy(lastGoodSlot, 0, grown, 0, lastGoodSlot.length);
+                        lastGoodSlot = grown;
+                    }
+                    int last = lastGoodSlot[i];
+                    if (last >= 0 && !offer.isEmpty()) {
+                        offer = h.insertItem(last, offer, simulate);
+                    }
+                    for (int idx : insertSlots) {
+                        if (offer.isEmpty()) break;
+                        if (idx == last) continue;
+                        offer = h.insertItem(idx, offer, simulate);
                     }
                     remaining.shrink(wantCount - offer.getCount());
-                    // 鎺㈡祴缂撳瓨澧為噺淇锛欵XECUTE 瀹為檯鎻掑叆鍗犵敤瀹归噺锛岀紦瀛樺悓姝ユ墸鍑忊€斺€?
                     // 淇濊瘉鍚?tick 鍐呭悗缁?SIMULATE/EXECUTE 鐢ㄣ€屾彃鍏ュ悗鐨勫墿浣欏閲忋€嶏紝
                     // 閬垮厤銆岀紦瀛樿櫄楂?鈫?鎺㈡祴瓒呭彂 鈫?鎶戒簡閫€鍥炪€嶃€?
                     // cacheHit 鏃?caps 涓?probeCacheCaps 鍚屽紩鐢紝鏈湴 caps[i] 鍚屾鍑忓皬涔熸纭?
@@ -664,7 +687,9 @@ public class RouterTileEntity extends BlockEntity {
                 int total = remaining.getCount();
                 long shareTarget = Math.max(1, (long) Math.ceil((double) total / Math.max(1, n)));
                 long carry = 0L; // 鍓嶉潰鏈哄櫒娌″瀹岀殑棰濆害锛屾粴缁欎笅涓€鍙?
-                for (RouterNetwork.Machine m : list) {
+                long tickNow = level != null ? level.getGameTime() : 0L;
+                for (int i = 0; i < n; i++) {
+                    RouterNetwork.Machine m = list.get(i);
                     if (remaining.isEmpty()) break;
                     Level w = machineLevel(m);
                     if (w == null) continue;
@@ -675,9 +700,21 @@ public class RouterTileEntity extends BlockEntity {
                     int wantCount = (int) Math.min(Math.min(quota, remaining.getCount()), Integer.MAX_VALUE);
                     if (wantCount <= 0) continue;
                     net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
-                    int targetSlots = h.getSlots();
-                    for (int targetSlot = 0; targetSlot < targetSlots && !offer.isEmpty(); targetSlot++) {
-                        offer = h.insertItem(targetSlot, offer, simulate);
+                    int[] insertSlots = insertableSlotsFor(m, h, remaining, tickNow);
+                    if (lastGoodSlot.length <= i) {
+                        int[] grown = new int[Math.max(n, i + 1)];
+                        java.util.Arrays.fill(grown, -1);
+                        System.arraycopy(lastGoodSlot, 0, grown, 0, lastGoodSlot.length);
+                        lastGoodSlot = grown;
+                    }
+                    int last = lastGoodSlot[i];
+                    if (last >= 0 && !offer.isEmpty()) {
+                        offer = h.insertItem(last, offer, simulate);
+                    }
+                    for (int idx : insertSlots) {
+                        if (offer.isEmpty()) break;
+                        if (idx == last) continue;
+                        offer = h.insertItem(idx, offer, simulate);
                     }
                     long inserted = wantCount - offer.getCount();
                     remaining.shrink((int) inserted);
@@ -773,8 +810,13 @@ public class RouterTileEntity extends BlockEntity {
                 int seqSlots = h.getSlots();
                 // Pipez 寮忓粔浠烽鍒わ細鍏ㄦ弧鏈哄櫒鐩存帴璺宠繃
                 if (isHandlerFull(h, seqSlots)) continue;
-                for (int targetSlot = 0; targetSlot < seqSlots && !remaining.isEmpty(); targetSlot++) {
-                    remaining = h.insertItem(targetSlot, remaining, simulate);
+                // P2 (2026-11-15): insertable-slots cache (excludes output slots).
+                // No lastGoodSlot here: orderedMachines() may return a reshuffled list each call.
+                int[] insertSlots = insertableSlotsFor(m, h, remaining,
+                        level != null ? level.getGameTime() : 0L);
+                for (int idx : insertSlots) {
+                    if (remaining.isEmpty()) break;
+                    remaining = h.insertItem(idx, remaining, simulate);
                 }
             }
             return remaining;
@@ -850,10 +892,13 @@ public class RouterTileEntity extends BlockEntity {
                                          net.minecraft.world.item.ItemStack template, long tickNow) {
             boolean itemChanged = insertableSlotsItem != template.getItem()
                     || !java.util.Objects.equals(insertableSlotsPatch, template.getComponentsPatch());
-            if (insertableSlotsList != bridgedItem || itemChanged
+            // P3-fix：用「机器数量」而非「List 引用」判断——bridgedItem 每 20t 重建新 List，
+            // 但 Machine 对象稳定；引用比较会导致每 20t 误清缓存（insertItem(SIMULATE) 全量重算很贵）。
+            if (insertableSlotsMachineCount != bridgedItem.size() || itemChanged
                     || tickNow - insertableSlotsTick > SLOT_CACHE_TTL_TICKS) {
                 insertableSlotsCache.clear();
                 insertableSlotsList = bridgedItem;
+                insertableSlotsMachineCount = bridgedItem.size();
                 insertableSlotsItem = template.getItem();
                 insertableSlotsPatch = template.getComponentsPatch();
                 insertableSlotsTick = tickNow;
