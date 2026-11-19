@@ -289,7 +289,9 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
         }
 
         int n = machines.size();
-        int limit = Math.max(1, roleTableBatchN() * 3);   // 能量系数 3×
+        // Bug2 缓解（2026-11-15）：单 tick 上限翻倍（同 RouterTileEntity），
+        // 配合「边建边暴露」缩短表完全建好的耗时，减少冷启动/重建期间的处理缺口。
+        int limit = Math.max(1, roleTableBatchN() * 3 * 2);   // 能量系数 3× 再翻倍
 
         // ---- 源（SOURCE_ONLY + BIDIRECTIONAL + AMBIGUOUS）----
         int end = Math.min(energyBuildCursor[0] + limit, n);
@@ -323,15 +325,22 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
         }
         energyBuildCursor[1] = end;
 
-        // ---- 全部建完 → 原子替换 ----
+        // ---- Bug2 缓解：分情况暴露（同 RouterTileEntity）----
+        // ① 首次构建（旧表为空）→ 边建边暴露，消除「表全空 → 完全不送电」的空窗。
+        // ② 重建（旧表非空）→ 不暴露，继续用完整旧表（避免处理能力从 256 台掉到 128 台）。
+        boolean firstBuild = energySources.isEmpty() && energySinks.isEmpty();
+        if (energyBuilding && firstBuild) {
+            energySources = buildEnergySources;
+            energySinks = buildEnergySinks;
+        }
+
+        // ---- 全部建完 → 原子替换（首次与重建都走这里）----
         if (energyBuildCursor[0] >= n && energyBuildCursor[1] >= n) {
             energySources = buildEnergySources;
             energySinks = buildEnergySinks;
             energyTablesSignature = energyBuildSignature;
             energyBuilding = false;
-            buildEnergySources = null;
-            buildEnergySinks = null;
-            energyBuildCursor = null;
+            // 注意：不置 null —— 表已被热路径引用。
         }
     }
 

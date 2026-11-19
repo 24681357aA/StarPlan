@@ -446,7 +446,9 @@ public class RouterTileEntity extends BlockEntity {
             return;                                   // 表已是最新
         }
         if (!roleBuilding || roleBuildSignature != sig) {
-            // 触发（重新）构建：丢弃未完成的旧构建，从头开始
+            // 触发（重新）构建：新建一套「构建中」的表，从头开始。
+            // ⚠️ 关键：此时热路径仍在读【旧表】（fluidSources/fluidSinks/...），
+            //    不会被这里的 new 影响 —— 只有本 tick 末尾的「边建边暴露」才切换。
             buildFluidSources = new ArrayList<>();
             buildFluidSinks = new ArrayList<>();
             buildChemSources = new ArrayList<>();
@@ -456,7 +458,10 @@ public class RouterTileEntity extends BlockEntity {
             roleBuilding = true;
         }
 
-        int n = roleTableBatchN();
+        // Bug2 缓解（2026-11-15）：分帧构建期间表是「部分可用」的（边建边暴露），
+        // 所以把单 tick 上限翻倍，缩短「表完全建好」的耗时（256 台 / 128 = 2 tick），
+        // 减少冷启动/重建期间的处理缺口。
+        int n = roleTableBatchN() * 2;
         int limitFluidSrc = n;
         int limitFluidSnk = Math.max(1, n * 3 / 2);   // 1.5N
         int limitChemSrc = n;
@@ -514,7 +519,25 @@ public class RouterTileEntity extends BlockEntity {
         }
         roleBuildCursor[3] = end;
 
-        // ---- 全部建完 → 原子替换 ----
+        // ---- Bug2 缓解：分情况暴露 ----
+        // 表是【增量只追加】的（游标单调前进，已加入的机器不会再被移除），所以「已建好的部分」
+        // 是当前扫描范围的正确子集 —— 方向安全（只少处理，不漏料、不超发）。
+        //
+        // 但必须区分两种场景，否则会引入新的性能回退：
+        //   ① 首次构建（旧表为空，如冷启动/进存档）→ 边建边暴露：
+        //      从「0 台」逐步增长到完整，消除「表全空 → 完全不传输」的空窗。
+        //   ② 重建（旧表非空，如拓扑变化）→ 不暴露，继续用【完整旧表】：
+        //      若此时暴露部分新表，处理能力会从「旧表 256 台」掉到「新表 128 台」，得不偿失。
+        boolean firstBuild = fluidSources.isEmpty() && fluidSinks.isEmpty()
+                && chemSources.isEmpty() && chemSinks.isEmpty();
+        if (roleBuilding && firstBuild) {
+            fluidSources = buildFluidSources;
+            fluidSinks = buildFluidSinks;
+            chemSources = buildChemSources;
+            chemSinks = buildChemSinks;
+        }
+
+        // ---- 全部建完 → 原子替换（首次与重建都走这里）----
         if (roleBuildCursor[0] >= bridgedFluid.size() && roleBuildCursor[1] >= bridgedFluid.size()
                 && roleBuildCursor[2] >= bridgedChemical.size()
                 && roleBuildCursor[3] >= bridgedChemical.size()) {
@@ -524,11 +547,7 @@ public class RouterTileEntity extends BlockEntity {
             chemSinks = buildChemSinks;
             roleTablesSignature = roleBuildSignature;
             roleBuilding = false;
-            buildFluidSources = null;
-            buildFluidSinks = null;
-            buildChemSources = null;
-            buildChemSinks = null;
-            roleBuildCursor = null;
+            // 注意：不置 null —— 表已被热路径引用，置 null 会让热路径短暂读到 null。
         }
     }
 
