@@ -1216,30 +1216,43 @@ public class RouterTileEntity extends BlockEntity {
             if (h == null) {
                 return net.minecraft.world.item.ItemStack.EMPTY;
             }
-            // 璺ㄦЫ鑱氬悎锛堜袱閬嶇粨鏋勶級锛氫骇鐗╁父鍒嗘暎澶氭牸锛堟瘡鏍煎嚑鍗佷釜锛夛紝鏃у疄鐜板崟娆″彧鎶姐€岄涓潪绌烘Ы銆?
-            // 瀵艰嚧绠￠亾姣?tick 鐨勬娊鍙栭搴﹁棣栨Ы瀛橀噺娴垂锛堥鏍?37 < 闇€姹?64 鈫?娴垂 27/tick锛夈€?
-            // 绗竴閬嶏細瀹氭ā鏉跨被鍨嬶紙棣栦釜闈炵┖+杩囪緭鍑鸿繃婊ょ殑妲斤級锛涚浜岄亶锛氶亶鍘嗗叏閮ㄥ悓绫绘Ы閫愭Ы鎶藉彇
-            // 鍑戞弧 amount 鍚堝苟杩斿洖鈥斺€斿崟娆¤皟鐢ㄥ悶鍚?鏈哄櫒浜х墿鎬婚噺锛屼笌绠￠亾婊￠€熷榻愩€?
-            // 鍗曚竴鐗╁搧鏍堝绾︼細璺ㄦЫ鍙仛鍚堝悓绫伙紙isSameItemSameComponents锛夛紝寮傜被璺宠繃銆?
-            // SIMULATE 涓?EXECUTE 鍚屾瀯瀹堟亽锛氭帰娴嬫嬁鍒扮殑鑱氬悎閲忥紝EXECUTE 閫愭Ы涓ユ牸绛夐噺鎵ц銆?
-            net.minecraft.world.item.ItemStack template = net.minecraft.world.item.ItemStack.EMPTY;
-            // 鎬ц兘锛歡etSlots() 鎻愬埌寰幆澶栵紝涓ら亶缁撴瀯鍏辩敤鍚屼竴妲芥暟蹇収锛圡ek 姣忔璋冪敤閮?new ArrayList锛夈€?
+            // P3-4' (2026-11-15): single-pass extraction (merged the old two loops).
+            //
+            // Old: loop1 probed all slots via extractItem(SIMULATE,1) to find a template,
+            //      then loop2 walked all slots again to extract matching ones -> ~36 mod calls/machine.
+            // New: one pass - read the stack, lock the template on first match, extract immediately.
+            //      Saves the entire 18-call pre-scan; no caching of dynamic state -> cannot leak items.
             int slotCount = h.getSlots();
-            for (int s = 0; s < slotCount && template.isEmpty(); s++) {
-                net.minecraft.world.item.ItemStack probe = h.extractItem(s, 1, true);
-                if (!probe.isEmpty() && outputFilters[0].matchesItem(probe)) {
-                    template = probe;
-                }
-            }
-            if (template.isEmpty()) {
-                return net.minecraft.world.item.ItemStack.EMPTY;
-            }
+            net.minecraft.world.item.ItemStack template = net.minecraft.world.item.ItemStack.EMPTY;
             net.minecraft.world.item.ItemStack result = net.minecraft.world.item.ItemStack.EMPTY;
             int remaining = amount;
             for (int s = 0; s < slotCount && remaining > 0; s++) {
                 net.minecraft.world.item.ItemStack cur = h.getStackInSlot(s);
-                if (cur.isEmpty() || !net.minecraft.world.item.ItemStack.isSameItemSameComponents(cur, template)) {
-                    continue; // 绌烘Ы/闈炲悓绫?鈫?璺宠繃
+                if (cur.isEmpty()) {
+                    continue;
+                }
+                if (template.isEmpty()) {
+                    // 首个「能抽出且匹配过滤」的槽决定模板（与原 loop1 语义完全一致）。
+                    // 注意：必须先用 extractItem(SIMULATE) 确认「可抽」再锁定模板——
+                    // 否则输入槽（有内容但 canExtract=false）会锁死模板，导致输出槽的产物抽不出来。
+                    if (!outputFilters[0].matchesItem(cur)) {
+                        continue;
+                    }
+                    net.minecraft.world.item.ItemStack probe =
+                            h.extractItem(s, Math.min(remaining, cur.getCount()), simulate);
+                    if (probe.isEmpty()) {
+                        continue;      // 不可抽（如输入槽）→ 继续找下一个候选
+                    }
+                    template = probe;  // 锁定这一种物品
+                    if (result.isEmpty()) {
+                        result = probe;
+                    } else {
+                        result.grow(probe.getCount());
+                    }
+                    remaining -= probe.getCount();
+                    continue;          // 本槽已处理
+                } else if (!net.minecraft.world.item.ItemStack.isSameItemSameComponents(cur, template)) {
+                    continue;
                 }
                 net.minecraft.world.item.ItemStack got = h.extractItem(s, Math.min(remaining, cur.getCount()), simulate);
                 if (got.isEmpty()) {
