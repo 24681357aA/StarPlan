@@ -392,6 +392,8 @@ public final class PipeTransferHandler {
 
     private static boolean runNetworkPass(Level level, BlockPos rootPos, CachedNetwork net) {
         NetworkGraph graph = net.graph;
+        // 空转休眠（2026-11-15）：pass 计数（退避按 pass 计，不按 tick）
+        net.passCounter++;
         Pass pass = new Pass(level, net);
         // 槽级续跑游标（槽位饥饿修复）：把上一 pass 的断点交给 Pass，本 pass 结束后写回。
         pass.slotCursor = net.nextSlot;
@@ -688,9 +690,67 @@ public final class PipeTransferHandler {
         final Map<ChemicalKey, long[]> chemCapMap = new HashMap<>();
         long chemCapStamp = Long.MIN_VALUE;
 
+        // ═══════════════════════════════════════════════════════════════════
+        // 空转休眠（2026-11-15）：按【pass】计数的线性退避。
+        //
+        // 为什么用 pass 而非 tick：pass 间隔 4~40t 不均（idleWait 递增），
+        // 同样「20t」在不同状态下实际休眠的 pass 数差 5 倍 → tick 计时不可控。
+        // pass 是该层自己的执行节拍，用它计时才精确。
+        //
+        // 规则：连续 3 次失败 → 进档 1（休眠 1 pass）；休眠后仍失败 → 档+1；
+        //      封顶 10 档（10 pass）；任意一次成功 → 完全重置。
+        //
+        // 为什么不加时间上限：需同时达成「pass 间隔 40t」和「退避 10 档」，
+        // 两者同时成立意味着整个网络长时间无运输需求 —— 此时延迟无害。
+        // ═══════════════════════════════════════════════════════════════════
+        /** 连续失败次数（按 conn ci）。 */
+        final int[] idleFailCount;
+        /** 当前退避档（0=正常，最大 IDLE_MAX_BACKOFF）。 */
+        final int[] idleLevel;
+        /** 休眠到第几个 pass。 */
+        final long[] idleRetryPass;
+        /** 全局 pass 计数（每 pass 起点 ++）。 */
+        long passCounter;
+
         CachedNetwork(NetworkGraph graph) {
             this.graph = graph;
             this.memberKeys = graph.memberKeys;
+            int n = graph.conns.size();
+            this.idleFailCount = new int[n];
+            this.idleLevel = new int[n];
+            this.idleRetryPass = new long[n];
+        }
+    }
+
+    /** 首次进入休眠的连续失败阈值。 */
+    private static final int IDLE_THRESHOLD = 3;
+    /** 最大退避档（= 最多休眠的 pass 数）。 */
+    private static final int IDLE_MAX_BACKOFF = 10;
+
+    /** 该连接当前是否处于休眠中（应跳过）。 */
+    private static boolean isIdleSleeping(CachedNetwork net, int ci) {
+        return ci >= 0 && ci < net.idleLevel.length && net.passCounter < net.idleRetryPass[ci];
+    }
+
+    /** 更新某连接的空转休眠状态。 */
+    private static void updateIdle(CachedNetwork net, int ci, boolean success) {
+        if (ci < 0 || ci >= net.idleLevel.length) {
+            return;
+        }
+        if (success) {
+            net.idleFailCount[ci] = 0;                 // 成功 → 完全重置
+            net.idleLevel[ci] = 0;
+            net.idleRetryPass[ci] = 0L;
+            return;
+        }
+        net.idleFailCount[ci]++;
+        boolean trigger = (net.idleLevel[ci] == 0)
+                ? (net.idleFailCount[ci] >= IDLE_THRESHOLD)   // 首次：连续 3 次
+                : true;                                       // 已在退避：失败即升档
+        if (trigger) {
+            net.idleLevel[ci] = Math.min(net.idleLevel[ci] + 1, IDLE_MAX_BACKOFF);
+            net.idleRetryPass[ci] = net.passCounter + net.idleLevel[ci];
+            net.idleFailCount[ci] = 0;
         }
     }
 
@@ -989,6 +1049,10 @@ public final class PipeTransferHandler {
                     for (int k = 0; k < n && remaining > 0; k++) {
                         int ci = active[(k + offset) % n];
                         long cap = caps[ci];
+                        // 空转休眠（2026-11-15）：该目标连续多次搬不进东西 → 暂时跳过（省探测调用）
+                        if (isIdleSleeping(net, ci)) {
+                            continue;
+                        }
                         // P0-4：非饱和短 TTL——caps 只感知塞入占用（EXECUTE 递减），不感知机器
                         // 加工消耗腾出的空位，缓存值单调递减。缓存值 < 本次探针量（非饱和或已
                         // 递减）或 BLOCKED 时，4t（200ms）即失效重探，空位恢复后快速感知；
@@ -1070,12 +1134,14 @@ public final class PipeTransferHandler {
                                             // 历史「几何递减」的口径混乱。
                                             caps[ci] = Math.max(0L, caps[ci] - inserted);
                                         }
-                                        if (inserted < want) {
+                                    if (inserted < want) {
                                             // 真实重探（插入不足 = 目标容量估计偏大）：用满额探针量
                                             // 拿到真实值。P2：双值自适应已移除（路由器 O(1) 缓存）。
                                             long reProbe = probeItem(handler, stack, cachedSlots(ci, handler), probeCap);
                                             caps[ci] = reProbe > 0 ? reProbe : CAP_BLOCKED;
                                         }
+                                    // 空转休眠（2026-11-15）：本次塞入结果决定该目标退避状态
+                                    updateIdle(net, ci, inserted > 0);
                                     }
                                 }
                             }

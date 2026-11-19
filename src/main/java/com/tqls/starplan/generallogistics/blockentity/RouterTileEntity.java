@@ -102,6 +102,47 @@ public class RouterTileEntity extends BlockEntity {
     private static final int SLOT_CACHE_TTL_TICKS = 200;
 
     // ═══════════════════════════════════════════════════════════════════════
+    // 空转休眠（提取侧，2026-11-15）
+    //
+    // 目的：extractItem 每次要遍历 18 槽找货（256 台 × 18 = 4608 次跨 mod 调用）。
+    //      空机器（占多数）的遍历全是浪费 → 连续多次抽不到就暂时跳过整台机器。
+    //
+    // 机制：连续空转 3 次 → 进档 1（休眠 4t）；休眠后仍空转 → 档+1（每档 +4t）；
+    //      封顶 25 档 = 100t（5 秒）；任意一次抽到东西 → 完全重置。
+    //
+    // 铁律：必须靠【时间过期】兜底（idleExpire），到期自动复查 ——
+    //      这是与 P3-4 事故的本质区别（P3-4 靠签名，货物产出不改签名 → 永久漏料）。
+    //
+    // 粒度：按【机器】（Machine 对象身份）而非按槽 —— 箱子等纯容器无输入/输出概念，
+    //      所有槽都可插可抽，按槽判定无意义。
+    //
+    // ⚠️ 索引方式（2026-11-15 修正）：必须用 Machine 对象身份（IdentityHashMap），
+    //      不能用 slot 索引 —— 因为 extractItem 的 slot 来自 orderedMachines(CAP_ITEM,false)，
+    //      而它在模式 1/2 下会按距离重新排序，与 bridgedItem 顺序不同。
+    //      用 slot 索引会导致「状态记在 A 机器、判断时查 B 机器」的错位（实测休眠近乎失效）。
+    // ═══════════════════════════════════════════════════════════════════════
+    /** 每台机器的空转状态（Machine 身份索引，O(1) 查找，与列表顺序无关）。 */
+    private final java.util.Map<RouterNetwork.Machine, ExtractIdleState> extractIdleStates =
+            new java.util.IdentityHashMap<>();
+
+    /** 单台机器的空转状态。 */
+    private static final class ExtractIdleState {
+        /** 连续空转次数。 */
+        int count;
+        /** 当前退避档（0=正常，最大 25）。 */
+        int level;
+        /** 休眠到期时刻（tick）；仅在 level>0 时有效。 */
+        long expire;
+    }
+
+    /** 首次进入休眠的连续空转阈值。 */
+    private static final int EXTRACT_IDLE_THRESHOLD = 3;
+    /** 每档递增的基础时长（tick）。 */
+    private static final long EXTRACT_IDLE_BASE_TICKS = 4L;
+    /** 最大退避档（25 × 4t = 100t = 5 秒）。 */
+    private static final int EXTRACT_IDLE_MAX_LEVEL = 25;
+
+    // ═══════════════════════════════════════════════════════════════════════
     // P3-2（2026-11-15）：角色分表（流体/化学 源·负载 4 表）
     //
     // 目的：把「每次 fill/drain/extract 现场 classifyFluid/classifyChemical」
@@ -757,7 +798,16 @@ public class RouterTileEntity extends BlockEntity {
             if (slot < 0 || slot >= list.size()) {
                 return net.minecraft.world.item.ItemStack.EMPTY;
             }
-            Level w = machineLevel(list.get(slot));
+            RouterNetwork.Machine target = list.get(slot);
+            // 空转休眠（2026-11-15）：休眠中的机器直接返回空，跳过 18 槽扫描。
+            // 注意：此处【只读】休眠状态，不更新计数 —— 因为 getStackInSlot 是高频只读调用
+            // （管道每 pass 对每个 slot 都调一次），用它更新计数会被高频读取污染，
+            // 导致机器过早进入休眠。计数只由 extractItem（低频、真实抽取）更新。
+            long idleTickNow = level != null ? level.getGameTime() : 0L;
+            if (isExtractSleeping(target, idleTickNow)) {
+                return net.minecraft.world.item.ItemStack.EMPTY;
+            }
+            Level w = machineLevel(target);
             if (w == null) {
                 return net.minecraft.world.item.ItemStack.EMPTY;
             }
@@ -771,9 +821,16 @@ public class RouterTileEntity extends BlockEntity {
             for (int s = 0; s < slots; s++) {
                 net.minecraft.world.item.ItemStack st = h.getStackInSlot(s);
                 if (!st.isEmpty()) {
+                    // 有货 → 重置该机器的空转计数（它没在空转）
+                    updateExtractIdle(target, true, idleTickNow);
                     return st;
                 }
             }
+            // 扫完 18 槽全空 → 这台机器当前确实没货 → 累加空转计数（达阈值则进休眠）。
+            // 这是让「空机器」进入休眠的唯一信号源：管道侧的 matched=false 时不会调 extractItem，
+            // 所以 extractItem 里的 updateExtractIdle 永远收不到「空」的信号（死结）。
+            // 频率合适：管道每 pass 对每 slot 调一次 getStackInSlot，不是每 tick。
+            updateExtractIdle(target, false, idleTickNow);
             return net.minecraft.world.item.ItemStack.EMPTY;
         }
         @Override
@@ -1192,6 +1249,51 @@ public class RouterTileEntity extends BlockEntity {
             System.arraycopy(buf, 0, out, 0, count);
             return out;
         }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // 空转休眠（提取侧）：状态管理
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /** 取某台机器的空转状态（不存在则返回 null）。 */
+    private ExtractIdleState extractIdleStateOf(RouterNetwork.Machine m) {
+        return m == null ? null : extractIdleStates.get(m);
+    }
+
+    /** 该机器当前是否处于休眠中（应跳过 18 槽遍历）。 */
+    private boolean isExtractSleeping(RouterNetwork.Machine m, long tickNow) {
+        ExtractIdleState st = extractIdleStateOf(m);
+        return st != null && st.level > 0 && tickNow < st.expire;
+    }
+
+    /**
+     * 遍历结束后更新休眠状态（按 Machine 身份索引，与列表顺序无关）。
+     *
+     * @param got 本次是否抽到了东西
+     */
+    private void updateExtractIdle(RouterNetwork.Machine m, boolean got, long tickNow) {
+        if (m == null) {
+            return;
+        }
+        if (got) {
+            extractIdleStates.remove(m);           // 抽到 → 完全重置
+            return;
+        }
+        ExtractIdleState st = extractIdleStates.get(m);
+        if (st == null) {
+            st = new ExtractIdleState();
+            extractIdleStates.put(m, st);
+        }
+        st.count++;
+        boolean trigger = (st.level == 0)
+                ? (st.count >= EXTRACT_IDLE_THRESHOLD)   // 首次：连续 3 次
+                : true;                                  // 已在退避：失败即升档
+        if (trigger) {
+            st.level = Math.min(st.level + 1, EXTRACT_IDLE_MAX_LEVEL);
+            // 4, 8, 12, ..., 100 tick
+            st.expire = tickNow + st.level * EXTRACT_IDLE_BASE_TICKS;
+            st.count = 0;
+        }
+    }
         /**
          * 鎻愬彇渚ц仛鍚堬紙鐢ㄦ埛瀹炴祴缂洪櫡鍥炲～锛夛細浠庣 slot 鍙?item 鏈哄櫒鎻愬彇銆?
          * 璇ユ満鍣ㄥ唴閮ㄩ€愭Ы鎵鹃涓潪绌烘Ы锛涘彈 {@code outputFilters[0]}锛堣緭鍑鸿繃婊わ級绾︽潫鈥斺€?
@@ -1204,8 +1306,17 @@ public class RouterTileEntity extends BlockEntity {
                 return net.minecraft.world.item.ItemStack.EMPTY;
             }
             refreshIfNeeded();
+            // 空转休眠（2026-11-15）：连续多次抽不到的机器暂时跳过，省掉 18 槽遍历。
+            // 铁律：靠 expire 时间过期兜底，到期自动复查 —— 只延迟，不永久漏料。
+            // 索引方式：按 Machine 对象身份（非 slot）—— slot 来自 orderedMachines，
+            // 模式 1/2 下会重排序，与 bridgedItem 顺序不同，用 slot 索引会错位。
+            long tickNow = level != null ? level.getGameTime() : 0L;
             List<RouterNetwork.Machine> list = orderedMachines(RouterNetwork.CAP_ITEM, false);
             if (slot < 0 || slot >= list.size()) {
+                return net.minecraft.world.item.ItemStack.EMPTY;
+            }
+            RouterNetwork.Machine target = list.get(slot);
+            if (isExtractSleeping(target, tickNow)) {
                 return net.minecraft.world.item.ItemStack.EMPTY;
             }
             Level w = machineLevel(list.get(slot));
@@ -1265,6 +1376,8 @@ public class RouterTileEntity extends BlockEntity {
                 }
                 remaining -= got.getCount();
             }
+            // 空转休眠：更新本台机器的状态（抽到 → 完全重置；没抽到 → 累加/升档）
+            updateExtractIdle(target, !result.isEmpty(), tickNow);
             return result;
         }
         @Override
