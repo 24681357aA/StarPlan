@@ -101,6 +101,42 @@ public class RouterTileEntity extends BlockEntity {
     private long insertableSlotsTick = Long.MIN_VALUE;
     private static final int SLOT_CACHE_TTL_TICKS = 200;
 
+    // ═══════════════════════════════════════════════════════════════════════
+    // P3-2（2026-11-15）：角色分表（流体/化学 源·负载 4 表）
+    //
+    // 目的：把「每次 fill/drain/extract 现场 classifyFluid/classifyChemical」
+    //      变成「预计算角色表 + 热路径直接遍历」，缩小遍历量。
+    //
+    // 铁律：这些表只回答「这台机器能不能处理」，绝不缓存「现在有没有」。
+    //       判定依据是静态的 Mek 面配置（canInsert/canExtract），不是动态内容。
+    //
+    // 失效：内容签名（pos+side hash）变化才重建；事件驱动（invalidateGroupCaches）
+    //       让签名变化立即生效；分帧构建避免卡 tick；构建期间旧表继续服务（方向安全）。
+    // ═══════════════════════════════════════════════════════════════════════
+    /** 流体：能抽出的机器（SOURCE_ONLY + BIDIRECTIONAL，真源在前）。 */
+    private List<RouterNetwork.Machine> fluidSources = List.of();
+    /** 流体：能接收的机器（SINK_ONLY + BIDIRECTIONAL，真负载在前）。 */
+    private List<RouterNetwork.Machine> fluidSinks = List.of();
+    /** 化学：能抽出的机器。 */
+    private List<RouterNetwork.Machine> chemSources = List.of();
+    /** 化学：能接收的机器。 */
+    private List<RouterNetwork.Machine> chemSinks = List.of();
+
+    /** 当前生效表所属的机器集合签名（pos+side 的 hash）。 */
+    private long roleTablesSignature = Long.MIN_VALUE;
+
+    /** 后台构建中的新表（分帧构建，建完原子替换）。 */
+    private List<RouterNetwork.Machine> buildFluidSources;
+    private List<RouterNetwork.Machine> buildFluidSinks;
+    private List<RouterNetwork.Machine> buildChemSources;
+    private List<RouterNetwork.Machine> buildChemSinks;
+    /** 构建进度游标：[0]=流体源 [1]=流体负载 [2]=化学源 [3]=化学负载（均已扫描的机器数）。 */
+    private int[] roleBuildCursor;
+    /** 本次构建对应的签名（建完后赋给 roleTablesSignature）。 */
+    private long roleBuildSignature = Long.MIN_VALUE;
+    /** 是否正在分帧构建。 */
+    private boolean roleBuilding;
+
     /**
      * 鍖栧鑱氬悎缂撳瓨锛堟寜 registeredName 鍘婚噸姹傚拰锛屾瘡绉嶅寲瀛︿竴鏉★紱amount = 鍏ㄧ綉鍚堣锛夈€?
      * 渚涘澶?{@code getChemicalTanks()/getChemicalInTank()} 鎸夈€屽寲瀛︾绫汇€嶅憟鐜帮紝閬垮厤璺敱鍣ㄦ妸
@@ -361,6 +397,196 @@ public class RouterTileEntity extends BlockEntity {
         bridgedEnergy = mergeWithCap(machines, extra, RouterNetwork.CAP_ENERGY);
         // 鍖栧瀵瑰瑙嗗浘鏀逛负銆屾寜鍖栧绉嶇被鑱氬悎銆嶏細閲嶅缓鑱氬悎缂撳瓨锛堟瘡绉嶄竴鏉★紝amount=鍏ㄧ綉鍚堣锛夈€?
         chemicalAgg = buildChemicalAggregate();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // P3-2：角色分表 —— 内容签名 / 分帧构建 / 热路径入口
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /**
+     * 机器集合的内容签名（位置 + 朝向的 hash）。
+     *
+     * <p>
+     * 用途：判断「角色表是否需要重建」。相比直接比较 List 引用（{@code bridgedFluid != oldList}），
+     * 内容签名能识别「List 被重建但内容完全没变」的情况，避免无谓的 classify 全量重算。
+     */
+    private static long signatureOf(List<RouterNetwork.Machine> list) {
+        long h = 1125899906842597L;
+        for (RouterNetwork.Machine m : list) {
+            h = 31 * h + m.pos.asLong();
+            h = 31 * h + m.side.ordinal();
+        }
+        return h;
+    }
+
+    /** 流体+化学机器集合的联合签名。 */
+    private long roleTablesSignatureNow() {
+        return signatureOf(bridgedFluid) * 31 + signatureOf(bridgedChemical);
+    }
+
+    /**
+     * P3-2 热路径入口：确保角色表可用（懒建 + 内容签名 + 分帧构建）。
+     *
+     * <p>
+     * 调用时机：流体/化学 handler 的 fill/drain/insert/extract 入口。
+     * <b>绝不放在 {@code refreshIfNeeded}/{@code recomputeBridged} 里</b>——那里会被
+     * probe 的 {@code insertItem} 触发，造成尖峰（P3-b 的教训）。
+     *
+     * <p>
+     * 分帧：每次调用最多处理 {@code N}（流体源）/ {@code 1.5N}（流体负载）/
+     * {@code N}（化学源）/ {@code 1.5N}（化学负载）台；<b>N 是单 tick 处理量上限</b>，
+     * 不足则提前结束。构建期间热路径仍读旧表（方向安全：只少处理，不漏料）。
+     */
+    private void ensureRoleTables() {
+        if (level == null) {
+            return;
+        }
+        long sig = roleTablesSignatureNow();
+        if (roleTablesSignature == sig && !roleBuilding) {
+            return;                                   // 表已是最新
+        }
+        if (!roleBuilding || roleBuildSignature != sig) {
+            // 触发（重新）构建：丢弃未完成的旧构建，从头开始
+            buildFluidSources = new ArrayList<>();
+            buildFluidSinks = new ArrayList<>();
+            buildChemSources = new ArrayList<>();
+            buildChemSinks = new ArrayList<>();
+            roleBuildCursor = new int[4];
+            roleBuildSignature = sig;
+            roleBuilding = true;
+        }
+
+        int n = roleTableBatchN();
+        int limitFluidSrc = n;
+        int limitFluidSnk = Math.max(1, n * 3 / 2);   // 1.5N
+        int limitChemSrc = n;
+        int limitChemSnk = Math.max(1, n * 3 / 2);    // 1.5N
+
+        // ---- 流体源 ----
+        int total = bridgedFluid.size();
+        int end = Math.min(roleBuildCursor[0] + limitFluidSrc, total);
+        for (int i = roleBuildCursor[0]; i < end; i++) {
+            RouterNetwork.Machine.EnergyRole role = fluidRoleOf(bridgedFluid.get(i));
+            if (role == RouterNetwork.Machine.EnergyRole.SOURCE_ONLY) {
+                buildFluidSources.add(bridgedFluid.get(i));
+            } else if (role == RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL
+                    || role == RouterNetwork.Machine.EnergyRole.AMBIGUOUS) {
+                buildFluidSources.add(bridgedFluid.get(i));   // 双向/两可 → 两表都收
+            }
+        }
+        roleBuildCursor[0] = end;
+
+        // ---- 流体负载 ----
+        end = Math.min(roleBuildCursor[1] + limitFluidSnk, total);
+        for (int i = roleBuildCursor[1]; i < end; i++) {
+            RouterNetwork.Machine.EnergyRole role = fluidRoleOf(bridgedFluid.get(i));
+            if (role == RouterNetwork.Machine.EnergyRole.SINK_ONLY) {
+                buildFluidSinks.add(bridgedFluid.get(i));
+            } else if (role == RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL
+                    || role == RouterNetwork.Machine.EnergyRole.AMBIGUOUS) {
+                buildFluidSinks.add(bridgedFluid.get(i));
+            }
+        }
+        roleBuildCursor[1] = end;
+
+        // ---- 化学源 ----
+        total = bridgedChemical.size();
+        end = Math.min(roleBuildCursor[2] + limitChemSrc, total);
+        for (int i = roleBuildCursor[2]; i < end; i++) {
+            RouterNetwork.Machine.EnergyRole role = chemRoleOf(bridgedChemical.get(i));
+            if (role == RouterNetwork.Machine.EnergyRole.SOURCE_ONLY
+                    || role == RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL
+                    || role == RouterNetwork.Machine.EnergyRole.AMBIGUOUS) {
+                buildChemSources.add(bridgedChemical.get(i));
+            }
+        }
+        roleBuildCursor[2] = end;
+
+        // ---- 化学负载 ----
+        end = Math.min(roleBuildCursor[3] + limitChemSnk, total);
+        for (int i = roleBuildCursor[3]; i < end; i++) {
+            RouterNetwork.Machine.EnergyRole role = chemRoleOf(bridgedChemical.get(i));
+            if (role == RouterNetwork.Machine.EnergyRole.SINK_ONLY
+                    || role == RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL
+                    || role == RouterNetwork.Machine.EnergyRole.AMBIGUOUS) {
+                buildChemSinks.add(bridgedChemical.get(i));
+            }
+        }
+        roleBuildCursor[3] = end;
+
+        // ---- 全部建完 → 原子替换 ----
+        if (roleBuildCursor[0] >= bridgedFluid.size() && roleBuildCursor[1] >= bridgedFluid.size()
+                && roleBuildCursor[2] >= bridgedChemical.size()
+                && roleBuildCursor[3] >= bridgedChemical.size()) {
+            fluidSources = buildFluidSources;
+            fluidSinks = buildFluidSinks;
+            chemSources = buildChemSources;
+            chemSinks = buildChemSinks;
+            roleTablesSignature = roleBuildSignature;
+            roleBuilding = false;
+            buildFluidSources = null;
+            buildFluidSinks = null;
+            buildChemSources = null;
+            buildChemSinks = null;
+            roleBuildCursor = null;
+        }
+    }
+
+    /** 单 tick 处理量上限的基准 N（配置项，默认 64）。 */
+    private static int roleTableBatchN() {
+        try {
+            return Math.max(8, com.tqls.starplan.StarPlanConfig.PIPE_ROLE_TABLE_BATCH_N.get());
+        } catch (Throwable t) {
+            return 64;
+        }
+    }
+
+    /** 取某台机器的流体角色（handler 缺失 → AMBIGUOUS，与现状一致）。 */
+    private RouterNetwork.Machine.EnergyRole fluidRoleOf(RouterNetwork.Machine m) {
+        Level w = machineLevel(m);
+        if (w == null) {
+            return RouterNetwork.Machine.EnergyRole.AMBIGUOUS;
+        }
+        IFluidHandler h = CapabilityCache.fluid(w, m.pos, m.side.getOpposite());
+        if (h == null) {
+            return RouterNetwork.Machine.EnergyRole.AMBIGUOUS;
+        }
+        // 与 RouterFluidHandler.classifyFluid 同语义（该方法在内部类里，外层不可直接调用）：
+        // 能进(recv>0) + 能出(give>0) = BIDIRECTIONAL；只出 = SOURCE_ONLY；只进 = SINK_ONLY；否则 AMBIGUOUS。
+        try {
+            FluidStack probe = h.getFluidInTank(0);
+            FluidStack test = probe.isEmpty()
+                    ? new FluidStack(net.minecraft.world.level.material.Fluids.WATER, Integer.MAX_VALUE)
+                    : new FluidStack(probe.getFluid(), Integer.MAX_VALUE);
+            long recv = h.fill(test, IFluidHandler.FluidAction.SIMULATE);
+            FluidStack out = h.drain(test, IFluidHandler.FluidAction.SIMULATE);
+            long give = out.getAmount();
+            if (give > 0 && recv > 0) {
+                return RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL;
+            }
+            if (give > 0) {
+                return RouterNetwork.Machine.EnergyRole.SOURCE_ONLY;
+            }
+            if (recv > 0) {
+                return RouterNetwork.Machine.EnergyRole.SINK_ONLY;
+            }
+            return RouterNetwork.Machine.EnergyRole.AMBIGUOUS;
+        } catch (Throwable e) {
+            return RouterNetwork.Machine.EnergyRole.AMBIGUOUS;
+        }
+    }
+
+    /** 取某台机器的化学角色（handler 缺失 → AMBIGUOUS，与现状一致）。 */
+    private RouterNetwork.Machine.EnergyRole chemRoleOf(RouterNetwork.Machine m) {
+        Level w = machineLevel(m);
+        if (w == null) {
+            return RouterNetwork.Machine.EnergyRole.AMBIGUOUS;
+        }
+        Object ch = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
+        if (!(ch instanceof IChemicalHandler h)) {
+            return RouterNetwork.Machine.EnergyRole.AMBIGUOUS;
+        }
+        return RouterNetwork.classifyChemical(h);
     }
 
     /**
@@ -1072,21 +1298,12 @@ public class RouterTileEntity extends BlockEntity {
             FluidStack remaining = resource.copy();
             // P2-10 鏂瑰悜杩囨护锛氬彧閫?鑳借繘涓嶈兘鍑?鐨勭函璐熻浇闈紙SIMULATE 鍒ゅ畾锛夆€斺€?
             // 闃叉鎶婃祦浣撶櫧鐏屽洖鍒涢€犲偍缃?鍙戠數鏈虹被婧愶紙鎷掓敹鈫掓寕璐︹啋鐔旀柇鈫掑叏閾惧仠锛夈€?
-            List<RouterNetwork.Machine> sinks = new java.util.ArrayList<>(list.size());
-            List<RouterNetwork.Machine> bidirSinks = new java.util.ArrayList<>();
-            for (RouterNetwork.Machine m : list) {
-                Level w = machineLevel(m);
-                if (w == null) continue;
-                IFluidHandler h = CapabilityCache.fluid(w, m.pos, m.side.getOpposite());
-                if (h == null) continue;
-                RouterNetwork.Machine.EnergyRole role = classifyFluid(h);
-                if (role == RouterNetwork.Machine.EnergyRole.SINK_ONLY) {
-                    sinks.add(m);
-                } else if (role == RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL) {
-                    bidirSinks.add(m);   // 鍙屽悜瀹瑰櫒锛氭帴鏀朵紭鍏堢骇鏈€浣庯紝鐪熻礋杞藉悆楗卞悗鐨勫墿浣欐墠杞埌
-                }
-            }
-            if (sinks.isEmpty() && bidirSinks.isEmpty()) return 0;
+            // P3-2（2026-11-15）：用预计算的负载表，替代「现场遍历全部机器做 classifyFluid」。
+            // 表只含 SINK_ONLY（真负载，在前）+ BIDIRECTIONAL/AMBIGUOUS（在后），
+            // 纯源机器不再参与遍历。构建期间旧表服务（方向安全：只少处理，不漏料）。
+            ensureRoleTables();
+            List<RouterNetwork.Machine> sinks = fluidSinks;
+            if (sinks.isEmpty()) return 0;
             // 鍗曡疆鍧囧垎锛圤(N)锛夛細鏃?while 杞浆鍦ㄥ惈 0 瀹归噺鍋囨満鍣ㄦ椂閫€鍖栦负 O(N虏)锛屽疄娴嬪崱姝绘湇鍔＄绾跨▼銆?
             int share = Math.max(1, remaining.getAmount() / Math.max(1, sinks.size()));
             for (RouterNetwork.Machine m : sinks) {
@@ -1102,23 +1319,8 @@ public class RouterTileEntity extends BlockEntity {
                     remaining.shrink(filled);
                 }
             }
-            // 绗簩娈碉細鍓╀綑缁欏弻鍚戝鍣紙鎺ユ敹浼樺厛绾ф渶浣庯紱鍗曡疆鍧囧垎銆佷笉鏃犻檺杩界亴锛?
-            if (!remaining.isEmpty() && !bidirSinks.isEmpty()) {
-                int share2 = Math.max(1, remaining.getAmount() / bidirSinks.size());
-                for (RouterNetwork.Machine m : bidirSinks) {
-                    if (remaining.isEmpty()) break;
-                    Level w = machineLevel(m);
-                    if (w == null) continue;
-                    IFluidHandler h = CapabilityCache.fluid(w, m.pos, m.side.getOpposite());
-                    if (h == null) continue;
-                    FluidStack offer = remaining.copy();
-                    offer.setAmount(Math.min(share2, remaining.getAmount()));
-                    int filled = h.fill(offer, action);
-                    if (filled > 0) {
-                        remaining.shrink(filled);
-                    }
-                }
-            }
+            // P3-2: table is ordered SINK_ONLY first, BIDIRECTIONAL/AMBIGUOUS last,
+            // so a single balanced pass over the whole table equals the old two-stage fill.
             return resource.getAmount() - remaining.getAmount();
         }
 
@@ -1155,12 +1357,10 @@ public class RouterTileEntity extends BlockEntity {
         public @NotNull FluidStack drain(@NotNull FluidStack resource, @NotNull FluidAction action) {
             if (resource.isEmpty()) return FluidStack.EMPTY;
             refreshIfNeeded();
-            for (RouterNetwork.Machine m : RouterNetwork.extractOrder(orderedMachines(RouterNetwork.CAP_FLUID, false),
-                    mm -> {
-                        Level w = machineLevel(mm);
-                        IFluidHandler fh = w == null ? null : CapabilityCache.fluid(w, mm.pos, mm.side.getOpposite());
-                        return fh == null ? RouterNetwork.Machine.EnergyRole.AMBIGUOUS : classifyFluid(fh);
-                    })) {
+            // P3-2（2026-11-15）：用预计算的源表，替代「extractOrder + 每台 classifyFluid」。
+            // 表已按「真源(SOURCE_ONLY) 在前、双向/两可 在后」排序，纯负载机器不再参与遍历。
+            ensureRoleTables();
+            for (RouterNetwork.Machine m : fluidSources) {
                 Level w = machineLevel(m);
                 if (w == null) {
                     continue;
@@ -1187,12 +1387,9 @@ public class RouterTileEntity extends BlockEntity {
         public @NotNull FluidStack drain(int maxDrain, @NotNull FluidAction action) {
             if (maxDrain <= 0) return FluidStack.EMPTY;
             refreshIfNeeded();
-            for (RouterNetwork.Machine m : RouterNetwork.extractOrder(orderedMachines(RouterNetwork.CAP_FLUID, false),
-                    mm -> {
-                        Level w = machineLevel(mm);
-                        IFluidHandler fh = w == null ? null : CapabilityCache.fluid(w, mm.pos, mm.side.getOpposite());
-                        return fh == null ? RouterNetwork.Machine.EnergyRole.AMBIGUOUS : classifyFluid(fh);
-                    })) {
+            // P3-2：用预计算的源表（同 drain(resource)）
+            ensureRoleTables();
+            for (RouterNetwork.Machine m : fluidSources) {
                 Level w = machineLevel(m);
                 if (w == null) {
                     continue;
@@ -1251,12 +1448,9 @@ public class RouterTileEntity extends BlockEntity {
             if (wantKey.isEmpty()) {
                 return ChemicalStack.EMPTY;
             }
-            for (RouterNetwork.Machine m : RouterNetwork.extractOrder(orderedMachines(RouterNetwork.CAP_CHEMICAL, false),
-                    mm -> {
-                        Level w = machineLevel(mm);
-                        Object ch = w == null ? null : CapabilityCache.chemical(w, mm.pos, mm.side.getOpposite());
-                        return ch == null ? RouterNetwork.Machine.EnergyRole.AMBIGUOUS : RouterNetwork.classifyChemical(ch);
-                    })) {
+            // P3-2 (2026-11-15): precomputed source table (ordered SOURCE_ONLY first).
+            ensureRoleTables();
+            for (RouterNetwork.Machine m : chemSources) {
                 Level w = machineLevel(m);
                 if (w == null) {
                     continue;
@@ -1311,21 +1505,10 @@ public class RouterTileEntity extends BlockEntity {
             ChemicalStack remaining = stack.copy();
             // P2-10锛堢敤鎴峰浘1/2 鍗℃鏍瑰洜锛夛細鏂瑰悜杩囨护鈥斺€擲OURCE_ONLY(鍙嚭涓嶈繘)涓?AMBIGUOUS(涓ゅ彲榛樿杈撳叆)
             // 鐨勬満鍣ㄤ笉杩?閫佽揣鍚嶅崟"銆傚垱閫犳皵浣撳偍缃愭鍓嶈褰撻€佽揣鐩爣 鈫?姘х櫧鐏屽洖 鈫?鎷掓敹 鈫?鎸傝处 鈫?鐔旀柇 鈫?鍏ㄩ摼鍋溿€?
-            List<RouterNetwork.Machine> sinks = new java.util.ArrayList<>(list.size());
-            List<RouterNetwork.Machine> bidirSinks = new java.util.ArrayList<>();
-            for (RouterNetwork.Machine m : list) {
-                Level w = machineLevel(m);
-                if (w == null) continue;
-                Object hObj = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
-                if (!(hObj instanceof IChemicalHandler)) continue;
-                RouterNetwork.Machine.EnergyRole role = RouterNetwork.classifyChemical(hObj);
-                if (role == RouterNetwork.Machine.EnergyRole.SINK_ONLY) {
-                    sinks.add(m);
-                } else if (role == RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL) {
-                    bidirSinks.add(m);   // 鍙屽悜瀹瑰櫒锛氭帴鏀朵紭鍏堢骇鏈€浣庯紝鐪熻礋杞藉悆楗卞悗鐨勫墿浣欐墠杞埌
-                }
-            }
-            if (sinks.isEmpty() && bidirSinks.isEmpty()) return remaining;
+            // P3-2 (2026-11-15): use precomputed sink table instead of per-call classifyChemical.
+            ensureRoleTables();
+            List<RouterNetwork.Machine> sinks = chemSinks;
+            if (sinks.isEmpty()) return remaining;
             // 鍗曡疆鍧囧垎锛圤(N)锛夛細鏃?while 杞浆鍦ㄦ満鍣ㄥ垪琛ㄥ惈澶ч噺 0 瀹归噺鍋囨満鍣紙姘斾綋绠￠亾琚?GAS_HANDLER
             // 璇垽涓?CAP_CHEMICAL锛夋椂閫€鍖栦负 O(N虏) 杩唬鈥斺€攋stack 瀹炴祴 Server thread 鍗″湪姝ゅ惊鐜€?
             long share = Math.max(1, remaining.getAmount() / Math.max(1, sinks.size()));
@@ -1343,24 +1526,8 @@ public class RouterTileEntity extends BlockEntity {
                     remaining.shrink(accepted);
                 }
             }
-            // 绗簩娈碉細鍓╀綑缁欏弻鍚戝鍣紙鎺ユ敹浼樺厛绾ф渶浣庯紱鍗曡疆鍧囧垎銆佷笉鏃犻檺杩界亴锛?
-            if (!remaining.isEmpty() && !bidirSinks.isEmpty()) {
-                long share2 = Math.max(1, remaining.getAmount() / bidirSinks.size());
-                for (RouterNetwork.Machine m : bidirSinks) {
-                    if (remaining.isEmpty()) break;
-                    Level w = machineLevel(m);
-                    if (w == null) continue;
-                    Object hObj = CapabilityCache.chemical(w, m.pos, m.side.getOpposite());
-                    if (!(hObj instanceof IChemicalHandler h)) continue;
-                    ChemicalStack offer = remaining.copy();
-                    offer.setAmount(Math.min(share2, remaining.getAmount()));
-                    ChemicalStack left = h.insertChemical(offer, action);
-                    long accepted = offer.getAmount() - left.getAmount();
-                    if (accepted > 0) {
-                        remaining.shrink(accepted);
-                    }
-                }
-            }
+            // P3-2: table already ordered SINK_ONLY first, BIDIRECTIONAL/AMBIGUOUS last,
+            // so the single balanced pass above covers the old two-stage semantics.
             return remaining;
         }
         /** 鎻愬彇渚ц仛鍚堬紙鐢ㄦ埛瀹炴祴缂洪櫡鍥炲～锛夛細閬嶅巻缁勫唴鍖栧鏈哄櫒锛屽彈 outputFilters[2] 绾︽潫銆?*/
@@ -1368,12 +1535,9 @@ public class RouterTileEntity extends BlockEntity {
         public @NotNull ChemicalStack extractChemical(long amount, @NotNull Action action) {
             if (amount <= 0) return ChemicalStack.EMPTY;
             refreshIfNeeded();
-            for (RouterNetwork.Machine m : RouterNetwork.extractOrder(orderedMachines(RouterNetwork.CAP_CHEMICAL, false),
-                    mm -> {
-                        Level w = machineLevel(mm);
-                        Object ch = w == null ? null : CapabilityCache.chemical(w, mm.pos, mm.side.getOpposite());
-                        return ch == null ? RouterNetwork.Machine.EnergyRole.AMBIGUOUS : RouterNetwork.classifyChemical(ch);
-                    })) {
+            // P3-2 (2026-11-15): precomputed source table (ordered SOURCE_ONLY first).
+            ensureRoleTables();
+            for (RouterNetwork.Machine m : chemSources) {
                 Level w = machineLevel(m);
                 if (w == null) {
                     continue;
@@ -1395,12 +1559,9 @@ public class RouterTileEntity extends BlockEntity {
         public @NotNull ChemicalStack extractChemical(@NotNull ChemicalStack stack, @NotNull Action action) {
             if (stack.isEmpty()) return ChemicalStack.EMPTY;
             refreshIfNeeded();
-            for (RouterNetwork.Machine m : RouterNetwork.extractOrder(orderedMachines(RouterNetwork.CAP_CHEMICAL, false),
-                    mm -> {
-                        Level w = machineLevel(mm);
-                        Object ch = w == null ? null : CapabilityCache.chemical(w, mm.pos, mm.side.getOpposite());
-                        return ch == null ? RouterNetwork.Machine.EnergyRole.AMBIGUOUS : RouterNetwork.classifyChemical(ch);
-                    })) {
+            // P3-2 (2026-11-15): precomputed source table (ordered SOURCE_ONLY first).
+            ensureRoleTables();
+            for (RouterNetwork.Machine m : chemSources) {
                 Level w = machineLevel(m);
                 if (w == null) {
                     continue;

@@ -31,7 +31,16 @@ public final class RouterNetwork {
     public static final int CAP_FLUID = 2;
     public static final int CAP_CHEMICAL = 4;
     public static final int CAP_ENERGY = 8;
-    private static final long GROUP_CACHE_TTL = 20L;
+    /**
+     * 组缓存兜底 TTL（tick）。
+     *
+     * <p>
+     * P3-1（2026-11-15）：从 20 放宽到 200。原因——事件驱动失效已补齐
+     * （{@code BlockEvents} 监听 Break / Place / NeighborNotify → {@code invalidateGroupCaches}），
+     * 组拓扑变化会**立刻**失效，无需再靠 20t 的短 TTL 频繁兜底重建。
+     * 200t（10 秒）仅作「漏网事件」的最后保险，避免无谓的全量 BFS + mergeWithCap。
+     */
+    private static final long GROUP_CACHE_TTL = 200L;
     private static final Map<ResourceKey<Level>, Map<Long, CachedGroup>> GROUP_CACHES = new ConcurrentHashMap<>();
     private static volatile int wirelessVersion = 0;
 

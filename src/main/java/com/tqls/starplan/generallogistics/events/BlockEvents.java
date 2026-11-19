@@ -80,6 +80,68 @@ public class BlockEvents {
     @SubscribeEvent
     public void onBlockPlace(EntityPlaceEvent event) {
         onGhostPlacement(event);
+        // P3-1（2026-11-15）：放置方块若涉及 GL 网络拓扑 → 精准失效组缓存
+        if (event.getLevel() instanceof net.minecraft.server.level.ServerLevel serverLevel
+                && isGLRelevant(serverLevel, event.getPos())) {
+            RouterNetwork.invalidateGroupCaches(serverLevel, event.getPos());
+        }
+    }
+
+    /**
+     * P3-1（2026-11-15）：玩家破坏方块 → 若涉及 GL 网络拓扑，精准失效组缓存。
+     *
+     * <p>
+     * 现状：{@code invalidateGroupCaches} 只在 3 个场景被调用（路由器改面 / ghost 隐藏 / ghost 放置），
+     * 管道与下游机器被破坏时无人通知 → 只能等 {@code GROUP_CACHE_TTL=20} 过期全量重建。本监听补齐该缺口。
+     */
+    @SubscribeEvent
+    public void onBlockBreak(net.neoforged.neoforge.event.level.BlockEvent.BreakEvent event) {
+        if (event.getLevel() instanceof net.minecraft.server.level.ServerLevel serverLevel
+                && isGLRelevant(serverLevel, event.getPos())) {
+            RouterNetwork.invalidateGroupCaches(serverLevel, event.getPos());
+        }
+    }
+
+    /**
+     * P3-1（2026-11-15）：邻居通知（活塞推动 / 爆炸 / 流体 / 其他 mod 改方块）→ 全覆盖兜底。
+     *
+     * <p>
+     * 该事件极高频，因此先用 {@link #isGLRelevant} 做廉价前置过滤（O(7) 次 getBlockState，纯本地内存），
+     * 只有真正涉及 GL 方块（路由器 / 管道 / 无线连接器）才进 {@code invalidateGroupCaches}。
+     */
+    @SubscribeEvent
+    public void onNeighborNotify(net.neoforged.neoforge.event.level.BlockEvent.NeighborNotifyEvent event) {
+        if (event.getLevel() instanceof net.minecraft.server.level.ServerLevel serverLevel
+                && isGLRelevant(serverLevel, event.getPos())) {
+            RouterNetwork.invalidateGroupCaches(serverLevel, event.getPos());
+        }
+    }
+
+    /** GL 方块判定（路由器 / 管道 / 无线连接器）。 */
+    private static boolean isGLBlock(net.minecraft.world.level.block.Block block) {
+        return block instanceof com.tqls.starplan.generallogistics.blocks.RouterBaseBlock
+                || block instanceof com.tqls.starplan.generallogistics.blocks.PipeBlock
+                || block instanceof com.tqls.starplan.generallogistics.blocks.WirelessConnectorBlock;
+    }
+
+    /**
+     * 位置本身或其 6 邻居是 GL 方块 → 可能影响 GL 网络拓扑。
+     *
+     * <p>
+     * 廉价前置过滤：7 次 {@code getBlockState}（纯本地内存读，无跨 mod 调用），
+     * 绝大多数方块变化在此立即返回 false，不进入昂贵的 {@code invalidateGroupCaches}。
+     */
+    private static boolean isGLRelevant(net.minecraft.world.level.LevelAccessor level,
+                                        net.minecraft.core.BlockPos pos) {
+        if (isGLBlock(level.getBlockState(pos).getBlock())) {
+            return true;
+        }
+        for (net.minecraft.core.Direction dir : net.minecraft.core.Direction.values()) {
+            if (isGLBlock(level.getBlockState(pos.relative(dir)).getBlock())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean onFactoryWrenchClick(PlayerInteractEvent.RightClickBlock event) {

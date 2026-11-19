@@ -44,6 +44,37 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
      *  resolve() 会拿到旧 capability 引用导致掉速；每 40 tick 强制重建一次。 */
     private static final long MACHINES_REFRESH_INTERVAL = 40L;
     private long machinesRefreshAt = Long.MIN_VALUE;
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // P3-3（2026-11-15）：能量角色分表（源 / 负载 2 表）
+    //
+    // 目的：把 distributeEnergy 里「每次现场遍历 machines 按 energyRole 分组」
+    //      变成「预计算 energySources/energySinks + 热路径直接遍历」。
+    //
+    // 注意：能量角色 m.energyRole 已在 findEnergyMachines 时预存（零跨 mod），
+    //       所以分组本身不贵；本表主要价值 = 架构统一 + 可配合内容签名减少重建。
+    //
+    // 失效：内容签名（pos+side hash）变化才重建；分帧构建避免卡 tick；
+    //       构建期间旧表继续服务（方向安全：只少处理，不漏料）。
+    // ═══════════════════════════════════════════════════════════════════════
+    /** 能量：能输出（SOURCE_ONLY + BIDIRECTIONAL，真源在前）。 */
+    private List<RouterNetwork.Machine> energySources = List.of();
+    /** 能量：能接收（SINK_ONLY + BIDIRECTIONAL，真负载在前）。 */
+    private List<RouterNetwork.Machine> energySinks = List.of();
+
+    /** 当前生效表所属的机器集合签名（pos+side 的 hash）。 */
+    private long energyTablesSignature = Long.MIN_VALUE;
+
+    /** 后台构建中的新表（分帧构建，建完原子替换）。 */
+    private List<RouterNetwork.Machine> buildEnergySources;
+    private List<RouterNetwork.Machine> buildEnergySinks;
+    /** 构建进度游标：[0]=源 [1]=负载（均已扫描的机器数）。 */
+    private int[] energyBuildCursor;
+    /** 本次构建对应的签名。 */
+    private long energyBuildSignature = Long.MIN_VALUE;
+    /** 是否正在分帧构建。 */
+    private boolean energyBuilding;
+
     private final Set<String> unchecked = new HashSet<>();
     @Getter
     private final IEnergyStorage energyStorage = new RouterEnergyStorage();
@@ -213,6 +244,106 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
         return out;
     }
 
+    // ═══════════════════════════════════════════════════════════════════════
+    // P3-3：能量角色分表 —— 内容签名 / 分帧构建
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /** 机器集合的内容签名（位置 + 朝向的 hash）。 */
+    private static long signatureOf(List<RouterNetwork.Machine> list) {
+        long h = 1125899906842597L;
+        for (RouterNetwork.Machine m : list) {
+            h = 31 * h + m.pos.asLong();
+            h = 31 * h + m.side.ordinal();
+        }
+        return h;
+    }
+
+    /**
+     * P3-3 热路径入口：确保能量角色表可用（懒建 + 内容签名 + 分帧构建）。
+     *
+     * <p>
+     * 调用时机：{@code distributeEnergy} 入口。
+     * 分帧：每次最多处理 {@code 3N} 台（N = {@code pipeRoleTableBatchN}，默认 64 → 192）。
+     * <b>N 是单 tick 处理量上限</b>，不足则提前结束。构建期间热路径仍读旧表（方向安全）。
+     *
+     * <p>
+     * 说明：能量角色 {@code m.energyRole} 已预存（零跨 mod），单台分组成本极低；
+     * 本表主要价值是架构统一 + 减少 {@code findEnergyMachines} 全量重建。
+     */
+    private void ensureEnergyTables() {
+        if (level == null) {
+            return;
+        }
+        refreshIfNeeded();
+        long sig = signatureOf(machines);
+        if (energyTablesSignature == sig && !energyBuilding) {
+            return;                                   // 表已是最新
+        }
+        if (!energyBuilding || energyBuildSignature != sig) {
+            // 触发（重新）构建：丢弃未完成的旧构建，从头开始
+            buildEnergySources = new ArrayList<>();
+            buildEnergySinks = new ArrayList<>();
+            energyBuildCursor = new int[2];
+            energyBuildSignature = sig;
+            energyBuilding = true;
+        }
+
+        int n = machines.size();
+        int limit = Math.max(1, roleTableBatchN() * 3);   // 能量系数 3×
+
+        // ---- 源（SOURCE_ONLY + BIDIRECTIONAL + AMBIGUOUS）----
+        int end = Math.min(energyBuildCursor[0] + limit, n);
+        for (int i = energyBuildCursor[0]; i < end; i++) {
+            RouterNetwork.Machine m = machines.get(i);
+            if (!isChecked(m)) {
+                continue;                       // unchecked 黑名单（拆放后 capability 失效）
+            }
+            RouterNetwork.Machine.EnergyRole role = m.energyRole;
+            if (role == RouterNetwork.Machine.EnergyRole.SOURCE_ONLY
+                    || role == RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL
+                    || role == RouterNetwork.Machine.EnergyRole.AMBIGUOUS) {
+                buildEnergySources.add(m);
+            }
+        }
+        energyBuildCursor[0] = end;
+
+        // ---- 负载（SINK_ONLY + BIDIRECTIONAL + AMBIGUOUS）----
+        end = Math.min(energyBuildCursor[1] + limit, n);
+        for (int i = energyBuildCursor[1]; i < end; i++) {
+            RouterNetwork.Machine m = machines.get(i);
+            if (!isChecked(m)) {
+                continue;
+            }
+            RouterNetwork.Machine.EnergyRole role = m.energyRole;
+            if (role == RouterNetwork.Machine.EnergyRole.SINK_ONLY
+                    || role == RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL
+                    || role == RouterNetwork.Machine.EnergyRole.AMBIGUOUS) {
+                buildEnergySinks.add(m);
+            }
+        }
+        energyBuildCursor[1] = end;
+
+        // ---- 全部建完 → 原子替换 ----
+        if (energyBuildCursor[0] >= n && energyBuildCursor[1] >= n) {
+            energySources = buildEnergySources;
+            energySinks = buildEnergySinks;
+            energyTablesSignature = energyBuildSignature;
+            energyBuilding = false;
+            buildEnergySources = null;
+            buildEnergySinks = null;
+            energyBuildCursor = null;
+        }
+    }
+
+    /** 单 tick 处理量上限的基准 N（配置项，默认 64）。 */
+    private static int roleTableBatchN() {
+        try {
+            return Math.max(8, com.tqls.starplan.StarPlanConfig.PIPE_ROLE_TABLE_BATCH_N.get());
+        } catch (Throwable t) {
+            return 64;
+        }
+    }
+
     @Nullable
     private Level machineLevel(RouterNetwork.Machine m) {
         if (level == null) return null;
@@ -277,7 +408,9 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
      */
     private long distributeEnergy(long budget, boolean simulate) {
         if (budget <= 0L) return 0L;
-        List<RouterNetwork.Machine> mList = checkedMachines();
+        // P3-3（2026-11-15）：确保能量角色表可用（懒建 + 内容签名 + 分帧，构建期间用旧表）。
+        ensureEnergyTables();
+        List<RouterNetwork.Machine> mList = energySinks;
         if (mList.isEmpty()) return 0L;
         int n = mList.size();
         EnergySink[] sinks = new EnergySink[n];

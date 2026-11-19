@@ -74,6 +74,22 @@ public class StarPlanConfig {
             .comment("Pipe engine pass interval in ticks. Throughput is inversely proportional. 4=conservative (200ms), 2=recommended (100ms), 1=aggressive (50ms).")
             .defineInRange("pipeActiveInterval", 4, 1, 20);
 
+    /**
+     * P3-2：角色分表分帧构建的单 tick 处理量上限基准 N。
+     * <p>
+     * 实际上限按资源系数分配（槽数成本反比）：物品 N / 流体 1.5N / 化学 1.5N / 能量 3N。
+     * N 是「上限」而非固定批量——不足则提前结束，建完即停。
+     * <p>
+     * 调大 = 建表更快但单 tick 更重；调小 = 更平滑但建表更慢。
+     * 构建期间旧表继续服务，不影响正确性。
+     */
+    public static final ModConfigSpec.IntValue PIPE_ROLE_TABLE_BATCH_N = BUILDER
+            .comment("Role-table incremental build: max machines processed per tick (base N).",
+                    "Actual limit = item N / fluid 1.5N / chemical 1.5N / energy 3N (inverse of slot cost).",
+                    "Larger = builds faster but heavier per tick; smaller = smoother but slower.",
+                    "WARNING: non-professionals should NOT modify this value.")
+            .defineInRange("pipeRoleTableBatchN", 64, 8, 256);
+
     // ---- 调试开关（COMMON 段）：控制自研能量条强制显示 ----
     /** true = 自研能量条恒显示（与 Mekanism 条并存，对比调试）；false = 正常策略（有 Mekanism 时仅显示 Mekanism 条，无 Mekanism 才用自研条）。 */
     public static final ModConfigSpec.BooleanValue DEBUG_FORCE_SELF_BAR = BUILDER
