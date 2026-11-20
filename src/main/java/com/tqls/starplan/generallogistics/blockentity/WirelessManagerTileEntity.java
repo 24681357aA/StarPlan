@@ -102,12 +102,26 @@ public class WirelessManagerTileEntity extends BlockEntity {
             ListTag extracts = channelTag.getList("Extracts", Tag.TAG_COMPOUND);
             for (int j = 0; j < extracts.size(); j++) {
                 CompoundTag e = extracts.getCompound(j);
-                cfg.extracts.add(new FaceRef(BlockPos.of(e.getLong("P")), Direction.byName(e.getString("S"))));
+                // P1-13：byName 未命中返回 null，直接入表会在后续 hashCode（list.contains 等）处 NPE。
+                Direction eSide = Direction.byName(e.getString("S"));
+                if (eSide == null) {
+                    com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.warn(
+                            "[GL] wireless manager: bad extract dir '{}', entry skipped", e.getString("S"));
+                    continue;
+                }
+                cfg.extracts.add(new FaceRef(BlockPos.of(e.getLong("P")), eSide));
             }
             ListTag outputs = channelTag.getList("Outputs", Tag.TAG_COMPOUND);
             for (int j = 0; j < outputs.size(); j++) {
                 CompoundTag o = outputs.getCompound(j);
-                cfg.outputs.add(new FaceRef(BlockPos.of(o.getLong("P")), Direction.byName(o.getString("S"))));
+                // P1-13：同上，outputs 侧同样校验 null 方向。
+                Direction oSide = Direction.byName(o.getString("S"));
+                if (oSide == null) {
+                    com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.warn(
+                            "[GL] wireless manager: bad output dir '{}', entry skipped", o.getString("S"));
+                    continue;
+                }
+                cfg.outputs.add(new FaceRef(BlockPos.of(o.getLong("P")), oSide));
             }
             for (int j = 0; j < 3; j++) {
                 if (channelTag.contains("Filter" + j)) {
@@ -271,8 +285,11 @@ public class WirelessManagerTileEntity extends BlockEntity {
 
     /** 审计 P1#7①：清理指向空气面的 FaceRef。返回是否有变更。 */
     private static boolean validateFaces(Level level, ChannelConfig cfg) {
-        boolean changed = cfg.extracts.removeIf(ref -> level.getBlockState(ref.pos).isAir());
-        changed |= cfg.outputs.removeIf(ref -> level.getBlockState(ref.pos).isAir());
+        // P1-14：补 isLoaded 守卫——1.21.1 对未加载区块 getBlockState 会走同步加载，
+        // 64 频道 × 每频道最多 512 面 / 每 20t 是显著 TPS 开销；且违背项目自身规范
+        //（CapabilityCache:152-156、PipeTileEntity:227 均有 isLoaded 守卫）。
+        boolean changed = cfg.extracts.removeIf(ref -> level.isLoaded(ref.pos) && level.getBlockState(ref.pos).isAir());
+        changed |= cfg.outputs.removeIf(ref -> level.isLoaded(ref.pos) && level.getBlockState(ref.pos).isAir());
         return changed;
     }
 

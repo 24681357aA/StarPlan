@@ -177,6 +177,9 @@ public final class RouterNetwork {
                 ghosts = ghostCache.computeIfAbsent(dp.dim, d -> RouterGhostStorage.get(world));
             }
             if (ghosts == null) continue;
+            // P1-4：组内成员可能位于未加载区块（findGroupUncached 刻意保留其位置），
+            // 无 isLoaded 守卫会在组缓存每 200t 重建时触发同步区块加载 → 跨维/远距离组 TPS 尖峰。
+            if (!world.isLoaded(dp.pos)) continue;
 
             BlockState state = world.getBlockState(dp.pos);
             RouterGhostStorage.GhostData ghost = ghosts.get(dp.pos);
@@ -218,6 +221,9 @@ public final class RouterNetwork {
                 ghosts = ghostCache.computeIfAbsent(dp.dim, d -> RouterGhostStorage.get(world));
             }
             if (ghosts == null) continue;
+            // P1-4：组内成员可能位于未加载区块（findGroupUncached 刻意保留其位置），
+            // 无 isLoaded 守卫会在组缓存每 200t 重建时触发同步区块加载 → 跨维/远距离组 TPS 尖峰。
+            if (!world.isLoaded(dp.pos)) continue;
 
             BlockState state = world.getBlockState(dp.pos);
             RouterGhostStorage.GhostData ghost = ghosts.get(dp.pos);

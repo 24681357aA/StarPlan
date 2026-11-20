@@ -75,7 +75,9 @@ public final class WirelessGasSupport {
                             }
                         }
                         if (totalAccepted > 0L) {
-                            ChemicalStack drained = srcHandler.extractChemical(totalAccepted, Action.EXECUTE);
+                            // P0-3：用「带介质约束」的 extractChemical(ChemicalStack, Action) 重载——
+                            // 无参 extractChemical(long) 由 handler 自行跨全部 tank 分配，逐 tank 循环里会串味。
+                            ChemicalStack drained = srcHandler.extractChemical(stack.copyWithAmount(totalAccepted), Action.EXECUTE);
                             if (!drained.isEmpty()) {
                                 // t3/P0-1：先补投本源历史挂账，再发本轮货。
                                 WirelessLedger.retryChemicals(level, level.dimension(), src.pos);

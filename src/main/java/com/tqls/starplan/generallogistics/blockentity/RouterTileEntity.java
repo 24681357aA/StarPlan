@@ -786,6 +786,9 @@ public class RouterTileEntity extends BlockEntity {
         private long probeCacheTick = Long.MIN_VALUE;
         private List<RouterNetwork.Machine> probeCacheList;
         private long[] probeCacheCaps;
+        // P0-2：与 probeCacheCaps 同生命周期缓存 handlers——命中分支若不恢复它，
+        // 第二遍分配 handlers[i] 恒 null → 每台 continue → EXECUTE 一个不插（默认模式 0 即静默失效）。
+        private IItemHandler[] probeCacheHandlers;
         private long probeCacheTotal;
         @Override
         public int getSlots() { refreshIfNeeded(); return bridgedMachines(RouterNetwork.CAP_ITEM).size(); }
@@ -820,8 +823,10 @@ public class RouterTileEntity extends BlockEntity {
             int slots = h.getSlots();
             for (int s = 0; s < slots; s++) {
                 net.minecraft.world.item.ItemStack st = h.getStackInSlot(s);
-                if (!st.isEmpty()) {
-                    // 有货 → 重置该机器的空转计数（它没在空转）
+                // P1-3：必须同时判输出过滤——有货但被 outputFilters[0] 拒绝时 extractItem 永远返 EMPTY，
+                // 若此处仍重置空转计数，该机器永远进不了休眠（退化为每 pass 全槽遍历 18 次跨 mod 调用）。
+                if (!st.isEmpty() && outputFilters[0].matchesItem(st)) {
+                    // 有货且可抽 → 重置该机器的空转计数（它没在空转）
                     updateExtractIdle(target, true, idleTickNow);
                     return st;
                 }
@@ -880,6 +885,7 @@ public class RouterTileEntity extends BlockEntity {
                 if (probeCacheHit) {
                     caps = probeCacheCaps;
                     totalCap = probeCacheTotal;
+                    handlers = probeCacheHandlers;   // P0-2：命中分支必须一并恢复 handlers
                 } else {
                     for (int i = 0; i < n; i++) {
                         RouterNetwork.Machine m = list.get(i);
@@ -901,6 +907,7 @@ public class RouterTileEntity extends BlockEntity {
                     probeCacheTick = tickNow;
                     probeCacheList = list;
                     probeCacheCaps = caps.clone();
+                    probeCacheHandlers = handlers.clone();   // P0-2：与 caps 同步缓存 handlers
                     probeCacheTotal = totalCap;
                 }
                 if (totalCap <= 0L) {

@@ -203,7 +203,11 @@ public final class WirelessManagerTransferHandler {
                             }
                         }
                         if (totalAccepted > 0L) {
-                            FluidStack drained = srcHandler.drain((int) Math.min(totalAccepted, 2147483647L), IFluidHandler.FluidAction.EXECUTE);
+                            // P0-3：必须用「带介质约束」的 drain 重载——无参 drain(int) 由 handler 自行
+                            // 跨全部 tank 分配，逐 tank 循环里会抽出异种介质（串味/被拒/绕过过滤器）。
+                            FluidStack drained = srcHandler.drain(
+                                    stack.copyWithAmount((int) Math.min(totalAccepted, 2147483647L)),
+                                    IFluidHandler.FluidAction.EXECUTE);
                             if (!drained.isEmpty()) {
                                 // t3/P0-1：先补投本源历史挂账，再发本轮货。
                                 WirelessLedger.retryFluids(pass.level, pass.level.dimension(), src.pos);

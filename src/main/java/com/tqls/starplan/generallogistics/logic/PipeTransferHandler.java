@@ -244,7 +244,7 @@ public final class PipeTransferHandler {
         if (!(world instanceof Level level) || level.isClientSide) {
             return;
         }
-        pruneConnGuard(pos);
+        pruneConnGuard(level.dimension(), pos);
         // P-3：主动失效即清该 root 的挂起重试登记（防幽灵 bump 重建已拆网络）。
         clearPendingForRoot(world, pos);
         Map<Long, CachedNetwork> dimension = NETWORK_CACHE.get(level);
@@ -266,6 +266,8 @@ public final class PipeTransferHandler {
         // t3 守恒修复：维度卸载时丢弃该维度挂账（记录 warn——这些余量已无容器可回）。
         // 挂账仅存在于"抽取后回源失败"的异常窗口，量级为单组物品/单罐介质。
         ResourceKey<Level> dim = level.dimension();
+        // P1-2：维度卸载时按维度清理熔断表（原表键无维度，卸载后条目永久残留）。
+        CONN_COOLDOWN.keySet().removeIf(k -> k.dim().equals(dim));
         Map<PendingItemKey, ItemStack> items = PENDING_ITEM_RETURNS.remove(dim);
         if (items != null && !items.isEmpty()) {
             ModLog.LOGGER.warn("[GL] {} item ledger entries dropped on dimension unload {}",
@@ -355,11 +357,14 @@ public final class PipeTransferHandler {
      * 避免每 tick 对坏容器做 try/catch 风暴；到期自动重探（无需显式解禁路径）。
      * （P3 清理：原 CONN_BLACKLIST 死集合已删——只 add 从不 contains 查询，行为全由 COOLDOWN 决定。）
      */
-    private static final Map<Long, Long> CONN_COOLDOWN = new ConcurrentHashMap<>();
+    // P1-2：熔断表键必须含维度——原键仅「坐标+面」，跨维度同坐标会互相误熔断 60t，
+    // 且维度卸载无清理路径（无界增长）。改为 record 键并按维度在 unloadLevel 清理。
+    private record ConnKey(ResourceKey<Level> dim, long pos, int face) {}
+    private static final Map<ConnKey, Long> CONN_COOLDOWN = new ConcurrentHashMap<>();
     private static final long CONN_COOLDOWN_TICKS = 60L;
 
     private static boolean connTripped(Level level, Connection c) {
-        long key = c.containerPos().asLong() ^ c.side().get3DDataValue();
+        ConnKey key = new ConnKey(level.dimension(), c.containerPos().asLong(), c.side().get3DDataValue());
         Long until = CONN_COOLDOWN.get(key);
         if (until != null) {
             if (level.getGameTime() < until) {
@@ -371,16 +376,16 @@ public final class PipeTransferHandler {
     }
 
     private static void tripConn(Level level, Connection c) {
-        CONN_COOLDOWN.put(c.containerPos().asLong() ^ c.side().get3DDataValue(),
+        CONN_COOLDOWN.put(new ConnKey(level.dimension(), c.containerPos().asLong(), c.side().get3DDataValue()),
                 level.getGameTime() + CONN_COOLDOWN_TICKS);
         ModLog.LOGGER.debug("[GL] conn {} {} tripped — isolated for {} ticks",
                 c.containerPos(), c.side(), CONN_COOLDOWN_TICKS);
     }
 
     /** 结构变更（bumpStructure）时清理已消失位置的熔断记录，防长期运行累积。 */
-    private static void pruneConnGuard(BlockPos pos) {
+    private static void pruneConnGuard(ResourceKey<Level> dim, BlockPos pos) {
         for (Direction dir : Direction.values()) {
-            long key = pos.relative(dir).asLong() ^ dir.get3DDataValue();
+            ConnKey key = new ConnKey(dim, pos.relative(dir).asLong(), dir.get3DDataValue());
             CONN_COOLDOWN.remove(key);
         }
     }
@@ -1281,7 +1286,9 @@ public final class PipeTransferHandler {
                     }
 
                     if (totalAccepted > 0L) {
-                        FluidStack drained = src.drain((int) Math.min(totalAccepted, Integer.MAX_VALUE), IFluidHandler.FluidAction.EXECUTE);
+                        // P0-3：用「带介质约束」的 drain(FluidStack, Action) 重载——无参 drain(int)
+                        // 由 handler 自行跨全部 tank 分配，逐 tank 循环里会抽出异种流体（串味/被拒/绕过过滤器）。
+                        FluidStack drained = src.drain(stack.copyWithAmount((int) Math.min(totalAccepted, Integer.MAX_VALUE)), IFluidHandler.FluidAction.EXECUTE);
                         if (!drained.isEmpty()) {
                             statFluidDrained += drained.getAmount();
                             // 历史挂账补投已前移至 pass 开头（探测前清容量），此处不再补投——
@@ -1434,7 +1441,9 @@ public final class PipeTransferHandler {
                     }
 
                     if (totalAccepted > 0L) {
-                        ChemicalStack drained = src.extractChemical(totalAccepted, Action.EXECUTE);
+                        // P0-3：用「带介质约束」的 extractChemical(ChemicalStack, Action) 重载——
+                        // 无参 extractChemical(long) 跨全部 tank 分配，逐 tank 循环里会串味。
+                        ChemicalStack drained = src.extractChemical(stack.copyWithAmount(totalAccepted), Action.EXECUTE);
                         if (!drained.isEmpty()) {
                             statChemExtracted += drained.getAmount();
                             // 历史挂账补投已前移至 pass 开头（探测前清容量），此处不再补投——
