@@ -74,6 +74,8 @@ public final class PipeTransferHandler {
      * 玩家可在 config/starplan-common.toml 的 {@code pipeProbeCap} 调整。
      */
     private static volatile int probeCap = 1024;
+    /** P1-9：供同包无线侧复用同一探针口径 {@code min(源量, probeCap)}，避免两侧口径分裂。 */
+    static int probeCapValue() { return probeCap; }
     /**
      * pass 间隔（tick，volatile 快照，热重载）——吞吐与它成反比。
      * <p>

@@ -106,6 +106,7 @@ public final class WirelessManagerTransferHandler {
                                 // t3/P0-1：先补投本源历史挂账（费容量不置 moved），再发本轮货。
                                 WirelessLedger.retryItems(pass.level, pass.level.dimension(), src.pos, slot);
                                 ItemStack moving = extracted;
+                                long insertedTotal = 0L;   // P1-10：净移动计数（仅真实插入，非回灌）
                                 for (int k = 0; k < n && !moving.isEmpty(); ++k) {
                                     long want = pass.accept[k];
                                     if (want > 0L) {
@@ -119,6 +120,7 @@ public final class WirelessManagerTransferHandler {
                                             long inserted = (long) (part.getCount() - rest.getCount());
                                             if (inserted > 0L) {
                                                 moving.shrink((int) inserted);
+                                                insertedTotal += inserted;
                                                 // T-F2 无线侧同款：缓存失效，下轮重探真实空余。
                                                 caps[di] = 0L;
                                             }
@@ -137,7 +139,11 @@ public final class WirelessManagerTransferHandler {
                                         WirelessLedger.parkItem(pass.level.dimension(), src.pos, slot, left);
                                     }
                                 }
-                                moved = true;
+                                // P1-10：净移动——只有真实插入成功才置 moved（回源/挂账不算），
+                                // 否则 idleWait 恒被钉在 4t，与 P0-3 叠加形成永久空转。
+                                if (insertedTotal > 0L) {
+                                    moved = true;
+                                }
                             }
                         }
                     }
@@ -212,6 +218,7 @@ public final class WirelessManagerTransferHandler {
                                 // t3/P0-1：先补投本源历史挂账，再发本轮货。
                                 WirelessLedger.retryFluids(pass.level, pass.level.dimension(), src.pos);
                                 FluidStack moving = drained;
+                                long insertedTotal = 0L;   // P1-10：净移动计数（仅真实填充，非回灌）
                                 for (int k = 0; k < n && !moving.isEmpty(); ++k) {
                                     long want = pass.accept[k];
                                     if (want > 0L) {
@@ -224,6 +231,7 @@ public final class WirelessManagerTransferHandler {
                                             int filled = handler.fill(part, IFluidHandler.FluidAction.EXECUTE);
                                             if (filled > 0) {
                                                 moving.shrink(filled);
+                                                insertedTotal += filled;
                                                 // T-F2 无线侧同款：缓存失效，下轮重探真实空余。
                                                 caps[di] = 0L;
                                             }
@@ -244,7 +252,10 @@ public final class WirelessManagerTransferHandler {
                                         WirelessLedger.parkFluid(pass.level.dimension(), src.pos, moving);
                                     }
                                 }
-                                moved = true;
+                                // P1-10：净移动——仅真实填充成功才置 moved。
+                                if (insertedTotal > 0L) {
+                                    moved = true;
+                                }
                             }
                         }
                     }
@@ -254,7 +265,9 @@ public final class WirelessManagerTransferHandler {
     }
 
     private static long probeItem(IItemHandler handler, ItemStack stack) {
-        long probe = Math.min(2147483647L, Math.max((long) stack.getCount() * 8L, 1024L));
+        // P1-9：与主管道口径对齐——min(源量, probeCap)，不再用已废弃的放大式 max(源量×8, 1024)。
+        long probe = Math.min((long) stack.getCount(), PipeTransferHandler.probeCapValue());
+        if (probe <= 0L) return 0L;
         ItemStack full = stack.copy();
         full.setCount((int) probe);
         ItemStack rest = insertInto(handler, full, true);
@@ -269,6 +282,11 @@ public final class WirelessManagerTransferHandler {
     }
 
     private static ItemStack insertInto(IItemHandler handler, ItemStack stack, boolean simulate) {
+        // P1-9：聚合 handler（路由器）slot 参数无意义、每次 insertItem 内部遍历全部下游，
+        // 按 slot 遍历会重复执行 N 次（SIMULATE 累计失真，实测 in=1024/totalCap=192 误判成能收 1024）。
+        if (handler instanceof com.tqls.starplan.generallogistics.api.AggregatedItemHandler) {
+            return handler.insertItem(0, stack.copy(), simulate);
+        }
         ItemStack s = stack.copy();
         // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
         int slots = handler.getSlots();

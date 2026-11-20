@@ -406,34 +406,6 @@ public final class RouterNetwork {
         }
     }
 
-    /**
-     * 提取遍历顺序：真源(SOURCE_ONLY)优先，双向容器(BIDIRECTIONAL)最后——
-     * 先抽真正的供应源，缓冲罐只在别处无货时才被抽（用户规则：双向容器优先级最低）。
-     * 能量用 {@code m.energyRole}；流体/化学品/物品由调用方传现场分类函数（各 classify）。
-     */
-    public static List<Machine> extractOrder(List<Machine> list) {
-        return extractOrder(list, m -> m.energyRole);
-    }
-
-    public static List<Machine> extractOrder(List<Machine> list, Function<Machine, Machine.EnergyRole> classifier) {
-        Map<Machine, Machine.EnergyRole> roles = new IdentityHashMap<>(list.size() * 2);
-        for (Machine m : list) {
-            roles.put(m, classifier.apply(m));
-        }
-        java.util.List<Machine> out = new ArrayList<>(list.size());
-        for (Machine m : list) {
-            if (roles.get(m) == Machine.EnergyRole.SOURCE_ONLY) out.add(m);
-        }
-        for (Machine m : list) {
-            Machine.EnergyRole r = roles.get(m);
-            if (r != Machine.EnergyRole.SOURCE_ONLY && r != Machine.EnergyRole.BIDIRECTIONAL) out.add(m);
-        }
-        for (Machine m : list) {
-            if (roles.get(m) == Machine.EnergyRole.BIDIRECTIONAL) out.add(m);
-        }
-        return out;
-    }
-
     public static void unloadDimension(ResourceKey<Level> dim) {
         GROUP_CACHES.remove(dim);
     }

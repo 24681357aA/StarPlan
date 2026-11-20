@@ -41,7 +41,6 @@ public class RouterTileEntity extends BlockEntity {
     private int outputTransferMode = 0;
     private RouterNetwork.CachedGroup lastGroup = null;
     private List<RouterNetwork.Machine> machines = List.of();
-    private int structVersion = 0;
 
     /**
      * 鏃犵嚎妗ユ帴缁撴灉缂撳瓨锛堢敤鎴峰疄娴嬨€屽崱浣?/ 淇濆瓨骞堕€€鍑哄崱鍦ㄤ繚瀛樼晫闈€嶆牴鍥犱慨澶嶏級銆?
@@ -288,7 +287,6 @@ public class RouterTileEntity extends BlockEntity {
                 }
             }
         }
-        structVersion++;
         setChanged();
     }
 
@@ -299,6 +297,10 @@ public class RouterTileEntity extends BlockEntity {
         if (groupChanged) {
             lastGroup = cached;
             machines = RouterNetwork.findMachines(level, cached.group, getBlockPos());
+            // P1-7：机器列表重建 → Machine 对象全量换代，旧键的 idle 状态永不再被访问。
+            // extractIdleStates 是 IdentityHashMap（按对象身份索引），不清理会随每 200t 换代持续泄漏
+            //（对照 insertableSlotsCache 有三重 clear 兜底，此处原先无任何兜底）。
+            extractIdleStates.clear();
         }
         // 妗ユ帴缂撳瓨锛氱粍鍙樺寲鍗虫椂閲嶇畻锛涘惁鍒欐瘡 BRIDGE_TTL_TICKS 閲嶇畻涓€娆★紙鍚告敹璺ㄧ粍/棰戦亾鍙樺寲锛夈€?
         long now = level.getGameTime();
@@ -307,8 +309,6 @@ public class RouterTileEntity extends BlockEntity {
             recomputeBridged();
         }
     }
-
-    public void invalidateGroup() { lastGroup = null; }
 
     /**
      * 姝ラ 3.0c锛圶2锛夛細鍗遍櫓閲嶈浇鈥斺€攞@code this.level} 鏈氨缁紙ghost 杩樺師璺緞鍏?new 鍐?load锛?
@@ -369,17 +369,6 @@ public class RouterTileEntity extends BlockEntity {
     }
 
     // ---- Inner Handler Classes ----
-
-    /** 鎸変粙璐ㄨ兘鍔涗綅杩囨护鐨勬満鍣ㄥ垪琛紙鎻愬彇渚ц仛鍚堢敤锛涜皟鐢ㄥ墠鍏?refreshIfNeeded锛夈€?*/
-    private List<RouterNetwork.Machine> machinesWithCap(int cap) {
-        List<RouterNetwork.Machine> list = new ArrayList<>();
-        for (RouterNetwork.Machine m : machines) {
-            if ((m.caps & cap) != 0) {
-                list.add(m);
-            }
-        }
-        return list;
-    }
 
     /**
      * 鏃犵嚎缁勭骇妗ユ帴锛堢敤鎴疯瘔姹傦細鍚岄閬撴棤绾胯繛鎺ュ櫒鎶婁袱鍫嗚矾鐢卞櫒"绠楀悓涓€鍫?锛夆€斺€?b>鍙缂撳瓨鐗?/b>銆?
@@ -894,7 +883,7 @@ public class RouterTileEntity extends BlockEntity {
                         IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
                         if (h == null) continue;
                         handlers[i] = h;
-                        long cap = probeCapacity(h, stack, probeAmount);
+                        long cap = probeCapacity(m, h, stack, probeAmount, tickNow);
                         if (cap > 0L) {
                             caps[i] = cap;
                             totalCap += cap;
@@ -1142,13 +1131,17 @@ public class RouterTileEntity extends BlockEntity {
          * @param probe    鎺㈤拡閲忥紙閫氬父浼犲緟鍒嗛厤鎬婚噺锛?
          * @return 璇ョ洰鏍囧疄闄呰兘鎺ユ敹鐨勬暟閲?
          */
-        private static long probeCapacity(IItemHandler handler, net.minecraft.world.item.ItemStack template, int probe) {
+        private long probeCapacity(RouterNetwork.Machine m, IItemHandler handler,
+                                   net.minecraft.world.item.ItemStack template, int probe, long tickNow) {
             if (probe <= 0) {
                 return 0L;
             }
             net.minecraft.world.item.ItemStack full = template.copyWithCount(probe);
-            int slots = handler.getSlots();
-            for (int s = 0; s < slots && !full.isEmpty(); s++) {
+            // P2-4：用「可插入槽集」（insertableSlotsFor，已排除输出槽）探测，不再全槽遍历——
+            // 输出槽占比可达 ~50%，全槽探测等于白付一倍跨 mod 调用。
+            int[] slots = insertableSlotsFor(m, handler, template, tickNow);
+            for (int s : slots) {
+                if (full.isEmpty()) break;
                 full = handler.insertItem(s, full, true);
             }
             return probe - full.getCount();
@@ -1421,6 +1414,8 @@ public class RouterTileEntity extends BlockEntity {
             return FluidStack.EMPTY;
         }
         @Override
+        // P2-3：聚合只读视图——容量无意义（真实容量分散在下游各机器，逐台聚合成本高且需缓存）。
+        // 本 handler 仅供 Jade/Mek 悬浮显示「有哪些介质」，不做容量比例分配；0 为契约允许的空罐语义。
         public int getTankCapacity(int tank) { return 0; }
         @Override
         public boolean isFluidValid(int tank, @NotNull FluidStack stack) { return true; }
@@ -1580,6 +1575,7 @@ public class RouterTileEntity extends BlockEntity {
         @Override
         public void setChemicalInTank(int tank, @NotNull ChemicalStack stack) { }
         @Override
+        // P2-3：聚合只读视图——容量无意义（同上，逐台下探成本高）。0 = 空罐语义。
         public long getChemicalTankCapacity(int tank) { return 0; }
         @Override
         public boolean isValid(int tank, @NotNull ChemicalStack stack) { return true; }

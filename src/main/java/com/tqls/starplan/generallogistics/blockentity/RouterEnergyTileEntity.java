@@ -32,12 +32,6 @@ import java.util.List;
 import java.util.Set;
 
 public class RouterEnergyTileEntity extends PipeTileEntity {
-    private static final int MAX_ENERGY = 1000000;
-    /** T-F5：单次接收上限提至 Integer.MAX_VALUE——10M 钳制曾把 G 级创造电源
-     *  的推送钉死在 10M FE/call（实测吻合：3E 源只过 10M）。迭代重分配
-     *  （T-F3）保证大额预算仍会正确分光，不会单机撑爆。 */
-    private static final int MAX_RECEIVE_PER_CALL = Integer.MAX_VALUE;
-
     private RouterNetwork.CachedGroup lastGroup = null;
     private List<RouterNetwork.Machine> machines = List.of();
     /** T-F4：机器 capability 快照的定期失效——同位置拆放方块不触发组缓存变化，
@@ -132,8 +126,6 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
             machines = RouterNetwork.findEnergyMachines(level, cached.group, getBlockPos());
         }
     }
-
-    public void invalidateGroup() { lastGroup = null; downstreamEnergyAt = Long.MIN_VALUE; }
 
     /**
      * J-ENERGY：下游(SINK) 储备/容量聚合缓存（40t 失效防热路径扫描），一次遍历产双口径：
@@ -232,16 +224,6 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
             return Long.MAX_VALUE;
         }
         return a + b;
-    }
-
-    private List<RouterNetwork.Machine> checkedMachines() {
-        refreshIfNeeded();
-        if (machines.isEmpty()) return List.of();
-        List<RouterNetwork.Machine> out = new ArrayList<>(machines.size());
-        for (RouterNetwork.Machine m : machines) {
-            if (isChecked(m)) out.add(m);
-        }
-        return out;
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -467,26 +449,22 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
         // 否则纯双向接收场景（如仅感应矩阵端口）预算会被直接退回、电送不进矩阵。
         if (alive == 0 && bidirSinks.isEmpty()) return 0L;
         long remaining = budget;
-        while (remaining > 0L) {
-            int open = 0;
-            for (int i = 0; i < n; i++) if (!dead[i]) open++;
-            if (open == 0) break;
-            long share = remaining / open;
-            if (share <= 0L) share = 1L;
-            boolean progressed = false;
+        // P0-4：单轮 carry 滚动替代原 while 多轮——原实现每轮至少淘汰一台（dead[i]=true），
+        // 最多迭代 N 轮 → 最坏 O(N²)；下游容量参差时单次 receive 可达 N²/2 次跨 mod insert。
+        // 改法同物品侧模式 4：每台额度 = shareBase + carry，塞不完的滚给下一台，一轮即收敛。
+        if (alive > 0) {
+            long shareBase = Math.max(1L, (budget + alive - 1L) / alive);   // ceil(budget/alive)
+            long carry = 0L;
             for (int i = 0; i < n && remaining > 0L; i++) {
                 if (dead[i]) continue;
-                long want = Math.min(share, remaining);
+                long quota = shareBase + carry;
+                long want = Math.min(quota, remaining);
+                if (want <= 0L) continue;
                 long inserted = sinks[i].insert(want, simulate);
                 if (inserted < 0L) inserted = 0L;
                 remaining -= inserted;
-                if (inserted > 0L) progressed = true;
-                if (inserted < want) {
-                    dead[i] = true;
-                    alive--;
-                }
+                carry = quota - inserted;   // 没塞完的额度滚给下一台
             }
-            if (!progressed) break;
         }
         // 第二段：剩余电给双向容器（接收优先级最低；单轮均分、不无限追灌——收不下的退回上游）
         if (remaining > 0L && !bidirSinks.isEmpty()) {
@@ -593,7 +571,9 @@ public class RouterEnergyTileEntity extends PipeTileEntity {
         @Override
         public int receiveEnergy(int maxReceive, boolean simulate) {
             if (maxReceive <= 0) return 0;
-            long budget = Math.min((long) maxReceive, (long) MAX_RECEIVE_PER_CALL);
+            // P2-1：maxReceive 本身即 int（上限即 Integer.MAX_VALUE），原先的 min(maxReceive, MAX_RECEIVE_PER_CALL)
+            // 恒等于 maxReceive，常量上限不产生任何效果——已删除该死常量。
+            long budget = maxReceive;
             long inserted = distributeEnergy(budget, simulate);
             return (int) Math.min(Integer.MAX_VALUE, inserted);
         }

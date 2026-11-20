@@ -31,9 +31,20 @@ public final class WirelessLedger {
     private record ChemKey(ResourceKey<Level> dim, BlockPos pos, Object chemicalHolder) {
     }
 
-    private static final Map<ItemKey, ItemStack> ITEMS = new ConcurrentHashMap<>();
-    private static final Map<FluidKey, FluidStack> FLUIDS = new ConcurrentHashMap<>();
-    private static final Map<ChemKey, Object> CHEMICALS = new ConcurrentHashMap<>(); // value: mekanism ChemicalStack
+    // P1-11：按维度分层——overLimit 位于「每源每槽每 pass」热路径，扁平表会全表遍历；
+    // 分层后只扫本维度子表，且维度卸载可整表移除。
+    private static final Map<ResourceKey<Level>, Map<ItemKey, ItemStack>> ITEMS = new ConcurrentHashMap<>();
+    private static final Map<ResourceKey<Level>, Map<FluidKey, FluidStack>> FLUIDS = new ConcurrentHashMap<>();
+    private static final Map<ResourceKey<Level>, Map<ChemKey, Object>> CHEMICALS = new ConcurrentHashMap<>(); // value: mekanism ChemicalStack
+    /** 单维度台账条目软上限：超出仅告警，不淘汰（淘汰会破坏守恒语义——挂账即已扣离源）。 */
+    private static final int SOFT_ENTRY_LIMIT = 10_000;
+
+    private static void warnIfOverSoftLimit(String kind, ResourceKey<Level> dim, int size) {
+        if (size == SOFT_ENTRY_LIMIT) {
+            ModLog.LOGGER.warn("[GL wireless] {} ledger entries in {} reached soft limit {} (no eviction—conservation preserved)",
+                    kind, dim.location(), SOFT_ENTRY_LIMIT);
+        }
+    }
 
     private WirelessLedger() {
     }
@@ -41,9 +52,13 @@ public final class WirelessLedger {
     // ---- 物品 ----
 
     static boolean itemOverLimit(ResourceKey<Level> dim, BlockPos pos) {
+        Map<ItemKey, ItemStack> sub = ITEMS.get(dim);
+        if (sub == null) {
+            return false;
+        }
         long total = 0L;
-        for (Map.Entry<ItemKey, ItemStack> e : ITEMS.entrySet()) {
-            if (e.getKey().dim().equals(dim) && e.getKey().pos().equals(pos) && e.getValue() != null) {
+        for (Map.Entry<ItemKey, ItemStack> e : sub.entrySet()) {
+            if (e.getKey().pos().equals(pos) && e.getValue() != null) {
                 total += e.getValue().getCount();
             }
         }
@@ -54,17 +69,23 @@ public final class WirelessLedger {
         if (left.isEmpty()) {
             return;
         }
-        ItemStack merged = ITEMS.merge(new ItemKey(dim, pos.immutable(), slot, left.getItem()), left.copy(), (a, b) -> {
+        Map<ItemKey, ItemStack> sub = ITEMS.computeIfAbsent(dim, k -> new ConcurrentHashMap<>());
+        ItemStack merged = sub.merge(new ItemKey(dim, pos.immutable(), slot, left.getItem()), left.copy(), (a, b) -> {
             a.grow(b.getCount());
             return a;
         });
+        warnIfOverSoftLimit("item", dim, sub.size());
         ModLogBridge.warn("item", pos, left.getCount(), merged.getCount());
     }
 
     static void retryItems(Level lvl, ResourceKey<Level> dim, BlockPos pos, int slot) {
+        Map<ItemKey, ItemStack> sub = ITEMS.get(dim);
+        if (sub == null) {
+            return;
+        }
         List<ItemKey> keys = new ArrayList<>();
-        for (ItemKey key : ITEMS.keySet()) {
-            if (key.dim().equals(dim) && key.pos().equals(pos) && (slot < 0 || key.slot() == slot)) {
+        for (ItemKey key : sub.keySet()) {
+            if (key.pos().equals(pos) && (slot < 0 || key.slot() == slot)) {
                 keys.add(key);
             }
         }
@@ -77,17 +98,17 @@ public final class WirelessLedger {
             return;
         }
         for (ItemKey key : keys) {
-            ItemStack parked = ITEMS.get(key);
+            ItemStack parked = sub.get(key);
             if (parked == null || parked.isEmpty()) {
-                ITEMS.remove(key);
+                sub.remove(key);
                 continue;
             }
             ItemStack rest = insertIntoAll(dst, parked);
             int settled = parked.getCount() - rest.getCount();
             if (rest.isEmpty()) {
-                ITEMS.remove(key, parked);
+                sub.remove(key, parked);
             } else if (settled > 0) {
-                ITEMS.put(key, rest);
+                sub.put(key, rest);
             }
         }
     }
@@ -105,9 +126,13 @@ public final class WirelessLedger {
     // ---- 流体 ----
 
     static boolean fluidOverLimit(ResourceKey<Level> dim, BlockPos pos) {
+        Map<FluidKey, FluidStack> sub = FLUIDS.get(dim);
+        if (sub == null) {
+            return false;
+        }
         long total = 0L;
-        for (Map.Entry<FluidKey, FluidStack> e : FLUIDS.entrySet()) {
-            if (e.getKey().dim().equals(dim) && e.getKey().pos().equals(pos) && e.getValue() != null) {
+        for (Map.Entry<FluidKey, FluidStack> e : sub.entrySet()) {
+            if (e.getKey().pos().equals(pos) && e.getValue() != null) {
                 total += e.getValue().getAmount();
             }
         }
@@ -118,17 +143,23 @@ public final class WirelessLedger {
         if (left.isEmpty()) {
             return;
         }
-        FluidStack merged = FLUIDS.merge(new FluidKey(dim, pos.immutable(), left.getFluid()), left.copy(), (a, b) -> {
+        Map<FluidKey, FluidStack> sub = FLUIDS.computeIfAbsent(dim, k -> new ConcurrentHashMap<>());
+        FluidStack merged = sub.merge(new FluidKey(dim, pos.immutable(), left.getFluid()), left.copy(), (a, b) -> {
             a.grow(b.getAmount());
             return a;
         });
+        warnIfOverSoftLimit("fluid", dim, sub.size());
         ModLogBridge.warn("fluid", pos, left.getAmount(), merged.getAmount());
     }
 
     static void retryFluids(Level lvl, ResourceKey<Level> dim, BlockPos pos) {
+        Map<FluidKey, FluidStack> sub = FLUIDS.get(dim);
+        if (sub == null) {
+            return;
+        }
         List<FluidKey> keys = new ArrayList<>();
-        for (FluidKey key : FLUIDS.keySet()) {
-            if (key.dim().equals(dim) && key.pos().equals(pos)) {
+        for (FluidKey key : sub.keySet()) {
+            if (key.pos().equals(pos)) {
                 keys.add(key);
             }
         }
@@ -140,18 +171,18 @@ public final class WirelessLedger {
             return;
         }
         for (FluidKey key : keys) {
-            FluidStack parked = FLUIDS.get(key);
+            FluidStack parked = sub.get(key);
             if (parked == null || parked.isEmpty()) {
-                FLUIDS.remove(key);
+                sub.remove(key);
                 continue;
             }
             int filled = dst.fill(parked, IFluidHandler.FluidAction.EXECUTE);
             if (filled >= parked.getAmount()) {
-                FLUIDS.remove(key, parked);
+                sub.remove(key, parked);
             } else if (filled > 0) {
                 FluidStack rest = parked.copy();
                 rest.shrink(filled);
-                FLUIDS.put(key, rest);
+                sub.put(key, rest);
             }
         }
     }
@@ -161,9 +192,13 @@ public final class WirelessLedger {
     // MekanismUtils.isMekanismInstalled() 守卫内调用；方法体不 import 任何 Mekanism 类型。
 
     static boolean chemicalOverLimit(ResourceKey<Level> dim, BlockPos pos) {
+        Map<ChemKey, Object> sub = CHEMICALS.get(dim);
+        if (sub == null) {
+            return false;
+        }
         long total = 0L;
-        for (Map.Entry<ChemKey, Object> e : CHEMICALS.entrySet()) {
-            if (e.getKey().dim().equals(dim) && e.getKey().pos().equals(pos) && e.getValue() != null) {
+        for (Map.Entry<ChemKey, Object> e : sub.entrySet()) {
+            if (e.getKey().pos().equals(pos) && e.getValue() != null) {
                 total += ChemicalOps.amount(e.getValue());
             }
         }
@@ -177,15 +212,21 @@ public final class WirelessLedger {
         Object holder = ChemicalOps.holder(leftStack);
         long amount = ChemicalOps.amount(leftStack);
         ChemKey key = new ChemKey(dim, pos.immutable(), holder);
-        Object merged = CHEMICALS.merge(key, ChemicalOps.copyAmount(leftStack, amount),
+        Map<ChemKey, Object> sub = CHEMICALS.computeIfAbsent(dim, k -> new ConcurrentHashMap<>());
+        Object merged = sub.merge(key, ChemicalOps.copyAmount(leftStack, amount),
                 (a, b) -> ChemicalOps.copyAmount(a, ChemicalOps.amount(a) + ChemicalOps.amount(b)));
+        warnIfOverSoftLimit("chemical", dim, sub.size());
         ModLogBridge.warn("chemical", pos, amount, ChemicalOps.amount(merged));
     }
 
     static void retryChemicals(Level lvl, ResourceKey<Level> dim, BlockPos pos) {
+        Map<ChemKey, Object> sub = CHEMICALS.get(dim);
+        if (sub == null) {
+            return;
+        }
         List<ChemKey> keys = new ArrayList<>();
-        for (ChemKey key : CHEMICALS.keySet()) {
-            if (key.dim().equals(dim) && key.pos().equals(pos)) {
+        for (ChemKey key : sub.keySet()) {
+            if (key.pos().equals(pos)) {
                 keys.add(key);
             }
         }
@@ -197,28 +238,28 @@ public final class WirelessLedger {
             return;
         }
         for (ChemKey key : keys) {
-            Object parked = CHEMICALS.get(key);
+            Object parked = sub.get(key);
             if (ChemicalOps.isEmpty(parked)) {
-                CHEMICALS.remove(key);
+                sub.remove(key);
                 continue;
             }
             mekanism.api.chemical.ChemicalStack toInsert = (mekanism.api.chemical.ChemicalStack) parked;
             mekanism.api.chemical.ChemicalStack left = dst.insertChemical(toInsert, mekanism.api.Action.EXECUTE);
             long settled = toInsert.getAmount() - left.getAmount();
             if (left.isEmpty()) {
-                CHEMICALS.remove(key, parked);
+                sub.remove(key, parked);
             } else if (settled > 0L) {
-                CHEMICALS.put(key, left);
+                sub.put(key, left);
             }
         }
     }
 
     /** 维度卸载时整体丢弃并告警（与主管道同策略；台账非持久化数据）。 */
     public static void unloadDimension(ResourceKey<Level> dim) {
-        int dropped = ITEMS.size() + FLUIDS.size() + CHEMICALS.size();
-        ITEMS.keySet().removeIf(k -> k.dim().equals(dim));
-        FLUIDS.keySet().removeIf(k -> k.dim().equals(dim));
-        CHEMICALS.keySet().removeIf(k -> k.dim().equals(dim));
+        Map<ItemKey, ItemStack> i = ITEMS.remove(dim);
+        Map<FluidKey, FluidStack> f = FLUIDS.remove(dim);
+        Map<ChemKey, Object> c = CHEMICALS.remove(dim);
+        int dropped = (i == null ? 0 : i.size()) + (f == null ? 0 : f.size()) + (c == null ? 0 : c.size());
         if (dropped > 0) {
             ModLog.LOGGER.warn("[GL wireless] {} ledger entries dropped on dimension unload {}", dropped, dim.location());
         }
