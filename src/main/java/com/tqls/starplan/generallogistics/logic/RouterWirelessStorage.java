@@ -52,8 +52,16 @@ public class RouterWirelessStorage extends SavedData {
             ListTag connectors = channelTag.getList("Connectors", Tag.TAG_COMPOUND);
             for (int j = 0; j < connectors.size(); j++) {
                 CompoundTag entry = connectors.getCompound(j);
-                ResourceKey<Level> dim = ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
-                        net.minecraft.resources.ResourceLocation.parse(entry.getString("Dim")));
+                // P1-12：用容错版 tryParse 而非严格版 parse——后者遇非法字符串直接抛异常，
+                // 而此处由 SavedData 加载时调用，会把单个坏条目放大成「整个世界加载失败」。
+                net.minecraft.resources.ResourceLocation rl =
+                        net.minecraft.resources.ResourceLocation.tryParse(entry.getString("Dim"));
+                if (rl == null) {
+                    com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.warn(
+                            "[GL] wireless storage: illegal dim '{}', entry skipped", entry.getString("Dim"));
+                    continue;
+                }
+                ResourceKey<Level> dim = ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, rl);
                 RouterNetwork.DimPos dp = new RouterNetwork.DimPos(dim, BlockPos.of(entry.getLong("P")));
                 storage.connectorChannels.put(dp, channel);
                 storage.channelConnectors.computeIfAbsent(channel, k -> new HashSet<>()).add(dp);

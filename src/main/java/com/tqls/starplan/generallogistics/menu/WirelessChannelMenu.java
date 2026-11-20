@@ -56,7 +56,10 @@ public class WirelessChannelMenu extends AbstractContainerMenu {
         // 此前只读 4 开关，tags/ghosts 现值根本没进 Menu，即使 buildConfig 补键也是凭空清空。
         // payload 唯一生产者是 WirelessManagerTileEntity.getChannelConfigNbt(channel)
         // （{Channel, Filters.0/1/2, Mode, Faces}），缺 Filters.0 时保持旧默认值。
-        CompoundTag itemFilter = this.config.getCompound("Filters").getCompound("0");
+        // P0-1：先解析 type，读取侧按「当前介质下标」取过滤器——
+        // 此前恒读 "0"，导致流体/气体页显示的是物品过滤器。
+        this.type = Math.max(0, Math.min(2, this.config.contains("Type") ? this.config.getInt("Type") : 0));
+        CompoundTag itemFilter = this.config.getCompound("Filters").getCompound(String.valueOf(this.type));
         if (!itemFilter.isEmpty()) {
             this.filterMode = Math.max(0, Math.min(1, itemFilter.getInt("FilterMode")));
             this.blacklist = !itemFilter.contains("Blacklist") || itemFilter.getBoolean("Blacklist");
@@ -65,7 +68,7 @@ public class WirelessChannelMenu extends AbstractContainerMenu {
             loadTags(itemFilter);
             loadGhosts(itemFilter);
         }
-        this.type = Math.max(0, Math.min(2, this.config.contains("Type") ? this.config.getInt("Type") : 0));
+        // （type 已在读取过滤器之前解析，见上方 P0-1）
         this.transferMode = Math.max(0, Math.min(2, this.config.contains("Mode") ? this.config.getInt("Mode") : 0));
         
         // Filter slots (27)
@@ -237,7 +240,9 @@ public class WirelessChannelMenu extends AbstractContainerMenu {
         }
         filterTag.put("Ghosts", ghostsTag);
         CompoundTag filters = new CompoundTag();
-        filters.put("0", filterTag);
+        // P0-1：按当前介质类型写下标——此前恒写 "0"，导致在流体/气体页编辑时覆盖物品过滤器，
+        // 且 Filters.1/Filters.2 永不被写入（流体/气体过滤器实际无法配置）。
+        filters.put(String.valueOf(type), filterTag);
         CompoundTag out = new CompoundTag();
         out.putInt("Channel", channel);
         out.put("Filters", filters);

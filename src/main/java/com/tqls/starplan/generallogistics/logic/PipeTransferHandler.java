@@ -684,11 +684,14 @@ public final class PipeTransferHandler {
         final Map<ItemKey, long[]> itemCapMap = new HashMap<>();
         /** P0-4：caps[ci] 的探测写入时间（与 itemCapMap 平行同 key）——非饱和小值的短 TTL 失效判定用。 */
         final Map<ItemKey, long[]> itemCapProbeTick = new HashMap<>();
-        long itemCapStamp = Long.MIN_VALUE;
+        // P1-1：哨兵必须是 0 而非 Long.MIN_VALUE——判定式为 capNow - stamp >= TTL，
+        // Long.MIN_VALUE 会让 capNow - stamp 溢出成负数 → 40t 周期校正永不触发。
+        // gameTime 从 0 单调递增，取 0 则首个 pass 必然触发清空，且无溢出风险。
+        long itemCapStamp = 0L;
         final Map<FluidKey, long[]> fluidCapMap = new HashMap<>();
-        long fluidCapStamp = Long.MIN_VALUE;
+        long fluidCapStamp = 0L;
         final Map<ChemicalKey, long[]> chemCapMap = new HashMap<>();
-        long chemCapStamp = Long.MIN_VALUE;
+        long chemCapStamp = 0L;
 
         // ═══════════════════════════════════════════════════════════════════
         // 空转休眠（2026-11-15）：按【pass】计数的线性退避。

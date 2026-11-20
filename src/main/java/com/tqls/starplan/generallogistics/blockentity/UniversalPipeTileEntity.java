@@ -192,7 +192,9 @@ public class UniversalPipeTileEntity extends PipeTileEntity implements IItemHand
             for (int i = 0; i < filters.length; i++) {
                 CompoundTag filterTag = PipeConfigSchema.filter(cfg, i);
                 if (filterTag != null) {
-                    filters[i].load(filterTag, provider);
+                    // P2-5：GUI 回传必须走 loadPartial（PipeFilter:256-263 不变式）——
+                    // 全量 load 会在部分回传时把未传字段清空（RC-15 关窗清数据复发）。
+                    filters[i].loadPartial(filterTag, provider);
                 }
             }
         } else {

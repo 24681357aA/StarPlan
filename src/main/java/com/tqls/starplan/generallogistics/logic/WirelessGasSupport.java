@@ -39,7 +39,9 @@ public final class WirelessGasSupport {
                     WirelessLedger.retryChemicals(level, level.dimension(), src.pos);
                     continue;
                 }
-                for (int tank = 0; tank < 4; ++tank) {
+                // P1-8：罐数改用 getChemicalTanks()，不再硬编码 4（否则第 5 罐起永久搬不动）。
+                int chemTankCount = srcHandler.getChemicalTanks();
+                for (int tank = 0; tank < chemTankCount; ++tank) {
                     ChemicalStack stack = srcHandler.getChemicalInTank(tank);
                     if (!stack.isEmpty() && cfg.filters[2].matchesChemical(stack)) {
                         int offset = cfg.transferMode == 0 ? WirelessManagerTransferHandler.rrOffset(n, cfg) : 0;
