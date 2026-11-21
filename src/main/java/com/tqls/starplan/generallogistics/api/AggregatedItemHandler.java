@@ -20,6 +20,20 @@ package com.tqls.starplan.generallogistics.api;
  * {@code extracted=640 / inserted=123 / returned=517}——81% 白搬，且每次
  * 重复调用都要探测全部下游机器（69×69 次 handler 调用），是 CPU 打满的直接原因。</p>
  *
+ * <p>读方法语义（A-2）：本接口的<b>读方法同样偏离</b> IItemHandler 标准契约，调用方须知——</p>
+ * <ul>
+ *   <li>{@code getSlots()} 返回<b>下游机器数量</b>，不是物品槽数；</li>
+ *   <li>{@code getStackInSlot(slot)} 返回第 {@code slot} 台机器的<b>首个非空槽</b>只读视图
+ *       （超界返回空堆栈）；</li>
+ *   <li>{@code getSlotLimit(slot)} 返回第 {@code slot} 台机器全部下游槽的<b>容量 Σ</b>
+ *       （饱和钳制；超界返回 0）。因此 {@code Σ getSlotLimit(0..getSlots()-1)} = 全网理论容量，
+ *       标准容量估算惯例成立。注意其成本为跨 mod O(下游槽数)，勿高频循环调用。</li>
+ * </ul>
+ *
+ * <p>对照：只读展示类聚合视图（如 {@code RouterFluidHandler.getTankCapacity}，P2-3）不承载写路径，
+ * 可选「返回 0 + 注释声明」的轻路线，无需真实容量；本接口承载真实写路径且第三方对物品容量的
+ * 消费远多于流体，故 {@code getSlotLimit} 取真实容量路线。</p>
+ *
  * <p>约定：实现本接口的 handler，{@code insertItem}/{@code extractItem} 的
  * {@code slot} 参数无实际意义，<b>调用方只应调用一次</b>（推荐 slot=0）。</p>
  */

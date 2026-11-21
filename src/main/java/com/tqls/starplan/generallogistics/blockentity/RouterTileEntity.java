@@ -1412,8 +1412,33 @@ public class RouterTileEntity extends BlockEntity {
             updateExtractIdle(target, !result.isEmpty(), tickNow);
             return result;
         }
+        // A-2：getSlotLimit 真实化——slot 语义与 getStackInSlot 对齐（第 slot 台机器），
+        // 返回该机器全部下游槽的容量 Σ。改前恒 64 是谎言值：Σ getSlotLimit(0..getSlots()-1)
+        // 与真实容量无关，误导第三方容量估算（SFM/Pipez/AE2 都按 getSlots × getSlotLimit 估容量）。
+        // 饱和钳制必须有：Creative 槽 getSlotLimit=Integer.MAX_VALUE，直接相加必溢出成负。
+        // 成本警示：从 O(1) 变为跨 mod O(下游槽数)（Mek getSlots 每次 new ArrayList），
+        // 调用方勿高频循环调用；GL 内部当前零消费（insertInto 只调 insertItem、isHandlerFull
+        // 对的是下游 handler）。对照流体侧 P2-3（getTankCapacity 返回 0）的取舍见接口 Javadoc。
         @Override
-        public int getSlotLimit(int slot) { return 64; }
+        public int getSlotLimit(int slot) {
+            refreshIfNeeded();
+            List<RouterNetwork.Machine> list = orderedMachines(RouterNetwork.CAP_ITEM, false);
+            if (slot < 0 || slot >= list.size()) {
+                return 0;
+            }
+            RouterNetwork.Machine m = list.get(slot);
+            Level w = machineLevel(m);
+            IItemHandler h = w == null ? null : CapabilityCache.item(w, m.pos, m.side.getOpposite());
+            if (h == null) {
+                return 0;
+            }
+            int sum = 0;
+            int slots = h.getSlots();
+            for (int s = 0; s < slots; s++) {
+                sum = Math.min(Integer.MAX_VALUE, sum + h.getSlotLimit(s));
+            }
+            return sum;
+        }
         @Override
         public boolean isItemValid(int slot, net.minecraft.world.item.@NotNull ItemStack stack) { return true; }
     }
