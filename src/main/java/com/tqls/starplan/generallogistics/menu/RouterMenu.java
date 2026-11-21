@@ -41,7 +41,7 @@ import java.util.Map;
  * <p>假活性修正：27 个幽灵槽 {@code mayPlace=false} 保留（数据真源在视图数组，JEI 拖入经
  * {@link #setGhostItem}），{@code filterMode} 现为真值（每视图独立），isActive 语义成立。</p>
  */
-public class RouterMenu extends AbstractContainerMenu {
+public class RouterMenu extends AbstractContainerMenu implements com.tqls.starplan.generallogistics.menu.TagHost {
     public static final int SLOT_COUNT = 27;
     public static final MenuType<RouterMenu> TYPE = IMenuTypeExtension.create(RouterMenu::new);
 
@@ -51,7 +51,7 @@ public class RouterMenu extends AbstractContainerMenu {
         boolean blacklist = true;
         boolean ignoreNbt = true;
         boolean ignoreDurability = true;
-        final List<String> tags = new ArrayList<>();
+        final com.tqls.starplan.generallogistics.menu.TagList tags = new com.tqls.starplan.generallogistics.menu.TagList();
         final Object[] ghosts = new Object[SLOT_COUNT];
     }
 
@@ -142,10 +142,7 @@ public class RouterMenu extends AbstractContainerMenu {
             view.blacklist = !tag.contains("Blacklist") || tag.getBoolean("Blacklist");
             view.ignoreNbt = !tag.contains("IgnoreNbt") || tag.getBoolean("IgnoreNbt");
             view.ignoreDurability = !tag.contains("IgnoreDurability") || tag.getBoolean("IgnoreDurability");
-            ListTag list = tag.getList("Tags", Tag.TAG_STRING);
-            for (int i = 0; i < list.size() && i < PipeFilter.MAX_TAGS; i++) {
-                view.tags.add(list.getString(i));
-            }
+            view.tags.loadFrom(tag);
             ListTag ghostsTag = tag.getList("Ghosts", Tag.TAG_COMPOUND);
             for (int i = 0; i < ghostsTag.size() && i < SLOT_COUNT; i++) {
                 Object ghost = PipeFilter.readGhost(ghostsTag.getCompound(i), registryAccess);
@@ -204,7 +201,7 @@ public class RouterMenu extends AbstractContainerMenu {
     public boolean isIgnoreNbt() { return current.ignoreNbt; }
     public boolean isIgnoreDurability() { return current.ignoreDurability; }
     public SimpleContainer getFilter() { return filter; }
-    public List<String> getTags() { return java.util.Collections.unmodifiableList(current.tags); }
+    public List<String> getTags() { return current.tags.get(); }
     public Object getGhost(int index) {
         return (index >= 0 && index < SLOT_COUNT) ? current.ghosts[index] : null;
     }
@@ -267,32 +264,15 @@ public class RouterMenu extends AbstractContainerMenu {
 
     /** 添加 tag（去重、去空白、上限 MAX_TAGS），成功返回 true。 */
     public boolean addTag(String raw) {
-        String tag = raw == null ? "" : raw.trim();
-        if (tag.isEmpty() || tag.contains(" ") || current.tags.size() >= PipeFilter.MAX_TAGS) {
-            return false;
-        }
-        for (String existing : current.tags) {
-            if (existing.equalsIgnoreCase(tag)) {
-                return false;
-            }
-        }
-        current.tags.add(tag);
-        return true;
+        return current.tags.add(raw);
     }
 
     public void removeTag(int index) {
-        if (index >= 0 && index < current.tags.size()) {
-            current.tags.remove(index);
-        }
+        current.tags.remove(index);
     }
 
     public boolean editTag(int index, String raw) {
-        String tag = raw == null ? "" : raw.trim();
-        if (index < 0 || index >= current.tags.size() || tag.isEmpty() || tag.contains(" ")) {
-            return false;
-        }
-        current.tags.set(index, tag);
-        return true;
+        return current.tags.edit(index, raw);
     }
 
     // ---- 回传组装（键完备性契约）----
@@ -304,11 +284,7 @@ public class RouterMenu extends AbstractContainerMenu {
         tag.putBoolean("Blacklist", view.blacklist);
         tag.putBoolean("IgnoreNbt", view.ignoreNbt);
         tag.putBoolean("IgnoreDurability", view.ignoreDurability);
-        ListTag tagsTag = new ListTag();
-        for (String t : view.tags) {
-            tagsTag.add(StringTag.valueOf(t));
-        }
-        tag.put("Tags", tagsTag);
+        view.tags.saveTo(tag);
         ListTag ghostsTag = new ListTag();
         for (int i = 0; i < SLOT_COUNT; i++) {
             CompoundTag entry = new CompoundTag();

@@ -118,15 +118,10 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        // P-10：Enter 提交（257/335）——editingIndex≥0 走 editTag，否则 addTag。
-        if (this.filterMode == 1 && GLTagEditor.submitOnEnter(this.tagInput, keyCode)) {
-            String value = this.tagInput.getValue();
-            boolean ok = this.editingIndex >= 0 ? this.menu.editTag(this.editingIndex, value)
-                    : this.menu.addTag(value);
-            if (ok) {
-                this.tagInput.setValue("");
-                this.editingIndex = -1;
-            }
+        // P-10：Enter 提交（257/335）——共享助手（editingIndex≥0 走 editTag，否则 addTag）。
+        Integer next = GLTagEditor.handleTagEnter(this.filterMode == 1, this.tagInput, keyCode, this.editingIndex, this.menu);
+        if (next != null) {
+            this.editingIndex = next;
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);

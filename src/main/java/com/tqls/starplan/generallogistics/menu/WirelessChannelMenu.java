@@ -16,7 +16,7 @@ import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
 import org.jetbrains.annotations.NotNull;
 
-public class WirelessChannelMenu extends AbstractContainerMenu {
+public class WirelessChannelMenu extends AbstractContainerMenu implements com.tqls.starplan.generallogistics.menu.TagHost {
     public static final int SLOT_COUNT = 27;
     public static final MenuType<WirelessChannelMenu> TYPE = IMenuTypeExtension.create(WirelessChannelMenu::new);
     
@@ -33,7 +33,7 @@ public class WirelessChannelMenu extends AbstractContainerMenu {
     private boolean ignoreNbt;
     private boolean ignoreDurability;
     /** P-12：Tag 过滤串真相源（随整包往返服务端），对照 PipeMenu.tags。 */
-    private final java.util.List<String> tags = new java.util.ArrayList<>();
+    private final com.tqls.starplan.generallogistics.menu.TagList tags = new com.tqls.starplan.generallogistics.menu.TagList();
     /**
      * P-12：ghost 真相源（对照 PipeMenu.ghosts[]）——流体/化学 ghost 无法在物品槽呈现，
      * 容器只做物品 ghost 的镜像渲染，序列化以本数组为准，防止关窗时把非物品 ghost 覆盖清掉。
@@ -152,45 +152,24 @@ public class WirelessChannelMenu extends AbstractContainerMenu {
     }
 
     private void loadTags(CompoundTag filterTag) {
-        tags.clear();
-        var list = filterTag.getList("Tags", net.minecraft.nbt.Tag.TAG_STRING);
-        for (int i = 0; i < list.size() && i < com.tqls.starplan.generallogistics.logic.PipeFilter.MAX_TAGS; i++) {
-            tags.add(list.getString(i));
-        }
+        tags.loadFrom(filterTag);
     }
 
     public java.util.List<String> getTags() {
-        return java.util.Collections.unmodifiableList(tags);
+        return tags.get();
     }
 
     /** 添加 tag（去重、去空白、上限 {@link com.tqls.starplan.generallogistics.logic.PipeFilter#MAX_TAGS}），成功返回 true。 */
     public boolean addTag(String raw) {
-        String tag = raw == null ? "" : raw.trim();
-        if (tag.isEmpty() || tag.contains(" ") || tags.size() >= com.tqls.starplan.generallogistics.logic.PipeFilter.MAX_TAGS) {
-            return false;
-        }
-        for (String existing : tags) {
-            if (existing.equalsIgnoreCase(tag)) {
-                return false;
-            }
-        }
-        tags.add(tag);
-        return true;
+        return tags.add(raw);
     }
 
     public void removeTag(int index) {
-        if (index >= 0 && index < tags.size()) {
-            tags.remove(index);
-        }
+        tags.remove(index);
     }
 
     public boolean editTag(int index, String raw) {
-        String tag = raw == null ? "" : raw.trim();
-        if (index < 0 || index >= tags.size() || tag.isEmpty() || tag.contains(" ")) {
-            return false;
-        }
-        tags.set(index, tag);
-        return true;
+        return tags.edit(index, raw);
     }
 
     // Getters
@@ -226,11 +205,8 @@ public class WirelessChannelMenu extends AbstractContainerMenu {
         filterTag.putBoolean("Blacklist", blacklist);
         filterTag.putBoolean("IgnoreNbt", ignoreNbt);
         filterTag.putBoolean("IgnoreDurability", ignoreDurability);
-        var tagsTag = new net.minecraft.nbt.ListTag();
-        for (String t : tags) {
-            tagsTag.add(net.minecraft.nbt.StringTag.valueOf(t));
-        }
-        filterTag.put("Tags", tagsTag);
+        tags.saveTo(filterTag);
+
         var ghostsTag = new net.minecraft.nbt.ListTag();
         for (int i = 0; i < SLOT_COUNT; i++) {
             CompoundTag entry = new CompoundTag();

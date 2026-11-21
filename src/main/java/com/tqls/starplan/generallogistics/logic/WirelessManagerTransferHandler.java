@@ -291,35 +291,20 @@ public final class WirelessManagerTransferHandler {
     }
 
     private static long probeItem(IItemHandler handler, ItemStack stack) {
-        // P1-9：与主管道口径对齐——min(源量, probeCap)，不再用已废弃的放大式 max(源量×8, 1024)。
-        long probe = Math.min((long) stack.getCount(), PipeTransferHandler.probeCapValue());
-        if (probe <= 0L) return 0L;
-        ItemStack full = stack.copy();
-        full.setCount((int) probe);
-        ItemStack rest = insertInto(handler, full, true);
-        return probe - (long) rest.getCount();
+        // 共享化：委托管道侧实现，探针口径统一在 PipeTransferHandler 一处维护（P1-9）。
+        return PipeTransferHandler.Pass.probeItem(handler, stack, handler.getSlots(), stack.getCount());
     }
 
     private static long probeFluid(IFluidHandler handler, FluidStack stack) {
-        int probe = (int) Math.min(2147483647L, Math.max((long) stack.getAmount() * 8L, 16000L));
-        FluidStack copy = stack.copy();
-        copy.setAmount(probe);
-        return (long) handler.fill(copy, IFluidHandler.FluidAction.SIMULATE);
+        // 共享化 + T-F1 口径对齐：旧副本仍是 max(源量×8,16000) 封顶（P1-9 只同步了 probeItem、漏了 fluid），
+        // 现委托管道侧「恒恒大数」口径——一对一直连高吞吐不再被钳死（行为修复点）。
+        return PipeTransferHandler.Pass.probeFluid(handler, stack);
     }
 
     private static ItemStack insertInto(IItemHandler handler, ItemStack stack, boolean simulate) {
-        // P1-9：聚合 handler（路由器）slot 参数无意义、每次 insertItem 内部遍历全部下游，
-        // 按 slot 遍历会重复执行 N 次（SIMULATE 累计失真，实测 in=1024/totalCap=192 误判成能收 1024）。
-        if (handler instanceof com.tqls.starplan.generallogistics.api.AggregatedItemHandler) {
-            return handler.insertItem(0, stack.copy(), simulate);
-        }
-        ItemStack s = stack.copy();
-        // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
-        int slots = handler.getSlots();
-        for (int slot = 0; slot < slots && !s.isEmpty(); ++slot) {
-            s = handler.insertItem(slot, s, simulate);
-        }
-        return s;
+        // 共享化：委托管道侧实现（聚合 handler 特判 + 逐槽遍历同一处维护）；
+        // 无线侧无槽缓存，传 handler.getSlots() 与原副本自取等价。
+        return PipeTransferHandler.Pass.insertInto(handler, stack, simulate, handler.getSlots());
     }
 
     static int rrOffset(int size, WirelessManagerTileEntity.ChannelConfig cfg) {

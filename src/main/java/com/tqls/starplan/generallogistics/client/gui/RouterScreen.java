@@ -141,15 +141,10 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        // P-10/P-7c：Enter 提交——editingIndex≥0 走 editTag，否则 addTag（当前视图 menu）。
-        if (this.menu.getFilterMode() == 1 && GLTagEditor.submitOnEnter(this.tagInput, keyCode)) {
-            String value = this.tagInput.getValue();
-            boolean ok = this.editingIndex >= 0 ? this.menu.editTag(this.editingIndex, value)
-                    : this.menu.addTag(value);
-            if (ok) {
-                this.tagInput.setValue("");
-                this.editingIndex = -1;
-            }
+        // P-10/P-7c：Enter 提交——共享助手（editingIndex≥0 走 editTag，否则 addTag，当前视图 menu）。
+        Integer next = GLTagEditor.handleTagEnter(this.menu.getFilterMode() == 1, this.tagInput, keyCode, this.editingIndex, this.menu);
+        if (next != null) {
+            this.editingIndex = next;
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);

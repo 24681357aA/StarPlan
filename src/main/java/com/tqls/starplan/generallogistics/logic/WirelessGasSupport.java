@@ -132,10 +132,7 @@ public final class WirelessGasSupport {
     }
 
     private static long probeGas(IChemicalHandler handler, ChemicalStack stack) {
-        // T-F1 无线侧同款：探测请求量恒为大数，移除 源量×8/64000 钳制（cap 语义=目标真实空余）。
-        ChemicalStack full = stack.copy();
-        full.setAmount(Long.MAX_VALUE / 4);
-        ChemicalStack left = handler.insertChemical(full, Action.SIMULATE);
-        return full.getAmount() - left.getAmount();
+        // 共享化：委托管道侧实现（T-F1 口径两处本已一致，收拢到一处维护防漂移）。
+        return PipeTransferHandler.Pass.probeGas(handler, stack);
     }
 }

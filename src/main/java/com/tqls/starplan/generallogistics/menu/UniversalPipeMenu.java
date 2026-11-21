@@ -24,7 +24,7 @@ import org.jetbrains.annotations.NotNull;
  * {@link #type} 表示 GUI 当前编辑的是哪一套（0 物品 / 1 流体 / 2 化学），由界面切换。
  * 构造时读取服务端现值（步骤 1.7c），{@link #stillValid} 同 {@link PipeMenu}（步骤 1.8）。
  */
-public class UniversalPipeMenu extends AbstractContainerMenu {
+public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls.starplan.generallogistics.menu.TagHost {
     public static final int SLOT_COUNT = 27;
     /** GUI 介质页下标：0=物品 / 1=流体 / 2=化学（与统一 schema 的 Filters 下标一致）。 */
     public static final int TYPE_ITEM = 0;
@@ -47,7 +47,7 @@ public class UniversalPipeMenu extends AbstractContainerMenu {
     private boolean ignoreNbt;
     private boolean ignoreDurability;
     /** 当前介质页的 Tag 模式过滤串（最多 {@link PipeFilter#MAX_TAGS} 个），随整包往返服务端。 */
-    private final java.util.List<String> tags = new java.util.ArrayList<>();
+    private final com.tqls.starplan.generallogistics.menu.TagList tags = new com.tqls.starplan.generallogistics.menu.TagList();
 
     public UniversalPipeMenu(int windowId, Inventory inv, FriendlyByteBuf buf) {
         this(windowId, inv, buf.readBlockPos(), buf.readEnum(Direction.class), GuiPayloads.readNbt(buf));
@@ -111,10 +111,8 @@ public class UniversalPipeMenu extends AbstractContainerMenu {
         this.blacklist = !filterTag.contains("Blacklist") || filterTag.getBoolean("Blacklist");
         this.ignoreNbt = !filterTag.contains("IgnoreNbt") || filterTag.getBoolean("IgnoreNbt");
         this.ignoreDurability = !filterTag.contains("IgnoreDurability") || filterTag.getBoolean("IgnoreDurability");
-        var tagsTag = filterTag.getList("Tags", net.minecraft.nbt.Tag.TAG_STRING);
-        for (int i = 0; i < tagsTag.size() && i < PipeFilter.MAX_TAGS; i++) {
-            tags.add(tagsTag.getString(i));
-        }
+        tags.loadFrom(filterTag);
+
         var ghosts = filterTag.getList("Ghosts", net.minecraft.nbt.Tag.TAG_COMPOUND);
         for (int i = 0; i < ghosts.size() && i < SLOT_COUNT; i++) {
             var ghost = PipeFilter.readGhost(ghosts.getCompound(i), registryAccess);
@@ -151,11 +149,8 @@ public class UniversalPipeMenu extends AbstractContainerMenu {
         filterTag.putBoolean("Blacklist", blacklist);
         filterTag.putBoolean("IgnoreNbt", ignoreNbt);
         filterTag.putBoolean("IgnoreDurability", ignoreDurability);
-        var tagsTag = new net.minecraft.nbt.ListTag();
-        for (String t : tags) {
-            tagsTag.add(net.minecraft.nbt.StringTag.valueOf(t));
-        }
-        filterTag.put("Tags", tagsTag);
+        tags.saveTo(filterTag);
+
         if (media == TYPE_ITEM || media == TYPE_FLUID) {
             var ghosts = new net.minecraft.nbt.ListTag();
             for (int i = 0; i < SLOT_COUNT; i++) {
@@ -202,36 +197,19 @@ public class UniversalPipeMenu extends AbstractContainerMenu {
     public boolean isIgnoreDurability() { return ignoreDurability; }
     public SimpleContainer getFilter() { return filter; }
     public CompoundTag getConfig() { return config; }
-    public java.util.List<String> getTags() { return java.util.Collections.unmodifiableList(tags); }
+    public java.util.List<String> getTags() { return tags.get(); }
 
     /** 添加 tag（去重、去空白、上限 {@link PipeFilter#MAX_TAGS}），成功返回 true。 */
     public boolean addTag(String raw) {
-        String tag = raw == null ? "" : raw.trim();
-        if (tag.isEmpty() || tag.contains(" ") || tags.size() >= PipeFilter.MAX_TAGS) {
-            return false;
-        }
-        for (String existing : tags) {
-            if (existing.equalsIgnoreCase(tag)) {
-                return false;
-            }
-        }
-        tags.add(tag);
-        return true;
+        return tags.add(raw);
     }
 
     public void removeTag(int index) {
-        if (index >= 0 && index < tags.size()) {
-            tags.remove(index);
-        }
+        tags.remove(index);
     }
 
     public boolean editTag(int index, String raw) {
-        String tag = raw == null ? "" : raw.trim();
-        if (index < 0 || index >= tags.size() || tag.isEmpty() || tag.contains(" ")) {
-            return false;
-        }
-        tags.set(index, tag);
-        return true;
+        return tags.edit(index, raw);
     }
 
     // Setters

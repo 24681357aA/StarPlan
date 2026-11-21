@@ -62,6 +62,28 @@ public final class GLTagEditor {
         return box != null && box.isFocused() && (keyCode == 257 || keyCode == 335);
     }
 
+    /**
+     * Enter 提交 tag（P-10 共享化，原四 Screen keyPressed 内逐行重复的提交段）：
+     * editingIndex≥0 走 editTag，否则 addTag；成功清空输入并退回 -1。
+     *
+     * @return 按键已消费返回新 editingIndex（失败也返回原值——原语义失败同样消费按键）；
+     *         未处于 tag 模式或非 Enter 返回 {@code null}（调用方走 super.keyPressed）。
+     */
+    @Nullable
+    public static Integer handleTagEnter(boolean tagMode, @Nullable EditBox box, int keyCode,
+                                         int editingIndex, com.tqls.starplan.generallogistics.menu.TagHost menu) {
+        if (!tagMode || !submitOnEnter(box, keyCode)) {
+            return null;
+        }
+        String value = box.getValue();
+        boolean ok = editingIndex >= 0 ? menu.editTag(editingIndex, value) : menu.addTag(value);
+        if (ok) {
+            box.setValue("");
+            return -1;
+        }
+        return editingIndex;
+    }
+
     // ---- tag 列表 ----
 
     public static void renderList(GuiGraphics gg, Font font, List<String> tags, int leftPos, int topPos,

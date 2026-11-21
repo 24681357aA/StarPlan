@@ -37,71 +37,71 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 管道传输引擎（P0b-2，L2 根治点）。
+ * 绠￠亾浼犺緭寮曟搸锛圥0b-2锛孡2 鏍规不鐐癸級銆?
  *
- * <p>BFS 网络发现（{@link #discover}）+ {@code NETWORK_CACHE} 分层缓存（同网所有成员共享一个
- * {@link CachedNetwork}，结构变更 {@link #bumpStructure} 主动失效）+ 忙勤闲懒指数退避
- * （{@code idleWait} 4↔40）+ 容量探测 + 多目标公平分配 + 先抽后发、失败回源（保证不凭空产/销）。
+ * <p>BFS 缃戠粶鍙戠幇锛坽@link #discover}锛? {@code NETWORK_CACHE} 鍒嗗眰缂撳瓨锛堝悓缃戞墍鏈夋垚鍛樺叡浜竴涓?
+ * {@link CachedNetwork}锛岀粨鏋勫彉鏇?{@link #bumpStructure} 涓诲姩澶辨晥锛? 蹇欏嫟闂叉噿鎸囨暟閫€閬?
+ * 锛坽@code idleWait} 4鈫?0锛? 瀹归噺鎺㈡祴 + 澶氱洰鏍囧叕骞冲垎閰?+ 鍏堟娊鍚庡彂銆佸け璐ュ洖婧愶紙淇濊瘉涓嶅嚟绌轰骇/閿€锛夈€?
  *
- * <p><b>介质无关</b>：靠 {@link PipeTileEntity#mediaMask()} 分支（不 instanceof 具体管道类）。
- * P0b-2 实现物品 / 流体通道；化学（Mekanism）通道在 S3 补入 {@link #Pass#transferSource}。</p>
+ * <p><b>浠嬭川鏃犲叧</b>锛氶潬 {@link PipeTileEntity#mediaMask()} 鍒嗘敮锛堜笉 instanceof 鍏蜂綋绠￠亾绫伙級銆?
+ * P0b-2 瀹炵幇鐗╁搧 / 娴佷綋閫氶亾锛涘寲瀛︼紙Mekanism锛夐€氶亾鍦?S3 琛ュ叆 {@link #Pass#transferSource}銆?/p>
  */
 public final class PipeTransferHandler {
     public static final int TRANSFER_ROUND_ROBIN = 0;
     public static final int TRANSFER_NEAREST = 1;
     public static final int TRANSFER_FARTHEST = 2;
 
-    /** 步骤 4.3（X18）→ 问题4（P-4/决策 B）：每 pass 源数上限（volatile 快照，热重载）。 */
+    /** 姝ラ 4.3锛圶18锛夆啋 闂4锛圥-4/鍐崇瓥 B锛夛細姣?pass 婧愭暟涓婇檺锛坴olatile 蹇収锛岀儹閲嶈浇锛夈€?*/
     private static volatile int passSources = 8;
     /**
-     * 每 pass 时间预算（纳秒）：4ms = 单 tick（50ms）的 8%。
+     * 姣?pass 鏃堕棿棰勭畻锛堢撼绉掞級锛?ms = 鍗?tick锛?0ms锛夌殑 8%銆?
      * <p>
-     * 替代原 {@code pipePassBudget}（数量预算）。为什么换：
-     * A+C 改造 + 聚合 handler 修复后，单次搬运量已由「目标真实空位」决定，
-     * 数量预算的「防探测失真」作用消失，只剩「防 TPS 尖峰」——时间才是正确度量。
+     * 鏇夸唬鍘?{@code pipePassBudget}锛堟暟閲忛绠楋級銆備负浠€涔堟崲锛?
+     * A+C 鏀归€?+ 鑱氬悎 handler 淇鍚庯紝鍗曟鎼繍閲忓凡鐢便€岀洰鏍囩湡瀹炵┖浣嶃€嶅喅瀹氾紝
+     * 鏁伴噺棰勭畻鐨勩€岄槻鎺㈡祴澶辩湡銆嶄綔鐢ㄦ秷澶憋紝鍙墿銆岄槻 TPS 灏栧嘲銆嶁€斺€旀椂闂存墠鏄纭害閲忋€?
      * <p>
-     * 4ms 取值依据：56 台工厂实测单 pass 耗时约 2ms，留 2 倍余量；
-     * 巨型网络触顶后自动顺延下一 pass（不丢数据，只降吞吐）。
+     * 4ms 鍙栧€间緷鎹細56 鍙板伐鍘傚疄娴嬪崟 pass 鑰楁椂绾?2ms锛岀暀 2 鍊嶄綑閲忥紱
+     * 宸ㄥ瀷缃戠粶瑙﹂《鍚庤嚜鍔ㄩ『寤朵笅涓€ pass锛堜笉涓㈡暟鎹紝鍙檷鍚炲悙锛夈€?
      */
     private static final long PASS_TIME_BUDGET_NS = 4_000_000L;
-    /** 缓存双向对抽开关（volatile 快照，与 passSources 同批 applyEngineConfig 刷新）。 */
+    /** 缂撳瓨鍙屽悜瀵规娊寮€鍏筹紙volatile 蹇収锛屼笌 passSources 鍚屾壒 applyEngineConfig 鍒锋柊锛夈€?*/
     private static volatile boolean bidirectionalFlag = true;
     /**
-     * 探针量上限（volatile 快照，热重载）——决定单 pass 最大搬运量。
+     * 鎺㈤拡閲忎笂闄愶紙volatile 蹇収锛岀儹閲嶈浇锛夆€斺€斿喅瀹氬崟 pass 鏈€澶ф惉杩愰噺銆?
      * <p>
-     * 吞吐 = min(probeCap, 源供给, 目标空位) ÷ pass 间隔。默认 1024（保守）；
-     * 4096=推荐（配合间隔 2t → 2048/t）；16384=激进（配合间隔 1t）。
-     * 玩家可在 config/starplan-common.toml 的 {@code pipeProbeCap} 调整。
+     * 鍚炲悙 = min(probeCap, 婧愪緵缁? 鐩爣绌轰綅) 梅 pass 闂撮殧銆傞粯璁?1024锛堜繚瀹堬級锛?
+     * 4096=鎺ㄨ崘锛堥厤鍚堥棿闅?2t 鈫?2048/t锛夛紱16384=婵€杩涳紙閰嶅悎闂撮殧 1t锛夈€?
+     * 鐜╁鍙湪 config/starplan-common.toml 鐨?{@code pipeProbeCap} 璋冩暣銆?
      */
     private static volatile int probeCap = 1024;
-    /** P1-9：供同包无线侧复用同一探针口径 {@code min(源量, probeCap)}，避免两侧口径分裂。 */
+    /** P1-9锛氫緵鍚屽寘鏃犵嚎渚у鐢ㄥ悓涓€鎺㈤拡鍙ｅ緞 {@code min(婧愰噺, probeCap)}锛岄伩鍏嶄袱渚у彛寰勫垎瑁傘€?*/
     static int probeCapValue() { return probeCap; }
     /**
-     * pass 间隔（tick，volatile 快照，热重载）——吞吐与它成反比。
+     * pass 闂撮殧锛坱ick锛寁olatile 蹇収锛岀儹閲嶈浇锛夆€斺€斿悶鍚愪笌瀹冩垚鍙嶆瘮銆?
      * <p>
-     * 默认 4（200ms，保守）；2=推荐（100ms）；1=激进（50ms）。
-     * 玩家可在 config/starplan-common.toml 的 {@code pipeActiveInterval} 调整。
+     * 榛樿 4锛?00ms锛屼繚瀹堬級锛?=鎺ㄨ崘锛?00ms锛夛紱1=婵€杩涳紙50ms锛夈€?
+     * 鐜╁鍙湪 config/starplan-common.toml 鐨?{@code pipeActiveInterval} 璋冩暣銆?
      */
     private static volatile int activeInterval = 4;
     /**
-     * P0-2 后续：管道诊断日志总闸（volatile 快照，热重载）。
-     * 语义：{@code debug && pipeDiagLog} 同时为 true 时才输出 [GL diag] 诊断日志。
-     * RouterTileEntity 的传输诊断日志也读这个字段（public，同包外引用）。
+     * P0-2 鍚庣画锛氱閬撹瘖鏂棩蹇楁€婚椄锛坴olatile 蹇収锛岀儹閲嶈浇锛夈€?
+     * 璇箟锛歿@code debug && pipeDiagLog} 鍚屾椂涓?true 鏃舵墠杈撳嚭 [GL diag] 璇婃柇鏃ュ織銆?
+     * RouterTileEntity 鐨勪紶杈撹瘖鏂棩蹇椾篃璇昏繖涓瓧娈碉紙public锛屽悓鍖呭寮曠敤锛夈€?
      */
     public static volatile boolean diagLogOn = false;
 
     private static final long CAP_BLOCKED = -1L;
     private static final Map<Level, Map<Long, CachedNetwork>> NETWORK_CACHE = new ConcurrentHashMap<>();
 
-    // ---- t3 守恒修复：回源失败挂账（跨 pass 暂存）----
+    // ---- t3 瀹堟亽淇锛氬洖婧愬け璐ユ寕璐︼紙璺?pass 鏆傚瓨锛?---
     //
-    // 背景：transferItems/transferFluids/transferChemical 的"抽取→插入→回源"链路中，
-    // 回源 insertItem/fill/insertChemical 的返回余量被直接丢弃——源容器塞不下时物品/流体/
-    // 化学品凭空消失（物品文 :598-599/:683/:768 断言属实）。修复后余量先补投未竟目标，
-    // 再回源（消费返回值），源也塞不下则按源容器位置挂账，下个 pass 优先重投，绝不静默丢弃。
+    // 鑳屾櫙锛歵ransferItems/transferFluids/transferChemical 鐨?鎶藉彇鈫掓彃鍏モ啋鍥炴簮"閾捐矾涓紝
+    // 鍥炴簮 insertItem/fill/insertChemical 鐨勮繑鍥炰綑閲忚鐩存帴涓㈠純鈥斺€旀簮瀹瑰櫒濉炰笉涓嬫椂鐗╁搧/娴佷綋/
+    // 鍖栧鍝佸嚟绌烘秷澶憋紙鐗╁搧鏂?:598-599/:683/:768 鏂█灞炲疄锛夈€備慨澶嶅悗浣欓噺鍏堣ˉ鎶曟湭绔熺洰鏍囷紝
+    // 鍐嶅洖婧愶紙娑堣垂杩斿洖鍊硷級锛屾簮涔熷涓嶄笅鍒欐寜婧愬鍣ㄤ綅缃寕璐︼紝涓嬩釜 pass 浼樺厛閲嶆姇锛岀粷涓嶉潤榛樹涪寮冦€?
     //
-    // 挂账 key 用 ResourceKey<Level> 而非 Level 强引用（避免维度卸载后 Map 阻碍 GC）；
-    // 源容器被拆除后账目自然滞留（pos 复用时会被新容器消费），量级为单个 ItemStack，可接受。
+    // 鎸傝处 key 鐢?ResourceKey<Level> 鑰岄潪 Level 寮哄紩鐢紙閬垮厤缁村害鍗歌浇鍚?Map 闃荤 GC锛夛紱
+    // 婧愬鍣ㄨ鎷嗛櫎鍚庤处鐩嚜鐒舵粸鐣欙紙pos 澶嶇敤鏃朵細琚柊瀹瑰櫒娑堣垂锛夛紝閲忕骇涓哄崟涓?ItemStack锛屽彲鎺ュ彈銆?
     private record PendingItemKey(ResourceKey<Level> dim, BlockPos pos, int slot, Item item) {
     }
 
@@ -114,7 +114,7 @@ public final class PipeTransferHandler {
     private static final Map<ResourceKey<Level>, Map<PendingItemKey, ItemStack>> PENDING_ITEM_RETURNS = new ConcurrentHashMap<>();
     private static final Map<ResourceKey<Level>, Map<PendingFluidKey, FluidStack>> PENDING_FLUID_RETURNS = new ConcurrentHashMap<>();
 
-    /** 该源容器当前物品挂账总量（熔断判定用）。 */
+    /** 璇ユ簮瀹瑰櫒褰撳墠鐗╁搧鎸傝处鎬婚噺锛堢啍鏂垽瀹氱敤锛夈€?*/
     private static long parkedItemTotal(ResourceKey<Level> dim, BlockPos srcPos) {
         Map<PendingItemKey, ItemStack> ledger = PENDING_ITEM_RETURNS.get(dim);
         if (ledger == null || ledger.isEmpty()) {
@@ -129,7 +129,7 @@ public final class PipeTransferHandler {
         return total;
     }
 
-    /** 该源容器当前流体挂账总量（熔断判定用）。 */
+    /** 璇ユ簮瀹瑰櫒褰撳墠娴佷綋鎸傝处鎬婚噺锛堢啍鏂垽瀹氱敤锛夈€?*/
     private static long parkedFluidTotal(ResourceKey<Level> dim, BlockPos srcPos) {
         Map<PendingFluidKey, FluidStack> ledger = PENDING_FLUID_RETURNS.get(dim);
         if (ledger == null || ledger.isEmpty()) {
@@ -144,10 +144,10 @@ public final class PipeTransferHandler {
         return total;
     }
     private static final Map<ResourceKey<Level>, Map<PendingChemicalKey, ChemicalStack>> PENDING_CHEMICAL_RETURNS = new ConcurrentHashMap<>();
-    /** 运行日志 2026-11-04：单源容器挂账熔断阈值——超过则暂停抽取，等补投消化。 */
+    /** 杩愯鏃ュ織 2026-11-04锛氬崟婧愬鍣ㄦ寕璐︾啍鏂槇鍊尖€斺€旇秴杩囧垯鏆傚仠鎶藉彇锛岀瓑琛ユ姇娑堝寲銆?*/
     private static final long PARKED_CIRCUIT_BREAKER = 1_000_000L;
 
-    /** 该源容器当前挂账总量（熔断判定用）。 */
+    /** 璇ユ簮瀹瑰櫒褰撳墠鎸傝处鎬婚噺锛堢啍鏂垽瀹氱敤锛夈€?*/
     private static long parkedChemicalTotal(ResourceKey<Level> dim, BlockPos srcPos) {
         Map<PendingChemicalKey, ChemicalStack> ledger = PENDING_CHEMICAL_RETURNS.get(dim);
         if (ledger == null || ledger.isEmpty()) {
@@ -162,16 +162,16 @@ public final class PipeTransferHandler {
         return total;
     }
 
-    // ---- 问题3（P-3 / 决策 A）：跨 chunk 断边重试登记簿 ----
+    // ---- 闂3锛圥-3 / 鍐崇瓥 A锛夛細璺?chunk 鏂竟閲嶈瘯鐧昏绨?----
     //
-    // discover BFS 对未加载邻居跳过 → 边不进缓存图，区块回来后图不失效 → 断边永不自愈。
-    // 修复：跳过时登记 rootPos → 区块加载事件（ChunkEvent.Load）消费登记触发 bumpStructure
-    // → 网络缓存失效重建 → 断边自愈。跳过本身可观测（节流 debug，200t/维度）。
+    // discover BFS 瀵规湭鍔犺浇閭诲眳璺宠繃 鈫?杈逛笉杩涚紦瀛樺浘锛屽尯鍧楀洖鏉ュ悗鍥句笉澶辨晥 鈫?鏂竟姘镐笉鑷剤銆?
+    // 淇锛氳烦杩囨椂鐧昏 rootPos 鈫?鍖哄潡鍔犺浇浜嬩欢锛圕hunkEvent.Load锛夋秷璐圭櫥璁拌Е鍙?bumpStructure
+    // 鈫?缃戠粶缂撳瓨澶辨晥閲嶅缓 鈫?鏂竟鑷剤銆傝烦杩囨湰韬彲瑙傛祴锛堣妭娴?debug锛?00t/缁村害锛夈€?
     private static final Map<ResourceKey<Level>, Map<Long, Set<Long>>> PENDING_RELOAD = new ConcurrentHashMap<>();
     private static final Map<ResourceKey<Level>, Long> LAST_SKIP_LOG = new ConcurrentHashMap<>();
     private static final long SKIP_LOG_INTERVAL_TICKS = 200L;
 
-    /** BFS 碰到未加载邻居：登记受影响网络 rootPos 等区块回来重试 + 节流 debug 可观测。 */
+    /** BFS 纰板埌鏈姞杞介偦灞咃細鐧昏鍙楀奖鍝嶇綉缁?rootPos 绛夊尯鍧楀洖鏉ラ噸璇?+ 鑺傛祦 debug 鍙娴嬨€?*/
     private static void noteUnloadedBoundary(Level level, BlockPos rootPos, BlockPos unloaded) {
         PENDING_RELOAD.computeIfAbsent(level.dimension(), k -> new ConcurrentHashMap<>())
                 .computeIfAbsent(ChunkPos.asLong(unloaded.getX() >> 4, unloaded.getZ() >> 4), k -> ConcurrentHashMap.newKeySet())
@@ -180,12 +180,12 @@ public final class PipeTransferHandler {
         Long last = LAST_SKIP_LOG.get(level.dimension());
         if (last == null || now - last >= SKIP_LOG_INTERVAL_TICKS) {
             LAST_SKIP_LOG.put(level.dimension(), now);
-            ModLog.LOGGER.debug("[GL] network at {} skipped unloaded boundary {} — edges dormant, retry armed on chunk load",
+            ModLog.LOGGER.debug("[GL] network at {} skipped unloaded boundary {} 鈥?edges dormant, retry armed on chunk load",
                     rootPos.toShortString(), unloaded.toShortString());
         }
     }
 
-    /** 区块加载事件消费式取走该区块的全部挂起网络 root；空返回 null（事件侧 O(1) 早退）。 */
+    /** 鍖哄潡鍔犺浇浜嬩欢娑堣垂寮忓彇璧拌鍖哄潡鐨勫叏閮ㄦ寕璧风綉缁?root锛涚┖杩斿洖 null锛堜簨浠朵晶 O(1) 鏃╅€€锛夈€?*/
     @Nullable
     public static Set<Long> consumePendingForChunk(ResourceKey<Level> dim, long chunkKey) {
         Map<Long, Set<Long>> perDim = PENDING_RELOAD.get(dim);
@@ -202,7 +202,7 @@ public final class PipeTransferHandler {
         return roots;
     }
 
-    /** 网络主动失效/重建时撤销该 rootPos 的全部挂起登记（防幽灵 bump 重建已被拆除的网络）。 */
+    /** 缃戠粶涓诲姩澶辨晥/閲嶅缓鏃舵挙閿€璇?rootPos 鐨勫叏閮ㄦ寕璧风櫥璁帮紙闃插菇鐏?bump 閲嶅缓宸茶鎷嗛櫎鐨勭綉缁滐級銆?*/
     private static void clearPendingForRoot(LevelAccessor world, BlockPos rootPos) {
         if (!(world instanceof Level level)) {
             return;
@@ -217,21 +217,21 @@ public final class PipeTransferHandler {
         }
     }
 
-    /** 问题4（P-4 / 决策 B）：COMMON 配置快照应用（COMMON spec 在 mod loading 期已加载完成）。 */
+    /** 闂4锛圥-4 / 鍐崇瓥 B锛夛細COMMON 閰嶇疆蹇収搴旂敤锛圕OMMON spec 鍦?mod loading 鏈熷凡鍔犺浇瀹屾垚锛夈€?*/
     public static void applyEngineConfig() {
         passSources = StarPlanConfig.PIPE_PASS_SOURCES.get();
-        // 吞吐调参（2026-11-15，借鉴 Pipez 升级系统）：探针量与 pass 间隔可配。
+        // 鍚炲悙璋冨弬锛?026-11-15锛屽€熼壌 Pipez 鍗囩骇绯荤粺锛夛細鎺㈤拡閲忎笌 pass 闂撮殧鍙厤銆?
         probeCap = StarPlanConfig.PIPE_PROBE_CAP.get();
         activeInterval = StarPlanConfig.PIPE_ACTIVE_INTERVAL.get();
-        // 时间预算改造：pipePassBudget（数量预算）已删除，改为硬编码 PASS_TIME_BUDGET_NS。
+        // 鏃堕棿棰勭畻鏀归€狅細pipePassBudget锛堟暟閲忛绠楋級宸插垹闄わ紝鏀逛负纭紪鐮?PASS_TIME_BUDGET_NS銆?
         bidirectionalFlag = StarPlanConfig.PIPE_BIDIRECTIONAL.get();
-        // P0-2 后续：诊断日志总闸 = debug 总开关 && 管道诊断独立开关（pipeDiagLog）。
+        // P0-2 鍚庣画锛氳瘖鏂棩蹇楁€婚椄 = debug 鎬诲紑鍏?&& 绠￠亾璇婃柇鐙珛寮€鍏筹紙pipeDiagLog锛夈€?
         diagLogOn = StarPlanConfig.DEBUG_FORCE_SELF_BAR.get() && StarPlanConfig.PIPE_DIAG_LOG.get();
-        // R1：解析/缓存分级日志随 debug 开关热切换（关闭时清空状态表）。
+        // R1锛氳В鏋?缂撳瓨鍒嗙骇鏃ュ織闅?debug 寮€鍏崇儹鍒囨崲锛堝叧闂椂娓呯┖鐘舵€佽〃锛夈€?
         CapabilityCache.setVerbose(StarPlanConfig.DEBUG_FORCE_SELF_BAR.get());
     }
 
-    /** 抽取面目标集合是否含其它抽取面（true=旧玩法双向对抽，false=strict 只出不进）。 */
+    /** 鎶藉彇闈㈢洰鏍囬泦鍚堟槸鍚﹀惈鍏跺畠鎶藉彇闈紙true=鏃х帺娉曞弻鍚戝鎶斤紝false=strict 鍙嚭涓嶈繘锛夈€?*/
     static boolean bidirectional() {
         return bidirectionalFlag;
     }
@@ -239,15 +239,15 @@ public final class PipeTransferHandler {
     private PipeTransferHandler() {
     }
 
-    // ---- 公共接口（方块 / 实体调用）----
+    // ---- 鍏叡鎺ュ彛锛堟柟鍧?/ 瀹炰綋璋冪敤锛?---
 
-    /** 结构变更：失效该位置所在网络 + 清能力缓存。 */
+    /** 缁撴瀯鍙樻洿锛氬け鏁堣浣嶇疆鎵€鍦ㄧ綉缁?+ 娓呰兘鍔涚紦瀛樸€?*/
     public static void bumpStructure(LevelAccessor world, BlockPos pos) {
         if (!(world instanceof Level level) || level.isClientSide) {
             return;
         }
         pruneConnGuard(level.dimension(), pos);
-        // P-3：主动失效即清该 root 的挂起重试登记（防幽灵 bump 重建已拆网络）。
+        // P-3锛氫富鍔ㄥけ鏁堝嵆娓呰 root 鐨勬寕璧烽噸璇曠櫥璁帮紙闃插菇鐏?bump 閲嶅缓宸叉媶缃戠粶锛夈€?
         clearPendingForRoot(world, pos);
         Map<Long, CachedNetwork> dimension = NETWORK_CACHE.get(level);
         if (dimension != null && !dimension.isEmpty()) {
@@ -265,10 +265,10 @@ public final class PipeTransferHandler {
     public static void unloadLevel(Level level) {
         NETWORK_CACHE.remove(level);
         CapabilityCache.unloadLevel(level);
-        // t3 守恒修复：维度卸载时丢弃该维度挂账（记录 warn——这些余量已无容器可回）。
-        // 挂账仅存在于"抽取后回源失败"的异常窗口，量级为单组物品/单罐介质。
+        // t3 瀹堟亽淇锛氱淮搴﹀嵏杞芥椂涓㈠純璇ョ淮搴︽寕璐︼紙璁板綍 warn鈥斺€旇繖浜涗綑閲忓凡鏃犲鍣ㄥ彲鍥烇級銆?
+        // 鎸傝处浠呭瓨鍦ㄤ簬"鎶藉彇鍚庡洖婧愬け璐?鐨勫紓甯哥獥鍙ｏ紝閲忕骇涓哄崟缁勭墿鍝?鍗曠綈浠嬭川銆?
         ResourceKey<Level> dim = level.dimension();
-        // P1-2：维度卸载时按维度清理熔断表（原表键无维度，卸载后条目永久残留）。
+        // P1-2锛氱淮搴﹀嵏杞芥椂鎸夌淮搴︽竻鐞嗙啍鏂〃锛堝師琛ㄩ敭鏃犵淮搴︼紝鍗歌浇鍚庢潯鐩案涔呮畫鐣欙級銆?
         CONN_COOLDOWN.keySet().removeIf(k -> k.dim().equals(dim));
         Map<PendingItemKey, ItemStack> items = PENDING_ITEM_RETURNS.remove(dim);
         if (items != null && !items.isEmpty()) {
@@ -287,9 +287,9 @@ public final class PipeTransferHandler {
         }
     }
 
-    /** 每 tick 由 {@link PipeTileEntity#serverTick} 驱动。 */
-    /** 审计 P1#8：配置变更后立即跑一轮——把该管所属网络的 nextRun 归零，
-     * 下一 tick tickNetwork 即执行（此前延迟 4~40 tick 退避才生效）。 */
+    /** 姣?tick 鐢?{@link PipeTileEntity#serverTick} 椹卞姩銆?*/
+    /** 瀹¤ P1#8锛氶厤缃彉鏇村悗绔嬪嵆璺戜竴杞€斺€旀妸璇ョ鎵€灞炵綉缁滅殑 nextRun 褰掗浂锛?
+     * 涓嬩竴 tick tickNetwork 鍗虫墽琛岋紙姝ゅ墠寤惰繜 4~40 tick 閫€閬挎墠鐢熸晥锛夈€?*/
     public static void forceNetworkRun(@Nullable Level level, @Nullable BlockPos pos) {
         if (level == null || pos == null || level.isClientSide) {
             return;
@@ -312,7 +312,7 @@ public final class PipeTransferHandler {
         }
     }
 
-    // ---- 缓存 ----
+    // ---- 缂撳瓨 ----
 
     private static CachedNetwork cachedNetwork(Level level, BlockPos rootPos) {
         Map<Long, CachedNetwork> dimension = NETWORK_CACHE.get(level);
@@ -347,20 +347,20 @@ public final class PipeTransferHandler {
         }
     }
 
-    // ---- 网络发现（BFS）----
+    // ---- 缃戠粶鍙戠幇锛圔FS锛?---
 
     /**
-     * 步骤 4.2（X17）：单 conn 熔断黑名单（第三方容器抛异常时跳过该连接，
-     * 不拖垮整个网络 pass；成功一次即解禁——容器恢复后自动回归）。
-     * key = containerPos.asLong() ^ side 3D 数据值。
+     * 姝ラ 4.2锛圶17锛夛細鍗?conn 鐔旀柇榛戝悕鍗曪紙绗笁鏂瑰鍣ㄦ姏寮傚父鏃惰烦杩囪杩炴帴锛?
+     * 涓嶆嫋鍨暣涓綉缁?pass锛涙垚鍔熶竴娆″嵆瑙ｇ鈥斺€斿鍣ㄦ仮澶嶅悗鑷姩鍥炲綊锛夈€?
+     * key = containerPos.asLong() ^ side 3D 鏁版嵁鍊笺€?
      */
     /**
-     * 单 conn 熔断窗口（gameTime）：熔断后 60 tick 内不再重试该连接（含能力探测），
-     * 避免每 tick 对坏容器做 try/catch 风暴；到期自动重探（无需显式解禁路径）。
-     * （P3 清理：原 CONN_BLACKLIST 死集合已删——只 add 从不 contains 查询，行为全由 COOLDOWN 决定。）
+     * 鍗?conn 鐔旀柇绐楀彛锛坓ameTime锛夛細鐔旀柇鍚?60 tick 鍐呬笉鍐嶉噸璇曡杩炴帴锛堝惈鑳藉姏鎺㈡祴锛夛紝
+     * 閬垮厤姣?tick 瀵瑰潖瀹瑰櫒鍋?try/catch 椋庢毚锛涘埌鏈熻嚜鍔ㄩ噸鎺紙鏃犻渶鏄惧紡瑙ｇ璺緞锛夈€?
+     * 锛圥3 娓呯悊锛氬師 CONN_BLACKLIST 姝婚泦鍚堝凡鍒犫€斺€斿彧 add 浠庝笉 contains 鏌ヨ锛岃涓哄叏鐢?COOLDOWN 鍐冲畾銆傦級
      */
-    // P1-2：熔断表键必须含维度——原键仅「坐标+面」，跨维度同坐标会互相误熔断 60t，
-    // 且维度卸载无清理路径（无界增长）。改为 record 键并按维度在 unloadLevel 清理。
+    // P1-2锛氱啍鏂〃閿繀椤诲惈缁村害鈥斺€斿師閿粎銆屽潗鏍?闈€嶏紝璺ㄧ淮搴﹀悓鍧愭爣浼氫簰鐩歌鐔旀柇 60t锛?
+    // 涓旂淮搴﹀嵏杞芥棤娓呯悊璺緞锛堟棤鐣屽闀匡級銆傛敼涓?record 閿苟鎸夌淮搴﹀湪 unloadLevel 娓呯悊銆?
     private record ConnKey(ResourceKey<Level> dim, long pos, int face) {}
     private static final Map<ConnKey, Long> CONN_COOLDOWN = new ConcurrentHashMap<>();
     private static final long CONN_COOLDOWN_TICKS = 60L;
@@ -380,11 +380,11 @@ public final class PipeTransferHandler {
     private static void tripConn(Level level, Connection c) {
         CONN_COOLDOWN.put(new ConnKey(level.dimension(), c.containerPos().asLong(), c.side().get3DDataValue()),
                 level.getGameTime() + CONN_COOLDOWN_TICKS);
-        ModLog.LOGGER.debug("[GL] conn {} {} tripped — isolated for {} ticks",
+        ModLog.LOGGER.debug("[GL] conn {} {} tripped 鈥?isolated for {} ticks",
                 c.containerPos(), c.side(), CONN_COOLDOWN_TICKS);
     }
 
-    /** 结构变更（bumpStructure）时清理已消失位置的熔断记录，防长期运行累积。 */
+    /** 缁撴瀯鍙樻洿锛坆umpStructure锛夋椂娓呯悊宸叉秷澶变綅缃殑鐔旀柇璁板綍锛岄槻闀挎湡杩愯绱Н銆?*/
     private static void pruneConnGuard(ResourceKey<Level> dim, BlockPos pos) {
         for (Direction dir : Direction.values()) {
             ConnKey key = new ConnKey(dim, pos.relative(dir).asLong(), dir.get3DDataValue());
@@ -392,25 +392,25 @@ public final class PipeTransferHandler {
         }
     }
 
-    /** P0-3：目标容量缓存（itemCapMap 等）的 TTL——每 40t 全量失效一次，校正机器自身消耗导致的漂移。 */
+    /** P0-3锛氱洰鏍囧閲忕紦瀛橈紙itemCapMap 绛夛級鐨?TTL鈥斺€旀瘡 40t 鍏ㄩ噺澶辨晥涓€娆★紝鏍℃鏈哄櫒鑷韩娑堣€楀鑷寸殑婕傜Щ銆?*/
     private static final long ITEM_CAP_TTL_TICKS = 40;
-    /** P0-4：非饱和/BLOCKED 缓存的短 TTL——机器消耗腾出空位后 200ms 内重探感知，消除断料窗口。 */
+    /** P0-4锛氶潪楗卞拰/BLOCKED 缂撳瓨鐨勭煭 TTL鈥斺€旀満鍣ㄦ秷鑰楄吘鍑虹┖浣嶅悗 200ms 鍐呴噸鎺㈡劅鐭ワ紝娑堥櫎鏂枡绐楀彛銆?*/
     private static final long ITEM_CAP_SHORT_TTL_TICKS = 4;
 
     private static boolean runNetworkPass(Level level, BlockPos rootPos, CachedNetwork net) {
         NetworkGraph graph = net.graph;
-        // 空转休眠（2026-11-15）：pass 计数（退避按 pass 计，不按 tick）
+        // 绌鸿浆浼戠湢锛?026-11-15锛夛細pass 璁℃暟锛堥€€閬挎寜 pass 璁★紝涓嶆寜 tick锛?
         net.passCounter++;
         Pass pass = new Pass(level, net);
-        // 槽级续跑游标（槽位饥饿修复）：把上一 pass 的断点交给 Pass，本 pass 结束后写回。
+        // 妲界骇缁窇娓告爣锛堟Ы浣嶉ゥ楗夸慨澶嶏級锛氭妸涓婁竴 pass 鐨勬柇鐐逛氦缁?Pass锛屾湰 pass 缁撴潫鍚庡啓鍥炪€?
         pass.slotCursor = net.nextSlot;
-        // P-4 → 时间预算改造：数量预算（pipePassBudget）已移除，改为硬编码时间预算。
-        // 语义：每 pass 最多跑 PASS_TIME_BUDGET_NS（4ms），超时则剩余源顺延下一 pass。
-        // 为什么用时间而非数量：A+C+聚合 handler 修复后，单次搬运量已由「目标真实空位」决定，
-        // 数量预算失去防失真作用，只剩「防 TPS 尖峰」一个用途——时间维度才是正确度量。
+        // P-4 鈫?鏃堕棿棰勭畻鏀归€狅細鏁伴噺棰勭畻锛坧ipePassBudget锛夊凡绉婚櫎锛屾敼涓虹‖缂栫爜鏃堕棿棰勭畻銆?
+        // 璇箟锛氭瘡 pass 鏈€澶氳窇 PASS_TIME_BUDGET_NS锛?ms锛夛紝瓒呮椂鍒欏墿浣欐簮椤哄欢涓嬩竴 pass銆?
+        // 涓轰粈涔堢敤鏃堕棿鑰岄潪鏁伴噺锛欰+C+鑱氬悎 handler 淇鍚庯紝鍗曟鎼繍閲忓凡鐢便€岀洰鏍囩湡瀹炵┖浣嶃€嶅喅瀹氾紝
+        // 鏁伴噺棰勭畻澶卞幓闃插け鐪熶綔鐢紝鍙墿銆岄槻 TPS 灏栧嘲銆嶄竴涓敤閫斺€斺€旀椂闂寸淮搴︽墠鏄纭害閲忋€?
         final long deadline = System.nanoTime() + PASS_TIME_BUDGET_NS;
-        // P0-3：caps 缓存 TTL 失效（三资源统一）——跨 pass 保留 + EXECUTE 增量修正下，
-        // 仅机器自身 tick 消耗导致的漂移需要周期性校正（40t 一次，均摊可忽略）。
+        // P0-3锛歝aps 缂撳瓨 TTL 澶辨晥锛堜笁璧勬簮缁熶竴锛夆€斺€旇法 pass 淇濈暀 + EXECUTE 澧為噺淇涓嬶紝
+        // 浠呮満鍣ㄨ嚜韬?tick 娑堣€楀鑷寸殑婕傜Щ闇€瑕佸懆鏈熸€ф牎姝ｏ紙40t 涓€娆★紝鍧囨憡鍙拷鐣ワ級銆?
         long capNow = level.getGameTime();
         if (capNow - net.itemCapStamp >= ITEM_CAP_TTL_TICKS) {
             net.itemCapMap.clear();
@@ -424,19 +424,19 @@ public final class PipeTransferHandler {
             net.chemCapMap.clear();
             net.chemCapStamp = capNow;
         }
-        // 每 pass 源数上限（保留）：保证多源轮转公平性，与时间预算正交。
+        // 姣?pass 婧愭暟涓婇檺锛堜繚鐣欙級锛氫繚璇佸婧愯疆杞叕骞虫€э紝涓庢椂闂撮绠楁浜ゃ€?
         final int budgetSources = passSources;
         int startedAt = Math.floorMod(net.rrResume, Math.max(1, graph.sources.length));
         boolean moved = false;
         int ran = 0;
         for (int i = 0; i < graph.sources.length && ran < budgetSources; i++) {
             if (System.nanoTime() > deadline) {
-                break; // 时间预算耗尽：剩余源顺延下一 pass（rrResume 游标继续）
+                break; // 鏃堕棿棰勭畻鑰楀敖锛氬墿浣欐簮椤哄欢涓嬩竴 pass锛坮rResume 娓告爣缁х画锛?
             }
             int pi = (startedAt + i) % graph.sources.length;
             SourcePlan plan = graph.sources[pi];
-            // 步骤 4.2（X17）：异常隔离——每个源独立 try/catch(Throwable 非 Error)，
-            // 单源抛异常 trip 熔断后继续下一源；Error（OOM/StackOverflow）照常抛出。
+            // 姝ラ 4.2锛圶17锛夛細寮傚父闅旂鈥斺€旀瘡涓簮鐙珛 try/catch(Throwable 闈?Error)锛?
+            // 鍗曟簮鎶涘紓甯?trip 鐔旀柇鍚庣户缁笅涓€婧愶紱Error锛圤OM/StackOverflow锛夌収甯告姏鍑恒€?
             try {
                 BlockPos at = graph.nodes.get(plan.nodeIdx());
                 if (!level.isLoaded(at)) {
@@ -457,17 +457,17 @@ public final class PipeTransferHandler {
                         plan.conn().containerPos(), plan.conn().side(), t);
             }
         }
-        // 续跑游标：时间预算截断时下一 pass 从断点继续（对齐 rr 轮转语义）。
+        // 缁窇娓告爣锛氭椂闂撮绠楁埅鏂椂涓嬩竴 pass 浠庢柇鐐圭户缁紙瀵归綈 rr 杞浆璇箟锛夈€?
         net.rrResume = (startedAt + ran) % Math.max(1, graph.sources.length);
-        // 槽级续跑游标（槽位饥饿修复）：记录本 pass 停在哪个槽，下一 pass 从那里继续。
+        // 妲界骇缁窇娓告爣锛堟Ы浣嶉ゥ楗夸慨澶嶏級锛氳褰曟湰 pass 鍋滃湪鍝釜妲斤紝涓嬩竴 pass 浠庨偅閲岀户缁€?
         net.nextSlot = pass.slotCursor;
-        // 步骤 4.3（X18）：moved 改净变化判定——extract 失败回源时（insertItem 回灌）
-        // "extracted 非空"不代表净移动；Pass 记录 netMoved（插入成功且非回灌）才推进空闲退避。
+        // 姝ラ 4.3锛圶18锛夛細moved 鏀瑰噣鍙樺寲鍒ゅ畾鈥斺€攅xtract 澶辫触鍥炴簮鏃讹紙insertItem 鍥炵亴锛?
+        // "extracted 闈炵┖"涓嶄唬琛ㄥ噣绉诲姩锛汸ass 璁板綍 netMoved锛堟彃鍏ユ垚鍔熶笖闈炲洖鐏岋級鎵嶆帹杩涚┖闂查€€閬裤€?
         moved |= pass.netMoved;
-        // 时间预算改造：超时也视为「繁忙」（不进入空闲退避），避免把大网络误判为无负载。
+        // 鏃堕棿棰勭畻鏀归€狅細瓒呮椂涔熻涓恒€岀箒蹇欍€嶏紙涓嶈繘鍏ョ┖闂查€€閬匡級锛岄伩鍏嶆妸澶х綉缁滆鍒や负鏃犺礋杞姐€?
         boolean timedOut = System.nanoTime() > deadline;
-        // 吞吐调参（2026-11-15）：忙碌间隔改为可配置的 activeInterval（默认 4t，1t=激进）。
-        // 空转退避仍保留（40t 上限），避免无负载网络空转浪费 CPU。
+        // 鍚炲悙璋冨弬锛?026-11-15锛夛細蹇欑闂撮殧鏀逛负鍙厤缃殑 activeInterval锛堥粯璁?4t锛?t=婵€杩涳級銆?
+        // 绌鸿浆閫€閬夸粛淇濈暀锛?0t 涓婇檺锛夛紝閬垮厤鏃犺礋杞界綉缁滅┖杞氮璐?CPU銆?
         net.idleWait = (moved || timedOut) ? activeInterval : Math.min(40, net.idleWait + 8);
         net.nextRun = level.getGameTime() + net.idleWait;
         return moved;
@@ -517,9 +517,9 @@ public final class PipeTransferHandler {
                     continue;
                 }
                 BlockPos next = pos.relative(dir);
-                // 步骤 4.1（X16）→ 问题3（P-3/决策 A）：未加载区块严禁探测——getBlockState/
-                // getBlockEntity 会同步加载，大管网跨 chunk 边界逐 tick 同步加载是 TPS 尖峰根因。
-                // 未加载邻居不入图不建 conn；登记到重试簿，等区块加载事件触发自愈 bump。
+                // 姝ラ 4.1锛圶16锛夆啋 闂3锛圥-3/鍐崇瓥 A锛夛細鏈姞杞藉尯鍧椾弗绂佹帰娴嬧€斺€攇etBlockState/
+                // getBlockEntity 浼氬悓姝ュ姞杞斤紝澶х缃戣法 chunk 杈圭晫閫?tick 鍚屾鍔犺浇鏄?TPS 灏栧嘲鏍瑰洜銆?
+                // 鏈姞杞介偦灞呬笉鍏ュ浘涓嶅缓 conn锛涚櫥璁板埌閲嶈瘯绨匡紝绛夊尯鍧楀姞杞戒簨浠惰Е鍙戣嚜鎰?bump銆?
                 if (!level.isLoaded(next)) {
                     noteUnloadedBoundary(level, rootPos, next);
                     continue;
@@ -556,10 +556,10 @@ public final class PipeTransferHandler {
             if (!c.extract) {
                 continue;
             }
-            // 候选目标：其它抽取源连接中，容器位置不同的
-            // 问题4（P-4/决策 B）：目标集合是否排除 extract==true 连接改为配置开关
-            // pipeBidirectional——true=旧玩法双向对抽（A↔B 互倒，v1.0.3 行为）；
-            // false=strict 单向（X24「只出不进」，防对抽倒腾）。容器位置去重两档通用。
+            // 鍊欓€夌洰鏍囷細鍏跺畠鎶藉彇婧愯繛鎺ヤ腑锛屽鍣ㄤ綅缃笉鍚岀殑
+            // 闂4锛圥-4/鍐崇瓥 B锛夛細鐩爣闆嗗悎鏄惁鎺掗櫎 extract==true 杩炴帴鏀逛负閰嶇疆寮€鍏?
+            // pipeBidirectional鈥斺€攖rue=鏃х帺娉曞弻鍚戝鎶斤紙A鈫擝 浜掑€掞紝v1.0.3 琛屼负锛夛紱
+            // false=strict 鍗曞悜锛圶24銆屽彧鍑轰笉杩涖€嶏紝闃插鎶藉€掕吘锛夈€傚鍣ㄤ綅缃幓閲嶄袱妗ｉ€氱敤銆?
             int[] base = new int[connCount];
             int baseCount = 0;
             for (int cj = 0; cj < connCount; cj++) {
@@ -628,11 +628,11 @@ public final class PipeTransferHandler {
         }
     }
 
-    // ---- 图 / 计划 / 缓存对象 ----
+    // ---- 鍥?/ 璁″垝 / 缂撳瓨瀵硅薄 ----
 
     /**
-     * P0-3：容量缓存 key（从 Pass 内部提升到外层）——CachedNetwork 与 Pass 都要引用。
-     * ItemKey 手写 equals/hashCode（组件 patch 用 Objects.equals 比较，保证同物品同组件命中）。
+     * P0-3锛氬閲忕紦瀛?key锛堜粠 Pass 鍐呴儴鎻愬崌鍒板灞傦級鈥斺€擟achedNetwork 涓?Pass 閮借寮曠敤銆?
+     * ItemKey 鎵嬪啓 equals/hashCode锛堢粍浠?patch 鐢?Objects.equals 姣旇緝锛屼繚璇佸悓鐗╁搧鍚岀粍浠跺懡涓級銆?
      */
     record ItemKey(Item item, Object patch) {
         @Override
@@ -663,63 +663,63 @@ public final class PipeTransferHandler {
         final long[] memberKeys;
         long nextRun;
         int idleWait = 4;
-        /** 步骤 4.3：pass 预算续跑游标（下一 pass 起始源下标）。 */
+        /** 姝ラ 4.3锛歱ass 棰勭畻缁窇娓告爣锛堜笅涓€ pass 璧峰婧愪笅鏍囷級銆?*/
         int rrResume;
         /**
-         * 槽级续跑游标：下一 pass 从「源容器的第几个槽」开始遍历。
+         * 妲界骇缁窇娓告爣锛氫笅涓€ pass 浠庛€屾簮瀹瑰櫒鐨勭鍑犱釜妲姐€嶅紑濮嬮亶鍘嗐€?
          * <p>
-         * 背景（2026-11-13 槽位饥饿修复）：抽取侧 src 可能是聚合 handler（路由器，
-         * {@code getSlots()}=下游机器数，257 台时=257 槽），而时间预算的 break 在槽循环内。
-         * 若每次 pass 都从 slot 0 开始，4ms 只够处理前几个槽，
-         * <b>后面的槽永远轮不到 → 那些机器的产物永久堆积</b>。
+         * 鑳屾櫙锛?026-11-13 妲戒綅楗ラタ淇锛夛細鎶藉彇渚?src 鍙兘鏄仛鍚?handler锛堣矾鐢卞櫒锛?
+         * {@code getSlots()}=涓嬫父鏈哄櫒鏁帮紝257 鍙版椂=257 妲斤級锛岃€屾椂闂撮绠楃殑 break 鍦ㄦЫ寰幆鍐呫€?
+         * 鑻ユ瘡娆?pass 閮戒粠 slot 0 寮€濮嬶紝4ms 鍙澶勭悊鍓嶅嚑涓Ы锛?
+         * <b>鍚庨潰鐨勬Ы姘歌繙杞笉鍒?鈫?閭ｄ簺鏈哄櫒鐨勪骇鐗╂案涔呭爢绉?/b>銆?
          * <p>
-         * 此游标记录断点，让下一 pass 从断点继续，环形覆盖所有槽。
-         * 与源级 {@link #rrResume} 同构。
+         * 姝ゆ父鏍囪褰曟柇鐐癸紝璁╀笅涓€ pass 浠庢柇鐐圭户缁紝鐜舰瑕嗙洊鎵€鏈夋Ы銆?
+         * 涓庢簮绾?{@link #rrResume} 鍚屾瀯銆?
          */
         int nextSlot;
         /**
-         * P0-3：目标容量探测缓存（跨 pass 保留）——按物品 key 缓存各目标 handler 的可收量。
+         * P0-3锛氱洰鏍囧閲忔帰娴嬬紦瀛橈紙璺?pass 淇濈暀锛夆€斺€旀寜鐗╁搧 key 缂撳瓨鍚勭洰鏍?handler 鐨勫彲鏀堕噺銆?
          * <p>
-         * 背景（2026-11-14 分段计时归因）：供应 pass 的 probe 段 ≈7.3ms = 256 台×27 槽的
-         * 6912 次跨 mod SIMULATE 调用。此前 caps 缓存在 Pass 实例上（每 pass 新建 → 每 pass
-         * 全量重探）。迁移到网络级后跨 pass 复用，probe 段仅 TTL 到期时发生一次。
+         * 鑳屾櫙锛?026-11-14 鍒嗘璁℃椂褰掑洜锛夛細渚涘簲 pass 鐨?probe 娈?鈮?.3ms = 256 鍙懊?7 妲界殑
+         * 6912 娆¤法 mod SIMULATE 璋冪敤銆傛鍓?caps 缂撳瓨鍦?Pass 瀹炰緥涓婏紙姣?pass 鏂板缓 鈫?姣?pass
+         * 鍏ㄩ噺閲嶆帰锛夈€傝縼绉诲埌缃戠粶绾у悗璺?pass 澶嶇敤锛宲robe 娈典粎 TTL 鍒版湡鏃跺彂鐢熶竴娆°€?
          * <p>
-         * 失效策略：①EXECUTE 实际插入后按 inserted 增量扣减（占用容量同步反映）；
-         * ②TTL 40t 全量失效一次（机器自身 tick 消耗 GL 无法感知，漂移只会偏小 → 少抽，不超发）；
-         * ③{@code ICapabilityInvalidationListener}（CapabilityCache 层）覆盖方块能力变化。
+         * 澶辨晥绛栫暐锛氣憼EXECUTE 瀹為檯鎻掑叆鍚庢寜 inserted 澧為噺鎵ｅ噺锛堝崰鐢ㄥ閲忓悓姝ュ弽鏄狅級锛?
+         * 鈶TL 40t 鍏ㄩ噺澶辨晥涓€娆★紙鏈哄櫒鑷韩 tick 娑堣€?GL 鏃犳硶鎰熺煡锛屾紓绉诲彧浼氬亸灏?鈫?灏戞娊锛屼笉瓒呭彂锛夛紱
+         * 鈶@code ICapabilityInvalidationListener}锛圕apabilityCache 灞傦級瑕嗙洊鏂瑰潡鑳藉姏鍙樺寲銆?
          */
         final Map<ItemKey, long[]> itemCapMap = new HashMap<>();
-        /** P0-4：caps[ci] 的探测写入时间（与 itemCapMap 平行同 key）——非饱和小值的短 TTL 失效判定用。 */
+        /** P0-4锛歝aps[ci] 鐨勬帰娴嬪啓鍏ユ椂闂达紙涓?itemCapMap 骞宠鍚?key锛夆€斺€旈潪楗卞拰灏忓€肩殑鐭?TTL 澶辨晥鍒ゅ畾鐢ㄣ€?*/
         final Map<ItemKey, long[]> itemCapProbeTick = new HashMap<>();
-        // P1-1：哨兵必须是 0 而非 Long.MIN_VALUE——判定式为 capNow - stamp >= TTL，
-        // Long.MIN_VALUE 会让 capNow - stamp 溢出成负数 → 40t 周期校正永不触发。
-        // gameTime 从 0 单调递增，取 0 则首个 pass 必然触发清空，且无溢出风险。
+        // P1-1锛氬摠鍏靛繀椤绘槸 0 鑰岄潪 Long.MIN_VALUE鈥斺€斿垽瀹氬紡涓?capNow - stamp >= TTL锛?
+        // Long.MIN_VALUE 浼氳 capNow - stamp 婧㈠嚭鎴愯礋鏁?鈫?40t 鍛ㄦ湡鏍℃姘镐笉瑙﹀彂銆?
+        // gameTime 浠?0 鍗曡皟閫掑锛屽彇 0 鍒欓涓?pass 蹇呯劧瑙﹀彂娓呯┖锛屼笖鏃犳孩鍑洪闄┿€?
         long itemCapStamp = 0L;
         final Map<FluidKey, long[]> fluidCapMap = new HashMap<>();
         long fluidCapStamp = 0L;
         final Map<ChemicalKey, long[]> chemCapMap = new HashMap<>();
         long chemCapStamp = 0L;
 
-        // ═══════════════════════════════════════════════════════════════════
-        // 空转休眠（2026-11-15）：按【pass】计数的线性退避。
+        // 鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺?
+        // 绌鸿浆浼戠湢锛?026-11-15锛夛細鎸夈€恜ass銆戣鏁扮殑绾挎€ч€€閬裤€?
         //
-        // 为什么用 pass 而非 tick：pass 间隔 4~40t 不均（idleWait 递增），
-        // 同样「20t」在不同状态下实际休眠的 pass 数差 5 倍 → tick 计时不可控。
-        // pass 是该层自己的执行节拍，用它计时才精确。
+        // 涓轰粈涔堢敤 pass 鑰岄潪 tick锛歱ass 闂撮殧 4~40t 涓嶅潎锛坕dleWait 閫掑锛夛紝
+        // 鍚屾牱銆?0t銆嶅湪涓嶅悓鐘舵€佷笅瀹為檯浼戠湢鐨?pass 鏁板樊 5 鍊?鈫?tick 璁℃椂涓嶅彲鎺с€?
+        // pass 鏄灞傝嚜宸辩殑鎵ц鑺傛媿锛岀敤瀹冭鏃舵墠绮剧‘銆?
         //
-        // 规则：连续 3 次失败 → 进档 1（休眠 1 pass）；休眠后仍失败 → 档+1；
-        //      封顶 10 档（10 pass）；任意一次成功 → 完全重置。
+        // 瑙勫垯锛氳繛缁?3 娆″け璐?鈫?杩涙。 1锛堜紤鐪?1 pass锛夛紱浼戠湢鍚庝粛澶辫触 鈫?妗?1锛?
+        //      灏侀《 10 妗ｏ紙10 pass锛夛紱浠绘剰涓€娆℃垚鍔?鈫?瀹屽叏閲嶇疆銆?
         //
-        // 为什么不加时间上限：需同时达成「pass 间隔 40t」和「退避 10 档」，
-        // 两者同时成立意味着整个网络长时间无运输需求 —— 此时延迟无害。
-        // ═══════════════════════════════════════════════════════════════════
-        /** 连续失败次数（按 conn ci）。 */
+        // 涓轰粈涔堜笉鍔犳椂闂翠笂闄愶細闇€鍚屾椂杈炬垚銆宲ass 闂撮殧 40t銆嶅拰銆岄€€閬?10 妗ｃ€嶏紝
+        // 涓よ€呭悓鏃舵垚绔嬫剰鍛崇潃鏁翠釜缃戠粶闀挎椂闂存棤杩愯緭闇€姹?鈥斺€?姝ゆ椂寤惰繜鏃犲銆?
+        // 鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺?
+        /** 杩炵画澶辫触娆℃暟锛堟寜 conn ci锛夈€?*/
         final int[] idleFailCount;
-        /** 当前退避档（0=正常，最大 IDLE_MAX_BACKOFF）。 */
+        /** 褰撳墠閫€閬挎。锛?=姝ｅ父锛屾渶澶?IDLE_MAX_BACKOFF锛夈€?*/
         final int[] idleLevel;
-        /** 休眠到第几个 pass。 */
+        /** 浼戠湢鍒扮鍑犱釜 pass銆?*/
         final long[] idleRetryPass;
-        /** 全局 pass 计数（每 pass 起点 ++）。 */
+        /** 鍏ㄥ眬 pass 璁℃暟锛堟瘡 pass 璧风偣 ++锛夈€?*/
         long passCounter;
 
         CachedNetwork(NetworkGraph graph) {
@@ -732,31 +732,31 @@ public final class PipeTransferHandler {
         }
     }
 
-    /** 首次进入休眠的连续失败阈值。 */
+    /** 棣栨杩涘叆浼戠湢鐨勮繛缁け璐ラ槇鍊笺€?*/
     private static final int IDLE_THRESHOLD = 3;
-    /** 最大退避档（= 最多休眠的 pass 数）。 */
+    /** 鏈€澶ч€€閬挎。锛? 鏈€澶氫紤鐪犵殑 pass 鏁帮級銆?*/
     private static final int IDLE_MAX_BACKOFF = 10;
 
-    /** 该连接当前是否处于休眠中（应跳过）。 */
+    /** 璇ヨ繛鎺ュ綋鍓嶆槸鍚﹀浜庝紤鐪犱腑锛堝簲璺宠繃锛夈€?*/
     private static boolean isIdleSleeping(CachedNetwork net, int ci) {
         return ci >= 0 && ci < net.idleLevel.length && net.passCounter < net.idleRetryPass[ci];
     }
 
-    /** 更新某连接的空转休眠状态。 */
+    /** 鏇存柊鏌愯繛鎺ョ殑绌鸿浆浼戠湢鐘舵€併€?*/
     private static void updateIdle(CachedNetwork net, int ci, boolean success) {
         if (ci < 0 || ci >= net.idleLevel.length) {
             return;
         }
         if (success) {
-            net.idleFailCount[ci] = 0;                 // 成功 → 完全重置
+            net.idleFailCount[ci] = 0;                 // 鎴愬姛 鈫?瀹屽叏閲嶇疆
             net.idleLevel[ci] = 0;
             net.idleRetryPass[ci] = 0L;
             return;
         }
         net.idleFailCount[ci]++;
         boolean trigger = (net.idleLevel[ci] == 0)
-                ? (net.idleFailCount[ci] >= IDLE_THRESHOLD)   // 首次：连续 3 次
-                : true;                                       // 已在退避：失败即升档
+                ? (net.idleFailCount[ci] >= IDLE_THRESHOLD)   // 棣栨锛氳繛缁?3 娆?
+                : true;                                       // 宸插湪閫€閬匡細澶辫触鍗冲崌妗?
         if (trigger) {
             net.idleLevel[ci] = Math.min(net.idleLevel[ci] + 1, IDLE_MAX_BACKOFF);
             net.idleRetryPass[ci] = net.passCounter + net.idleLevel[ci];
@@ -780,38 +780,38 @@ public final class PipeTransferHandler {
         }
     }
 
-    // ---- 每轮传输 Pass ----
+    // ---- 姣忚疆浼犺緭 Pass ----
 
     static final class Pass {
         final Level level;
         final NetworkGraph graph;
         final long[] accept;
         final int[] active;
-        /** 步骤 4.3（X18）：净移动标志——仅"插入成功"才置位（extract 失败回源不算）。 */
+        /** 姝ラ 4.3锛圶18锛夛細鍑€绉诲姩鏍囧織鈥斺€斾粎"鎻掑叆鎴愬姛"鎵嶇疆浣嶏紙extract 澶辫触鍥炴簮涓嶇畻锛夈€?*/
         boolean netMoved;
         /**
-         * 时间预算改造：本 pass 的截止时刻（{@link System#nanoTime()} 基准）。
+         * 鏃堕棿棰勭畻鏀归€狅細鏈?pass 鐨勬埅姝㈡椂鍒伙紙{@link System#nanoTime()} 鍩哄噯锛夈€?
          * <p>
-         * 替代原 {@code itemBudget}（数量预算）。各 transferXxx 的槽/tank 循环开头检查
-         * {@code System.nanoTime() > deadline} 即跳出，剩余部分顺延下一 pass。
-         * 不再需要「流体 mB/1000、化学按消耗量折算」这类单位换算。
+         * 鏇夸唬鍘?{@code itemBudget}锛堟暟閲忛绠楋級銆傚悇 transferXxx 鐨勬Ы/tank 寰幆寮€澶存鏌?
+         * {@code System.nanoTime() > deadline} 鍗宠烦鍑猴紝鍓╀綑閮ㄥ垎椤哄欢涓嬩竴 pass銆?
+         * 涓嶅啀闇€瑕併€屾祦浣?mB/1000銆佸寲瀛︽寜娑堣€楅噺鎶樼畻銆嶈繖绫诲崟浣嶆崲绠椼€?
          */
         final long deadline;
-        /** 本 pass 起始时刻（用于统计耗时 elapsed）。 */
+        /** 鏈?pass 璧峰鏃跺埢锛堢敤浜庣粺璁¤€楁椂 elapsed锛夈€?*/
         final long startedAt;
-        // t3 守恒修复：pass 级对账计数（extracted = inserted + returned + parked + 账目净变化），
-        // transferXxx 结束时打一条 debug，供实测定位"物品去哪了"。
+        // t3 瀹堟亽淇锛歱ass 绾у璐﹁鏁帮紙extracted = inserted + returned + parked + 璐︾洰鍑€鍙樺寲锛夛紝
+        // transferXxx 缁撴潫鏃舵墦涓€鏉?debug锛屼緵瀹炴祴瀹氫綅"鐗╁搧鍘诲摢浜?銆?
         long statItemExtracted;
         long statItemInserted;
         long statItemReturned;
         long statItemParked;
-        // 分段计时（P0 归因）：probe=SIMULATE 探测 / extract=EXECUTE 抽源 / insert=EXECUTE 塞目标。
-        // pass 汇总日志按 debug 级输出三段占比，定位「抽源 vs 塞目标」哪段占大头。
+        // 鍒嗘璁℃椂锛圥0 褰掑洜锛夛細probe=SIMULATE 鎺㈡祴 / extract=EXECUTE 鎶芥簮 / insert=EXECUTE 濉炵洰鏍囥€?
+        // pass 姹囨€绘棩蹇楁寜 debug 绾ц緭鍑轰笁娈靛崰姣旓紝瀹氫綅銆屾娊婧?vs 濉炵洰鏍囥€嶅摢娈靛崰澶уご銆?
         long probeNanos;
         long extractNanos;
         long insertNanos;
-        // P0-3 补全：srcScan=源槽循环的 getStackInSlot+filter 扫描（过载 ME 接口第三方成本）；
-        // parked=挂账补投耗时。补全后 pass 全部耗时都有归属。
+        // P0-3 琛ュ叏锛歴rcScan=婧愭Ы寰幆鐨?getStackInSlot+filter 鎵弿锛堣繃杞?ME 鎺ュ彛绗笁鏂规垚鏈級锛?
+        // parked=鎸傝处琛ユ姇鑰楁椂銆傝ˉ鍏ㄥ悗 pass 鍏ㄩ儴鑰楁椂閮芥湁褰掑睘銆?
         long srcScanNanos;
         long parkedNanos;
         long statFluidDrained;
@@ -836,8 +836,8 @@ public final class PipeTransferHandler {
             this.level = level;
             this.net = net;
             this.graph = net.graph;
-            // P0-3：caps 缓存迁移到网络级（net 持有，跨 pass 复用）——
-            // Pass 保留引用别名，写入与 TTL 失效都直接作用于 net 的 map。
+            // P0-3锛歝aps 缂撳瓨杩佺Щ鍒扮綉缁滅骇锛坣et 鎸佹湁锛岃法 pass 澶嶇敤锛夆€斺€?
+            // Pass 淇濈暀寮曠敤鍒悕锛屽啓鍏ヤ笌 TTL 澶辨晥閮界洿鎺ヤ綔鐢ㄤ簬 net 鐨?map銆?
             this.itemCapMap = net.itemCapMap;
             this.itemCapProbeTick = net.itemCapProbeTick;
             this.fluidCapMap = net.fluidCapMap;
@@ -845,29 +845,29 @@ public final class PipeTransferHandler {
             int n = graph.conns.size();
             this.accept = new long[n];
             this.active = new int[n];
-            // 时间预算改造：pass 级 deadline（各 transferXxx 的循环开头检查）。
+            // 鏃堕棿棰勭畻鏀归€狅細pass 绾?deadline锛堝悇 transferXxx 鐨勫惊鐜紑澶存鏌ワ級銆?
             this.startedAt = System.nanoTime();
             this.deadline = this.startedAt + PASS_TIME_BUDGET_NS;
         }
 
         /**
-         * 目标 handler 槽数缓存（按 connection index）。
+         * 鐩爣 handler 妲芥暟缂撳瓨锛堟寜 connection index锛夈€?
          * <p>
-         * 性能动机（2026-11-13 实测）：单源耗时 4~6ms，其中大头是
-         * {@code insertInto} 每次调用都执行 {@code handler.getSlots()}——
-         * Mek 的 {@code IMekanismInventory.getSlots()} <b>每次调用都 new ArrayList + addAll</b>。
-         * 单源 27 槽 × 69 目标 × 2 次（探测+执行）= 3726 次重建。
+         * 鎬ц兘鍔ㄦ満锛?026-11-13 瀹炴祴锛夛細鍗曟簮鑰楁椂 4~6ms锛屽叾涓ぇ澶存槸
+         * {@code insertInto} 姣忔璋冪敤閮芥墽琛?{@code handler.getSlots()}鈥斺€?
+         * Mek 鐨?{@code IMekanismInventory.getSlots()} <b>姣忔璋冪敤閮?new ArrayList + addAll</b>銆?
+         * 鍗曟簮 27 妲?脳 69 鐩爣 脳 2 娆★紙鎺㈡祴+鎵ц锛? 3726 娆￠噸寤恒€?
          * <p>
-         * 缓存后每 pass 每目标只取一次（69 次），降约 98%。
+         * 缂撳瓨鍚庢瘡 pass 姣忕洰鏍囧彧鍙栦竴娆★紙69 娆★級锛岄檷绾?98%銆?
          * <p>
-         * 安全性：pass 生命周期仅数毫秒，Mek 机器槽数在此期间不变
-         *（多方块成形/碎裂不会在毫秒内反复）；且 {@code caps[ci]=0} 失效机制
-         * 已保证「插入后重探」，槽数变化最坏情况是本次插入少塞，下一 pass 自然修正。
+         * 瀹夊叏鎬э細pass 鐢熷懡鍛ㄦ湡浠呮暟姣锛孧ek 鏈哄櫒妲芥暟鍦ㄦ鏈熼棿涓嶅彉
+         *锛堝鏂瑰潡鎴愬舰/纰庤涓嶄細鍦ㄦ绉掑唴鍙嶅锛夛紱涓?{@code caps[ci]=0} 澶辨晥鏈哄埗
+         * 宸蹭繚璇併€屾彃鍏ュ悗閲嶆帰銆嶏紝妲芥暟鍙樺寲鏈€鍧忔儏鍐垫槸鏈鎻掑叆灏戝锛屼笅涓€ pass 鑷劧淇銆?
          */
         private int[] handlerSlots;
         private boolean[] handlerSlotsKnown;
 
-        /** 取目标 handler 的槽数（pass 内缓存，首次调用时读取）。 */
+        /** 鍙栫洰鏍?handler 鐨勬Ы鏁帮紙pass 鍐呯紦瀛橈紝棣栨璋冪敤鏃惰鍙栵級銆?*/
         int cachedSlots(int ci, IItemHandler h) {
             if (handlerSlots == null) {
                 int n = graph.conns.size();
@@ -881,7 +881,7 @@ public final class PipeTransferHandler {
             return handlerSlots[ci];
         }
 
-        /** 槽数缓存失效（目标 handler 换了实例时调用，如能力失效后重解析）。 */
+        /** 妲芥暟缂撳瓨澶辨晥锛堢洰鏍?handler 鎹簡瀹炰緥鏃惰皟鐢紝濡傝兘鍔涘け鏁堝悗閲嶈В鏋愶級銆?*/
         void invalidateSlots(int ci) {
             if (handlerSlotsKnown != null) {
                 handlerSlotsKnown[ci] = false;
@@ -889,21 +889,21 @@ public final class PipeTransferHandler {
         }
 
         /**
-         * 槽级续跑游标：下一 pass 应从「源容器的第几个槽」开始遍历。
+         * 妲界骇缁窇娓告爣锛氫笅涓€ pass 搴斾粠銆屾簮瀹瑰櫒鐨勭鍑犱釜妲姐€嶅紑濮嬮亶鍘嗐€?
          * <p>
-         * 槽位饥饿修复（2026-11-13）：抽取侧 src 可能是聚合 handler（路由器，
-         * {@code getSlots()}=下游机器数），时间预算的 break 在槽循环内。
-         * 若每次 pass 都从 slot 0 开始，4ms 只够处理前几个槽，后面的槽永远轮不到
-         * → 那些机器的产物永久堆积。此游标让下一 pass 从断点继续，环形覆盖全部槽。
+         * 妲戒綅楗ラタ淇锛?026-11-13锛夛細鎶藉彇渚?src 鍙兘鏄仛鍚?handler锛堣矾鐢卞櫒锛?
+         * {@code getSlots()}=涓嬫父鏈哄櫒鏁帮級锛屾椂闂撮绠楃殑 break 鍦ㄦЫ寰幆鍐呫€?
+         * 鑻ユ瘡娆?pass 閮戒粠 slot 0 寮€濮嬶紝4ms 鍙澶勭悊鍓嶅嚑涓Ы锛屽悗闈㈢殑妲芥案杩滆疆涓嶅埌
+         * 鈫?閭ｄ簺鏈哄櫒鐨勪骇鐗╂案涔呭爢绉€傛娓告爣璁╀笅涓€ pass 浠庢柇鐐圭户缁紝鐜舰瑕嗙洊鍏ㄩ儴妲姐€?
          */
         int slotCursor;
 
-        /** 本 pass 已耗时（毫秒，保留 1 位小数），供日志观察是否触顶。 */
+        /** 鏈?pass 宸茶€楁椂锛堟绉掞紝淇濈暀 1 浣嶅皬鏁帮級锛屼緵鏃ュ織瑙傚療鏄惁瑙﹂《銆?*/
         double elapsedMs() {
             return (System.nanoTime() - startedAt) / 1_000_000.0;
         }
 
-        /** 时间预算是否已耗尽（各 transferXxx 的槽/tank 循环开头调用）。 */
+        /** 鏃堕棿棰勭畻鏄惁宸茶€楀敖锛堝悇 transferXxx 鐨勬Ы/tank 寰幆寮€澶磋皟鐢級銆?*/
         boolean timedOut() {
             return System.nanoTime() > deadline;
         }
@@ -940,7 +940,7 @@ public final class PipeTransferHandler {
             return itemCapMap.computeIfAbsent(key, k -> new long[graph.conns.size()]);
         }
 
-        /** P0-4：caps 的探测写入时间戳（与 itemCaps 同 key 同尺寸，探测写入时同步更新）。 */
+        /** P0-4锛歝aps 鐨勬帰娴嬪啓鍏ユ椂闂存埑锛堜笌 itemCaps 鍚?key 鍚屽昂瀵革紝鎺㈡祴鍐欏叆鏃跺悓姝ユ洿鏂帮級銆?*/
         long[] itemCapTicks(ItemKey key) {
             return itemCapProbeTick.computeIfAbsent(key, k -> new long[graph.conns.size()]);
         }
@@ -973,7 +973,7 @@ public final class PipeTransferHandler {
         }
 
         boolean transferSource(PipeTileEntity srcTe, SourcePlan plan) {
-            // 时间预算改造：预算耗尽则本源顺延（返回 false，不动 idleWait 判定）。
+            // 鏃堕棿棰勭畻鏀归€狅細棰勭畻鑰楀敖鍒欐湰婧愰『寤讹紙杩斿洖 false锛屼笉鍔?idleWait 鍒ゅ畾锛夈€?
             if (timedOut()) {
                 return false;
             }
@@ -1003,15 +1003,15 @@ public final class PipeTransferHandler {
         }
 
         boolean transferItems(IItemHandler src, BlockPos srcContainerPos, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
-            // 运行日志熔断：挂账超阈值的源暂停抽取，等补投消化（同化学）。
+            // 杩愯鏃ュ織鐔旀柇锛氭寕璐﹁秴闃堝€肩殑婧愭殏鍋滄娊鍙栵紝绛夎ˉ鎶曟秷鍖栵紙鍚屽寲瀛︼級銆?
             if (parkedItemTotal(level.dimension(), srcContainerPos) > PARKED_CIRCUIT_BREAKER) {
                 parkedItemRetry(level, level.dimension(), srcContainerPos, -1);
                 return false;
             }
-            // 按需拉取时序：pass 开头先补投历史挂账——使 SIMULATE 探测反映清账后的真实容量。
-            // caps 探测缓存已迁移到网络级（net.itemCapMap，跨 pass 复用），
-            // TTL 失效统一在 runNetworkPass 处理——本处不再每源清空，消除「每 pass 全量重探 256 台」。
-            // P0-3 补全：补投耗时计入 parked 段（无归属缺口候选之一）。
+            // 鎸夐渶鎷夊彇鏃跺簭锛歱ass 寮€澶村厛琛ユ姇鍘嗗彶鎸傝处鈥斺€斾娇 SIMULATE 鎺㈡祴鍙嶆槧娓呰处鍚庣殑鐪熷疄瀹归噺銆?
+            // caps 鎺㈡祴缂撳瓨宸茶縼绉诲埌缃戠粶绾э紙net.itemCapMap锛岃法 pass 澶嶇敤锛夛紝
+            // TTL 澶辨晥缁熶竴鍦?runNetworkPass 澶勭悊鈥斺€旀湰澶勪笉鍐嶆瘡婧愭竻绌猴紝娑堥櫎銆屾瘡 pass 鍏ㄩ噺閲嶆帰 256 鍙般€嶃€?
+            // P0-3 琛ュ叏锛氳ˉ鎶曡€楁椂璁″叆 parked 娈碉紙鏃犲綊灞炵己鍙ｅ€欓€変箣涓€锛夈€?
             long parkedT0 = System.nanoTime();
             parkedItemRetry(level, level.dimension(), srcContainerPos, -1);
             parkedNanos += System.nanoTime() - parkedT0;
@@ -1026,21 +1026,21 @@ public final class PipeTransferHandler {
             }
             boolean moved = false;
             ResourceKey<Level> dim = level.dimension();
-            // 性能：源容器槽数取一次（Mek 的 getSlots() 每次调用都 new ArrayList）。
-            // 源侧只读不写（抽取在槽循环内按需执行），槽数在 pass 内稳定。
+            // 鎬ц兘锛氭簮瀹瑰櫒妲芥暟鍙栦竴娆★紙Mek 鐨?getSlots() 姣忔璋冪敤閮?new ArrayList锛夈€?
+            // 婧愪晶鍙涓嶅啓锛堟娊鍙栧湪妲藉惊鐜唴鎸夐渶鎵ц锛夛紝妲芥暟鍦?pass 鍐呯ǔ瀹氥€?
             int srcSlots = src.getSlots();
-            // 槽位饥饿修复：环形遍历 + 断点续跑。
-            // 若 srcSlots 变化（如路由器下游机器增减），对游标取模保证合法。
+            // 妲戒綅楗ラタ淇锛氱幆褰㈤亶鍘?+ 鏂偣缁窇銆?
+            // 鑻?srcSlots 鍙樺寲锛堝璺敱鍣ㄤ笅娓告満鍣ㄥ鍑忥級锛屽娓告爣鍙栨ā淇濊瘉鍚堟硶銆?
             int startSlot = srcSlots > 0 ? Math.floorMod(slotCursor, srcSlots) : 0;
             for (int i = 0; i < srcSlots; i++) {
                 int slot = (startSlot + i) % srcSlots;
                 if (timedOut()) {
-                    // 时间预算耗尽：记录断点，下一 pass 从这里继续（而不是回到 slot 0）。
+                    // 鏃堕棿棰勭畻鑰楀敖锛氳褰曟柇鐐癸紝涓嬩竴 pass 浠庤繖閲岀户缁紙鑰屼笉鏄洖鍒?slot 0锛夈€?
                     slotCursor = slot;
                     break;
                 }
-                // P0-3 补全：源槽扫描计时——getStackInSlot 走第三方 handler（过载 ME 接口的
-                // PatternSlotHolder 每次 new ArrayList）。scanT0 必须在 getStackInSlot 之前。
+                // P0-3 琛ュ叏锛氭簮妲芥壂鎻忚鏃垛€斺€攇etStackInSlot 璧扮涓夋柟 handler锛堣繃杞?ME 鎺ュ彛鐨?
+                // PatternSlotHolder 姣忔 new ArrayList锛夈€俿canT0 蹇呴』鍦?getStackInSlot 涔嬪墠銆?
                 long scanT0 = System.nanoTime();
                 ItemStack stack = src.getStackInSlot(slot);
                 boolean matched = !stack.isEmpty() && filter.matchesItem(stack);
@@ -1059,8 +1059,8 @@ public final class PipeTransferHandler {
                     }
                 }
             }
-            // 槽位饥饿修复：若本 pass 完整跑完（未超时 break），游标推进一格——
-            // 下一 pass 从下一个槽开始，避免每次都从同一位置起扫（轮转公平性）。
+            // 妲戒綅楗ラタ淇锛氳嫢鏈?pass 瀹屾暣璺戝畬锛堟湭瓒呮椂 break锛夛紝娓告爣鎺ㄨ繘涓€鏍尖€斺€?
+            // 涓嬩竴 pass 浠庝笅涓€涓Ы寮€濮嬶紝閬垮厤姣忔閮戒粠鍚屼竴浣嶇疆璧锋壂锛堣疆杞叕骞虫€э級銆?
             if (!timedOut() && srcSlots > 0) {
                 slotCursor = (startSlot + 1) % srcSlots;
             }
@@ -1076,7 +1076,7 @@ public final class PipeTransferHandler {
             return moved;
         }
 
-        /** 探测各目标真实可收量并按均分+carry 填充 accept（自 transferItems 拆出，逻辑原样）。返回 totalAccepted。 */
+        /** 鎺㈡祴鍚勭洰鏍囩湡瀹炲彲鏀堕噺骞舵寜鍧囧垎+carry 濉厖 accept锛堣嚜 transferItems 鎷嗗嚭锛岄€昏緫鍘熸牱锛夈€傝繑鍥?totalAccepted銆?*/
         private long probeAndAccept(ItemStack stack, long[] caps, long[] capTicks, long tickNow, long probeNow, int n, int offset) {
                         long remaining = stack.getCount();
                         long totalAccepted = 0L;
@@ -1085,14 +1085,14 @@ public final class PipeTransferHandler {
                         for (int k = 0; k < n && remaining > 0; k++) {
                             int ci = active[(k + offset) % n];
                             long cap = caps[ci];
-                            // 空转休眠（2026-11-15）：该目标连续多次搬不进东西 → 暂时跳过（省探测调用）
+                            // 绌鸿浆浼戠湢锛?026-11-15锛夛細璇ョ洰鏍囪繛缁娆℃惉涓嶈繘涓滆タ 鈫?鏆傛椂璺宠繃锛堢渷鎺㈡祴璋冪敤锛?
                             if (isIdleSleeping(net, ci)) {
                                 continue;
                             }
-                            // P0-4：非饱和短 TTL——caps 只感知塞入占用（EXECUTE 递减），不感知机器
-                            // 加工消耗腾出的空位，缓存值单调递减。缓存值 < 本次探针量（非饱和或已
-                            // 递减）或 BLOCKED 时，4t（200ms）即失效重探，空位恢复后快速感知；
-                            // 饱和值（caps==探针，空位充足）仍走 itemCapMap 的 40t 长缓存。
+                            // P0-4锛氶潪楗卞拰鐭?TTL鈥斺€攃aps 鍙劅鐭ュ鍏ュ崰鐢紙EXECUTE 閫掑噺锛夛紝涓嶆劅鐭ユ満鍣?
+                            // 鍔犲伐娑堣€楄吘鍑虹殑绌轰綅锛岀紦瀛樺€煎崟璋冮€掑噺銆傜紦瀛樺€?< 鏈鎺㈤拡閲忥紙闈為ケ鍜屾垨宸?
+                            // 閫掑噺锛夋垨 BLOCKED 鏃讹紝4t锛?00ms锛夊嵆澶辨晥閲嶆帰锛岀┖浣嶆仮澶嶅悗蹇€熸劅鐭ワ紱
+                            // 楗卞拰鍊硷紙caps==鎺㈤拡锛岀┖浣嶅厖瓒筹級浠嶈蛋 itemCapMap 鐨?40t 闀跨紦瀛樸€?
                             if (cap != 0L && (cap < 0L || cap < probeNow)
                                     && tickNow - capTicks[ci] >= ITEM_CAP_SHORT_TTL_TICKS) {
                                 caps[ci] = 0L;
@@ -1103,8 +1103,8 @@ public final class PipeTransferHandler {
                                 if (handler == null) {
                                     continue;
                                 }
-                                // P2（2026-11-15 架构修正）：移除双值自适应——路由器 SIMULATE
-                                // 已改为 O(1) 容量缓存，探针量大小不再影响成本，无需猜测。
+                                // P2锛?026-11-15 鏋舵瀯淇锛夛細绉婚櫎鍙屽€艰嚜閫傚簲鈥斺€旇矾鐢卞櫒 SIMULATE
+                                // 宸叉敼涓?O(1) 瀹归噺缂撳瓨锛屾帰閽堥噺澶у皬涓嶅啀褰卞搷鎴愭湰锛屾棤闇€鐚滄祴銆?
                                 long probeT0 = System.nanoTime();
                                 cap = probeItem(handler, stack, cachedSlots(ci, handler), probeNow);
                                 probeNanos += System.nanoTime() - probeT0;
@@ -1125,8 +1125,8 @@ public final class PipeTransferHandler {
                             }
                         }
 
-                        // [临时诊断] 打印探测 cap 与分配结果（时间预算改造后不再有 budget 截断）。
-                        // 总闸：debug && pipeDiagLog 同时开启才输出（diagLogOn，applyEngineConfig 刷新）。
+                        // [涓存椂璇婃柇] 鎵撳嵃鎺㈡祴 cap 涓庡垎閰嶇粨鏋滐紙鏃堕棿棰勭畻鏀归€犲悗涓嶅啀鏈?budget 鎴柇锛夈€?
+                        // 鎬婚椄锛歞ebug && pipeDiagLog 鍚屾椂寮€鍚墠杈撳嚭锛坉iagLogOn锛宎pplyEngineConfig 鍒锋柊锛夈€?
                         if (diagLogOn && ModLog.LOGGER.isDebugEnabled()) {
                             StringBuilder sb = new StringBuilder();
                             for (int k = 0; k < n; k++) {
@@ -1139,15 +1139,15 @@ public final class PipeTransferHandler {
             return totalAccepted;
         }
 
-        /** 抽取并按 accept 分发；不足回源、再挂账（自 transferItems 拆出，逻辑原样）。返回本槽是否净移动。 */
+        /** 鎶藉彇骞舵寜 accept 鍒嗗彂锛涗笉瓒冲洖婧愩€佸啀鎸傝处锛堣嚜 transferItems 鎷嗗嚭锛岄€昏緫鍘熸牱锛夈€傝繑鍥炴湰妲芥槸鍚﹀噣绉诲姩銆?*/
         private boolean executeItemTransfer(IItemHandler src, BlockPos srcContainerPos, int slot, ResourceKey<Level> dim, ItemStack stack, long[] caps, long totalAccepted, int n, int offset) {
                         long extractT0 = System.nanoTime();
                         ItemStack extracted = src.extractItem(slot, (int) Math.min(totalAccepted, Integer.MAX_VALUE), false);
                         extractNanos += System.nanoTime() - extractT0;
                         if (!extracted.isEmpty()) {
                             statItemExtracted += extracted.getCount();
-                            // 历史挂账补投已前移至 pass 开头（探测前清容量），此处不再补投——
-                            // 消除「探测后挤占 → EXECUTE 差量 → 残余挂账」的时序循环。
+                            // 鍘嗗彶鎸傝处琛ユ姇宸插墠绉昏嚦 pass 寮€澶达紙鎺㈡祴鍓嶆竻瀹归噺锛夛紝姝ゅ涓嶅啀琛ユ姇鈥斺€?
+                            // 娑堥櫎銆屾帰娴嬪悗鎸ゅ崰 鈫?EXECUTE 宸噺 鈫?娈嬩綑鎸傝处銆嶇殑鏃跺簭寰幆銆?
                             ItemStack moving = extracted;
                             for (int k = 0; k < n && !moving.isEmpty(); k++) {
                                 long want = accept[k];
@@ -1165,30 +1165,30 @@ public final class PipeTransferHandler {
                                         if (inserted > 0) {
                                             moving.shrink(inserted);
                                             statItemInserted += inserted;
-                                            netMoved = true; // 步骤 4.3：仅净插入计移动
-                                            // P0-3：EXECUTE 增量修正（替代 T-F2 全失效）——实际插入占用容量，
-                                            // caps 同步扣减保持跨 pass 精确；机器自身消耗的漂移由 TTL 校正
-                                            //（方向安全：漂移只会偏小 → 少抽，不超发）。
-                                            // 探针口径已统一（probeCap、探针≤源量），递减不再有
-                                            // 历史「几何递减」的口径混乱。
+                                            netMoved = true; // 姝ラ 4.3锛氫粎鍑€鎻掑叆璁＄Щ鍔?
+                                            // P0-3锛欵XECUTE 澧為噺淇锛堟浛浠?T-F2 鍏ㄥけ鏁堬級鈥斺€斿疄闄呮彃鍏ュ崰鐢ㄥ閲忥紝
+                                            // caps 鍚屾鎵ｅ噺淇濇寔璺?pass 绮剧‘锛涙満鍣ㄨ嚜韬秷鑰楃殑婕傜Щ鐢?TTL 鏍℃
+                                            //锛堟柟鍚戝畨鍏細婕傜Щ鍙細鍋忓皬 鈫?灏戞娊锛屼笉瓒呭彂锛夈€?
+                                            // 鎺㈤拡鍙ｅ緞宸茬粺涓€锛坧robeCap銆佹帰閽堚墹婧愰噺锛夛紝閫掑噺涓嶅啀鏈?
+                                            // 鍘嗗彶銆屽嚑浣曢€掑噺銆嶇殑鍙ｅ緞娣蜂贡銆?
                                             caps[ci] = Math.max(0L, caps[ci] - inserted);
                                         }
                                     if (inserted < want) {
-                                            // 真实重探（插入不足 = 目标容量估计偏大）：用满额探针量
-                                            // 拿到真实值。P2：双值自适应已移除（路由器 O(1) 缓存）。
+                                            // 鐪熷疄閲嶆帰锛堟彃鍏ヤ笉瓒?= 鐩爣瀹归噺浼拌鍋忓ぇ锛夛細鐢ㄦ弧棰濇帰閽堥噺
+                                            // 鎷垮埌鐪熷疄鍊笺€侾2锛氬弻鍊艰嚜閫傚簲宸茬Щ闄わ紙璺敱鍣?O(1) 缂撳瓨锛夈€?
                                             long reProbe = probeItem(handler, stack, cachedSlots(ci, handler), probeCap);
                                             caps[ci] = reProbe > 0 ? reProbe : CAP_BLOCKED;
                                         }
-                                    // 空转休眠（2026-11-15）：本次塞入结果决定该目标退避状态
+                                    // 绌鸿浆浼戠湢锛?026-11-15锛夛細鏈濉炲叆缁撴灉鍐冲畾璇ョ洰鏍囬€€閬跨姸鎬?
                                     updateIdle(net, ci, inserted > 0);
                                     }
                                 }
                             }
                             if (!moving.isEmpty()) {
-                                // t3 守恒修复（原缺陷 :598-599）：回源返回余量被直接丢弃。
-                                // 现在：先尝试补投未竟目标（accept 已消费的目标不再重试），
-                                // 再回源（消费返回值 shrink）；源也塞不下则按源容器挂账，
-                                // 下个 pass 补投，绝不静默消失。
+                                // t3 瀹堟亽淇锛堝師缂洪櫡 :598-599锛夛細鍥炴簮杩斿洖浣欓噺琚洿鎺ヤ涪寮冦€?
+                                // 鐜板湪锛氬厛灏濊瘯琛ユ姇鏈珶鐩爣锛坅ccept 宸叉秷璐圭殑鐩爣涓嶅啀閲嶈瘯锛夛紝
+                                // 鍐嶅洖婧愶紙娑堣垂杩斿洖鍊?shrink锛夛紱婧愪篃濉炰笉涓嬪垯鎸夋簮瀹瑰櫒鎸傝处锛?
+                                // 涓嬩釜 pass 琛ユ姇锛岀粷涓嶉潤榛樻秷澶便€?
                                 ItemStack back = moving;
                                 for (int k = 0; k < n && !back.isEmpty(); k++) {
                                     int ci = active[(k + offset) % n];
@@ -1217,7 +1217,7 @@ public final class PipeTransferHandler {
                                         }
                                     }
                                     if (!left.isEmpty()) {
-                                        // 真正的最后一道防线：余量挂账，下个 pass 优先补投
+                                        // 鐪熸鐨勬渶鍚庝竴閬撻槻绾匡細浣欓噺鎸傝处锛屼笅涓?pass 浼樺厛琛ユ姇
                                         ItemStack merged = PENDING_ITEM_RETURNS
                                                 .computeIfAbsent(dim, k -> new HashMap<>())
                                                 .merge(new PendingItemKey(dim, srcContainerPos.immutable(), slot, left.getItem()),
@@ -1226,7 +1226,7 @@ public final class PipeTransferHandler {
                                                             return a;
                                                         });
                                         statItemParked += left.getCount();
-                                        ModLog.LOGGER.warn("[GL] item conservation: return-to-source FULL at {} slot {} — parked {}x {} for retry ({} in ledger)",
+                                        ModLog.LOGGER.warn("[GL] item conservation: return-to-source FULL at {} slot {} 鈥?parked {}x {} for retry ({} in ledger)",
                                                 srcContainerPos.toShortString(), slot, left.getCount(),
                                                 BuiltInRegistries.ITEM.getKey(left.getItem()), merged.getCount());
                                     }
@@ -1238,13 +1238,13 @@ public final class PipeTransferHandler {
         }
 
         boolean transferFluids(IFluidHandler src, BlockPos srcContainerPos, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
-            // 运行日志熔断：挂账超阈值的源暂停抽取，等补投消化（同化学）。
+            // 杩愯鏃ュ織鐔旀柇锛氭寕璐﹁秴闃堝€肩殑婧愭殏鍋滄娊鍙栵紝绛夎ˉ鎶曟秷鍖栵紙鍚屽寲瀛︼級銆?
             if (parkedFluidTotal(level.dimension(), srcContainerPos) > PARKED_CIRCUIT_BREAKER) {
                 parkedFluidRetry(level, level.dimension(), srcContainerPos);
                 return false;
             }
-            // 按需拉取时序（同物品路径）：pass 开头先补投历史挂账——使 SIMULATE 探测反映清账后的真实容量。
-            // caps 探测缓存已迁移到网络级（net.fluidCapMap），TTL 失效统一在 runNetworkPass 处理。
+            // 鎸夐渶鎷夊彇鏃跺簭锛堝悓鐗╁搧璺緞锛夛細pass 寮€澶村厛琛ユ姇鍘嗗彶鎸傝处鈥斺€斾娇 SIMULATE 鎺㈡祴鍙嶆槧娓呰处鍚庣殑鐪熷疄瀹归噺銆?
+            // caps 鎺㈡祴缂撳瓨宸茶縼绉诲埌缃戠粶绾э紙net.fluidCapMap锛夛紝TTL 澶辨晥缁熶竴鍦?runNetworkPass 澶勭悊銆?
             parkedFluidRetry(level, level.dimension(), srcContainerPos);
             int n = 0;
             for (int di : dests) {
@@ -1257,13 +1257,13 @@ public final class PipeTransferHandler {
             }
             boolean moved = false;
             ResourceKey<Level> dim = level.dimension();
-            // 槽位饥饿修复：流体 tank 同样环形遍历 + 断点续跑（与物品共用 slotCursor）。
+            // 妲戒綅楗ラタ淇锛氭祦浣?tank 鍚屾牱鐜舰閬嶅巻 + 鏂偣缁窇锛堜笌鐗╁搧鍏辩敤 slotCursor锛夈€?
             int tankCount = src.getTanks();
             int startTank = tankCount > 0 ? Math.floorMod(slotCursor, tankCount) : 0;
             for (int ti = 0; ti < tankCount; ti++) {
                 int tank = (startTank + ti) % tankCount;
                 if (timedOut()) {
-                    slotCursor = tank; // 记录断点
+                    slotCursor = tank; // 璁板綍鏂偣
                     break;
                 }
                 FluidStack stack = src.getFluidInTank(tank);
@@ -1284,7 +1284,7 @@ public final class PipeTransferHandler {
             return moved;
         }
 
-        /** 探测各流体目标可收量并按均分+carry 填充 accept（自 transferFluids 拆出，逻辑原样）。 */
+        /** 鎺㈡祴鍚勬祦浣撶洰鏍囧彲鏀堕噺骞舵寜鍧囧垎+carry 濉厖 accept锛堣嚜 transferFluids 鎷嗗嚭锛岄€昏緫鍘熸牱锛夈€?*/
         private long probeAndAcceptFluid(FluidStack stack, long[] caps, int n, int offset) {
                         long remaining = stack.getAmount();
                         long totalAccepted = 0L;
@@ -1317,15 +1317,15 @@ public final class PipeTransferHandler {
             return totalAccepted;
         }
 
-        /** drain 并按 accept 分发；不足回源、再挂账（自 transferFluids 拆出，逻辑原样）。返回是否净移动。 */
+        /** drain 骞舵寜 accept 鍒嗗彂锛涗笉瓒冲洖婧愩€佸啀鎸傝处锛堣嚜 transferFluids 鎷嗗嚭锛岄€昏緫鍘熸牱锛夈€傝繑鍥炴槸鍚﹀噣绉诲姩銆?*/
         private boolean executeFluidTransfer(IFluidHandler src, BlockPos srcContainerPos, ResourceKey<Level> dim, FluidStack stack, long[] caps, long totalAccepted, int n, int offset) {
-                        // P0-3：用「带介质约束」的 drain(FluidStack, Action) 重载——无参 drain(int)
-                        // 由 handler 自行跨全部 tank 分配，逐 tank 循环里会抽出异种流体（串味/被拒/绕过过滤器）。
+                        // P0-3锛氱敤銆屽甫浠嬭川绾︽潫銆嶇殑 drain(FluidStack, Action) 閲嶈浇鈥斺€旀棤鍙?drain(int)
+                        // 鐢?handler 鑷璺ㄥ叏閮?tank 鍒嗛厤锛岄€?tank 寰幆閲屼細鎶藉嚭寮傜娴佷綋锛堜覆鍛?琚嫆/缁曡繃杩囨护鍣級銆?
                         FluidStack drained = src.drain(stack.copyWithAmount((int) Math.min(totalAccepted, Integer.MAX_VALUE)), IFluidHandler.FluidAction.EXECUTE);
                         if (!drained.isEmpty()) {
                             statFluidDrained += drained.getAmount();
-                            // 历史挂账补投已前移至 pass 开头（探测前清容量），此处不再补投——
-                            // 消除「探测后挤占 → EXECUTE 差量 → 残余挂账」的时序循环。
+                            // 鍘嗗彶鎸傝处琛ユ姇宸插墠绉昏嚦 pass 寮€澶达紙鎺㈡祴鍓嶆竻瀹归噺锛夛紝姝ゅ涓嶅啀琛ユ姇鈥斺€?
+                            // 娑堥櫎銆屾帰娴嬪悗鎸ゅ崰 鈫?EXECUTE 宸噺 鈫?娈嬩綑鎸傝处銆嶇殑鏃跺簭寰幆銆?
                             FluidStack moving = drained;
                             for (int k = 0; k < n && !moving.isEmpty(); k++) {
                                 long want = accept[k];
@@ -1340,9 +1340,9 @@ public final class PipeTransferHandler {
                                         if (filled > 0) {
                                             moving.shrink(filled);
                                             statFluidInserted += filled;
-                                            netMoved = true; // 步骤 4.3：仅净插入计移动
-                                            // P0-3：EXECUTE 增量修正（替代 T-F2 全失效）——fill 占用容量同步扣减，
-                                            // 机器自身消耗的漂移由 TTL 校正（方向安全：偏小少抽，不超发）。
+                                            netMoved = true; // 姝ラ 4.3锛氫粎鍑€鎻掑叆璁＄Щ鍔?
+                                            // P0-3锛欵XECUTE 澧為噺淇锛堟浛浠?T-F2 鍏ㄥけ鏁堬級鈥斺€攆ill 鍗犵敤瀹归噺鍚屾鎵ｅ噺锛?
+                                            // 鏈哄櫒鑷韩娑堣€楃殑婕傜Щ鐢?TTL 鏍℃锛堟柟鍚戝畨鍏細鍋忓皬灏戞娊锛屼笉瓒呭彂锛夈€?
                                             caps[ci] = Math.max(0L, caps[ci] - filled);
                                         }
                                         if (filled < want) {
@@ -1353,9 +1353,9 @@ public final class PipeTransferHandler {
                                 }
                             }
                             if (!moving.isEmpty()) {
-                                // t3 守恒修复（原缺陷 :682-684）：回源 fill 返回的实际回填量被丢弃。
-                                // 现在：先补投未竟目标，再回源（消费返回值 shrink），
-                                // 源也塞不下则按源容器挂账，下个 pass 补投，绝不静默消失。
+                                // t3 瀹堟亽淇锛堝師缂洪櫡 :682-684锛夛細鍥炴簮 fill 杩斿洖鐨勫疄闄呭洖濉噺琚涪寮冦€?
+                                // 鐜板湪锛氬厛琛ユ姇鏈珶鐩爣锛屽啀鍥炴簮锛堟秷璐硅繑鍥炲€?shrink锛夛紝
+                                // 婧愪篃濉炰笉涓嬪垯鎸夋簮瀹瑰櫒鎸傝处锛屼笅涓?pass 琛ユ姇锛岀粷涓嶉潤榛樻秷澶便€?
                                 FluidStack back = moving;
                                 for (int k = 0; k < n && !back.isEmpty(); k++) {
                                     int ci = active[(k + offset) % n];
@@ -1381,7 +1381,7 @@ public final class PipeTransferHandler {
                                         back.shrink(refilled);
                                     }
                                     if (!back.isEmpty()) {
-                                        // 真正的最后一道防线：余量挂账，下个 pass 优先补投
+                                        // 鐪熸鐨勬渶鍚庝竴閬撻槻绾匡細浣欓噺鎸傝处锛屼笅涓?pass 浼樺厛琛ユ姇
                                         FluidStack merged = PENDING_FLUID_RETURNS
                                                 .computeIfAbsent(dim, k -> new HashMap<>())
                                                 .merge(new PendingFluidKey(dim, srcContainerPos.immutable(), back.getFluid()),
@@ -1390,7 +1390,7 @@ public final class PipeTransferHandler {
                                                             return a;
                                                         });
                                         statFluidParked += back.getAmount();
-                                        ModLog.LOGGER.warn("[GL] fluid conservation: return-to-source FULL at {} — parked {} mB {} for retry ({} mB in ledger)",
+                                        ModLog.LOGGER.warn("[GL] fluid conservation: return-to-source FULL at {} 鈥?parked {} mB {} for retry ({} mB in ledger)",
                                                 srcContainerPos.toShortString(), back.getAmount(),
                                                 BuiltInRegistries.FLUID.getKey(back.getFluid()), merged.getAmount());
                                     }
@@ -1402,15 +1402,15 @@ public final class PipeTransferHandler {
         }
 
         boolean transferChemical(IChemicalHandler src, BlockPos srcContainerPos, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
-            // 运行日志发现（2026-11-04）：下游无处可去时，每 tick "抽→退→挂账"空转，
-            // 挂账台账越滚越大（实测 33M+ 氧滞留且持续增长）。熔断：该源容器挂账
-            // 超过 1M 时跳过本轮抽取——台账有机会被补投消化，源头不再制造新挂账。
+            // 杩愯鏃ュ織鍙戠幇锛?026-11-04锛夛細涓嬫父鏃犲鍙幓鏃讹紝姣?tick "鎶解啋閫€鈫掓寕璐?绌鸿浆锛?
+            // 鎸傝处鍙拌处瓒婃粴瓒婂ぇ锛堝疄娴?33M+ 姘ф粸鐣欎笖鎸佺画澧為暱锛夈€傜啍鏂細璇ユ簮瀹瑰櫒鎸傝处
+            // 瓒呰繃 1M 鏃惰烦杩囨湰杞娊鍙栤€斺€斿彴璐︽湁鏈轰細琚ˉ鎶曟秷鍖栵紝婧愬ご涓嶅啀鍒堕€犳柊鎸傝处銆?
             if (parkedChemicalTotal(level.dimension(), srcContainerPos) > PARKED_CIRCUIT_BREAKER) {
                 parkedChemicalRetry(level, level.dimension(), srcContainerPos);
                 return false;
             }
-            // 按需拉取时序（同物品路径）：pass 开头先补投历史挂账——使 SIMULATE 探测反映清账后的真实容量。
-            // caps 探测缓存已迁移到网络级（net.chemCapMap），TTL 失效统一在 runNetworkPass 处理。
+            // 鎸夐渶鎷夊彇鏃跺簭锛堝悓鐗╁搧璺緞锛夛細pass 寮€澶村厛琛ユ姇鍘嗗彶鎸傝处鈥斺€斾娇 SIMULATE 鎺㈡祴鍙嶆槧娓呰处鍚庣殑鐪熷疄瀹归噺銆?
+            // caps 鎺㈡祴缂撳瓨宸茶縼绉诲埌缃戠粶绾э紙net.chemCapMap锛夛紝TTL 澶辨晥缁熶竴鍦?runNetworkPass 澶勭悊銆?
             parkedChemicalRetry(level, level.dimension(), srcContainerPos);
             int n = 0;
             for (int di : dests) {
@@ -1423,13 +1423,13 @@ public final class PipeTransferHandler {
             }
             boolean moved = false;
             ResourceKey<Level> dim = level.dimension();
-            // 槽位饥饿修复：气体 tank 同样环形遍历 + 断点续跑（与物品共用 slotCursor）。
+            // 妲戒綅楗ラタ淇锛氭皵浣?tank 鍚屾牱鐜舰閬嶅巻 + 鏂偣缁窇锛堜笌鐗╁搧鍏辩敤 slotCursor锛夈€?
             int chemTankCount = src.getChemicalTanks();
             int startChemTank = chemTankCount > 0 ? Math.floorMod(slotCursor, chemTankCount) : 0;
             for (int ti = 0; ti < chemTankCount; ti++) {
                 int tank = (startChemTank + ti) % chemTankCount;
                 if (timedOut()) {
-                    slotCursor = tank; // 记录断点
+                    slotCursor = tank; // 璁板綍鏂偣
                     break;
                 }
                 ChemicalStack stack = src.getChemicalInTank(tank);
@@ -1450,7 +1450,7 @@ public final class PipeTransferHandler {
             return moved;
         }
 
-        /** 探测各化学目标可收量并按均分+carry 填充 accept（自 transferChemical 拆出，逻辑原样）。 */
+        /** 鎺㈡祴鍚勫寲瀛︾洰鏍囧彲鏀堕噺骞舵寜鍧囧垎+carry 濉厖 accept锛堣嚜 transferChemical 鎷嗗嚭锛岄€昏緫鍘熸牱锛夈€?*/
         private long probeAndAcceptChemical(ChemicalStack stack, long[] caps, int n, int offset) {
                         long remaining = stack.getAmount();
                         long totalAccepted = 0L;
@@ -1483,13 +1483,13 @@ public final class PipeTransferHandler {
             return totalAccepted;
         }
 
-        /** extractChemical 并按 accept 分发；不足回源、再挂账（自 transferChemical 拆出，逻辑原样）。返回是否净移动。 */
+        /** extractChemical 骞舵寜 accept 鍒嗗彂锛涗笉瓒冲洖婧愩€佸啀鎸傝处锛堣嚜 transferChemical 鎷嗗嚭锛岄€昏緫鍘熸牱锛夈€傝繑鍥炴槸鍚﹀噣绉诲姩銆?*/
         private boolean executeChemicalTransfer(IChemicalHandler src, BlockPos srcContainerPos, ResourceKey<Level> dim, ChemicalStack stack, long[] caps, long totalAccepted, int n, int offset) {
                         ChemicalStack drained = src.extractChemical(stack.copyWithAmount(totalAccepted), Action.EXECUTE);
                         if (!drained.isEmpty()) {
                             statChemExtracted += drained.getAmount();
-                            // 历史挂账补投已前移至 pass 开头（探测前清容量），此处不再补投——
-                            // 消除「探测后挤占 → EXECUTE 差量 → 残余挂账」的时序循环。
+                            // 鍘嗗彶鎸傝处琛ユ姇宸插墠绉昏嚦 pass 寮€澶达紙鎺㈡祴鍓嶆竻瀹归噺锛夛紝姝ゅ涓嶅啀琛ユ姇鈥斺€?
+                            // 娑堥櫎銆屾帰娴嬪悗鎸ゅ崰 鈫?EXECUTE 宸噺 鈫?娈嬩綑鎸傝处銆嶇殑鏃跺簭寰幆銆?
                             ChemicalStack moving = drained;
                             for (int k = 0; k < n && !moving.isEmpty(); k++) {
                                 long want = accept[k];
@@ -1505,9 +1505,9 @@ public final class PipeTransferHandler {
                                         if (inserted > 0L) {
                                             moving.shrink(inserted);
                                             statChemInserted += inserted;
-                                            netMoved = true; // 步骤 4.3：仅净插入计移动
-                                            // P0-3：EXECUTE 增量修正（替代 T-F2 全失效）——插入占用容量同步扣减，
-                                            // 机器自身消耗的漂移由 TTL 校正（方向安全：偏小少抽，不超发）。
+                                            netMoved = true; // 姝ラ 4.3锛氫粎鍑€鎻掑叆璁＄Щ鍔?
+                                            // P0-3锛欵XECUTE 澧為噺淇锛堟浛浠?T-F2 鍏ㄥけ鏁堬級鈥斺€旀彃鍏ュ崰鐢ㄥ閲忓悓姝ユ墸鍑忥紝
+                                            // 鏈哄櫒鑷韩娑堣€楃殑婕傜Щ鐢?TTL 鏍℃锛堟柟鍚戝畨鍏細鍋忓皬灏戞娊锛屼笉瓒呭彂锛夈€?
                                             caps[ci] = Math.max(0L, caps[ci] - inserted);
                                         }
                                         if (inserted < want) {
@@ -1518,9 +1518,9 @@ public final class PipeTransferHandler {
                                 }
                             }
                             if (!moving.isEmpty()) {
-                                // t3 守恒修复（原缺陷 :767-769）：回源 insertChemical 返回的
-                                // 余量被直接丢弃。现在：先补投未竟目标，再回源（消费返回值 shrink），
-                                // 源也塞不下则按源容器挂账，下个 pass 补投，绝不静默消失。
+                                // t3 瀹堟亽淇锛堝師缂洪櫡 :767-769锛夛細鍥炴簮 insertChemical 杩斿洖鐨?
+                                // 浣欓噺琚洿鎺ヤ涪寮冦€傜幇鍦細鍏堣ˉ鎶曟湭绔熺洰鏍囷紝鍐嶅洖婧愶紙娑堣垂杩斿洖鍊?shrink锛夛紝
+                                // 婧愪篃濉炰笉涓嬪垯鎸夋簮瀹瑰櫒鎸傝处锛屼笅涓?pass 琛ユ姇锛岀粷涓嶉潤榛樻秷澶便€?
                                 ChemicalStack back = moving;
                                 for (int k = 0; k < n && !back.isEmpty(); k++) {
                                     int ci = active[(k + offset) % n];
@@ -1548,7 +1548,7 @@ public final class PipeTransferHandler {
                                         back = left;
                                     }
                                     if (!back.isEmpty()) {
-                                        // 真正的最后一道防线：余量挂账，下个 pass 优先补投
+                                        // 鐪熸鐨勬渶鍚庝竴閬撻槻绾匡細浣欓噺鎸傝处锛屼笅涓?pass 浼樺厛琛ユ姇
                                         ChemicalStack merged = PENDING_CHEMICAL_RETURNS
                                                 .computeIfAbsent(dim, k -> new HashMap<>())
                                                 .merge(new PendingChemicalKey(dim, srcContainerPos.immutable(), back.getChemical()),
@@ -1557,7 +1557,7 @@ public final class PipeTransferHandler {
                                                             return a;
                                                         });
                                         statChemParked += back.getAmount();
-                                        ModLog.LOGGER.warn("[GL] chemical conservation: return-to-source FULL at {} — parked {} of {} for retry ({} in ledger)",
+                                        ModLog.LOGGER.warn("[GL] chemical conservation: return-to-source FULL at {} 鈥?parked {} of {} for retry ({} in ledger)",
                                                 srcContainerPos.toShortString(), back.getAmount(),
                                                 back.getChemical().getTranslationKey(), merged.getAmount());
                                     }
@@ -1568,10 +1568,10 @@ public final class PipeTransferHandler {
             return false;
         }
 
-        private static long probeGas(IChemicalHandler handler, ChemicalStack stack) {
-            // T-F1：探测请求量恒为大数（不做 源量×8 / 64000 下限钳制）——钳制值曾把
-            // 一对一高吞吐场景的 offer 钉死；cap 的语义就是「目标此刻的真实空余」，
-            // 由 SIMULATE 返回值决定，与请求量无关（请求量只影响溢出截断）。
+        static long probeGas(IChemicalHandler handler, ChemicalStack stack) {
+            // T-F1锛氭帰娴嬭姹傞噺鎭掍负澶ф暟锛堜笉鍋?婧愰噺脳8 / 64000 涓嬮檺閽冲埗锛夆€斺€旈挸鍒跺€兼浘鎶?
+            // 涓€瀵逛竴楂樺悶鍚愬満鏅殑 offer 閽夋锛沜ap 鐨勮涔夊氨鏄€岀洰鏍囨鍒荤殑鐪熷疄绌轰綑銆嶏紝
+            // 鐢?SIMULATE 杩斿洖鍊煎喅瀹氾紝涓庤姹傞噺鏃犲叧锛堣姹傞噺鍙奖鍝嶆孩鍑烘埅鏂級銆?
             ChemicalStack full = stack.copy();
             full.setAmount(Long.MAX_VALUE / 4);
             ChemicalStack left = handler.insertChemical(full, Action.SIMULATE);
@@ -1579,49 +1579,49 @@ public final class PipeTransferHandler {
         }
 
         /**
-         * 探测目标可收量（SIMULATE）。
+         * 鎺㈡祴鐩爣鍙敹閲忥紙SIMULATE锛夈€?
          * <p>
-         * 探针量 = min(源槽存量, 本轮剩余预算)：探针的目的只是「判断目标能收多少」，
-         * 塞超过「本轮最多可能搬运量」的数量没有任何信息增量。
+         * 鎺㈤拡閲?= min(婧愭Ы瀛橀噺, 鏈疆鍓╀綑棰勭畻)锛氭帰閽堢殑鐩殑鍙槸銆屽垽鏂洰鏍囪兘鏀跺灏戙€嶏紝
+         * 濉炶秴杩囥€屾湰杞渶澶氬彲鑳芥惉杩愰噺銆嶇殑鏁伴噺娌℃湁浠讳綍淇℃伅澧為噺銆?
          * <p>
-         * 旧实现用 {@code max(源量×8, 1024)} 放大探针，实测（56 台工厂）出现
-         * {@code extracted=8192 inserted=192 returned=8000}——97% 的搬运与遍历是白做，
-         * 且每次 SIMULATE 都要遍历目标全槽（Mek 的 getSlots() 每次都重建 ArrayList）。
+         * 鏃у疄鐜扮敤 {@code max(婧愰噺脳8, 1024)} 鏀惧ぇ鎺㈤拡锛屽疄娴嬶紙56 鍙板伐鍘傦級鍑虹幇
+         * {@code extracted=8192 inserted=192 returned=8000}鈥斺€?7% 鐨勬惉杩愪笌閬嶅巻鏄櫧鍋氾紝
+         * 涓旀瘡娆?SIMULATE 閮借閬嶅巻鐩爣鍏ㄦЫ锛圡ek 鐨?getSlots() 姣忔閮介噸寤?ArrayList锛夈€?
          *
-         * @param budgetLimit 本轮剩余物品预算（&lt;=0 时按 1 处理，避免探针为 0 被误判 BLOCKED）
+         * @param budgetLimit 鏈疆鍓╀綑鐗╁搧棰勭畻锛?lt;=0 鏃舵寜 1 澶勭悊锛岄伩鍏嶆帰閽堜负 0 琚鍒?BLOCKED锛?
          */
         /**
-         * C 改造：探测用固定上限，与 {@code pipePassBudget} 完全解耦。
+         * C 鏀归€狅細鎺㈡祴鐢ㄥ浐瀹氫笂闄愶紝涓?{@code pipePassBudget} 瀹屽叏瑙ｈ€︺€?
          * <p>
-         * 旧实现探针 = {@code min(源量, budget)}——budget 调大探针就变大，budget 调小探针就变小，
-         * 导致「探测准确性受配置影响」。而 budget 的语义应该只是「每 pass 最多搬多少」（防尖峰），
-         * 不应参与容量探测。
+         * 鏃у疄鐜版帰閽?= {@code min(婧愰噺, budget)}鈥斺€攂udget 璋冨ぇ鎺㈤拡灏卞彉澶э紝budget 璋冨皬鎺㈤拡灏卞彉灏忥紝
+         * 瀵艰嚧銆屾帰娴嬪噯纭€у彈閰嶇疆褰卞搷銆嶃€傝€?budget 鐨勮涔夊簲璇ュ彧鏄€屾瘡 pass 鏈€澶氭惉澶氬皯銆嶏紙闃插皷宄帮級锛?
+         * 涓嶅簲鍙備笌瀹归噺鎺㈡祴銆?
          * <p>
-         * 实测依据：{@code insertInto} 的遍历次数 = {@code handler.getSlots()}（槽数），
-         * 与 {@code stack.getCount()} 无关——探针大不会增加遍历次数，只增加单次栈内计算
-         * （Mek 的 BasicInventorySlot.insertItem 是 min(count, needed)，O(1)）。
-         * 所以探针放大是安全的，真正的成本来自「探测失真 → 抽了又退」的真实搬运。
+         * 瀹炴祴渚濇嵁锛歿@code insertInto} 鐨勯亶鍘嗘鏁?= {@code handler.getSlots()}锛堟Ы鏁帮級锛?
+         * 涓?{@code stack.getCount()} 鏃犲叧鈥斺€旀帰閽堝ぇ涓嶄細澧炲姞閬嶅巻娆℃暟锛屽彧澧炲姞鍗曟鏍堝唴璁＄畻
+         * 锛圡ek 鐨?BasicInventorySlot.insertItem 鏄?min(count, needed)锛孫(1)锛夈€?
+         * 鎵€浠ユ帰閽堟斁澶ф槸瀹夊叏鐨勶紝鐪熸鐨勬垚鏈潵鑷€屾帰娴嬪け鐪?鈫?鎶戒簡鍙堥€€銆嶇殑鐪熷疄鎼繍銆?
          * <p>
-         * 2026-11-15：改为可配置（{@code pipeProbeCap}，字段 {@link PipeTransferHandler#probeCap}）——
-         * 探针量决定单 pass 搬运上限，是吞吐旋钮而非纯性能参数。
+         * 2026-11-15锛氭敼涓哄彲閰嶇疆锛坽@code pipeProbeCap}锛屽瓧娈?{@link PipeTransferHandler#probeCap}锛夆€斺€?
+         * 鎺㈤拡閲忓喅瀹氬崟 pass 鎼繍涓婇檺锛屾槸鍚炲悙鏃嬮挳鑰岄潪绾€ц兘鍙傛暟銆?
          */
 
         /**
-         * 探测目标可收量（SIMULATE）。
+         * 鎺㈡祴鐩爣鍙敹閲忥紙SIMULATE锛夈€?
          * <p>
-         * 探针量 = {@code min(源槽存量, probeCap)}，与 budget 无关。
-         * 返回值为目标真实可收量，供上层按容量分配；budget 只在执行层截断。
+         * 鎺㈤拡閲?= {@code min(婧愭Ы瀛橀噺, probeCap)}锛屼笌 budget 鏃犲叧銆?
+         * 杩斿洖鍊间负鐩爣鐪熷疄鍙敹閲忥紝渚涗笂灞傛寜瀹归噺鍒嗛厤锛沚udget 鍙湪鎵ц灞傛埅鏂€?
          *
-         * @param budgetLimit 保留参数（调用方语义兼容），不影响探针量
+         * @param budgetLimit 淇濈暀鍙傛暟锛堣皟鐢ㄦ柟璇箟鍏煎锛夛紝涓嶅奖鍝嶆帰閽堥噺
          */
         /**
-         * 探测目标可收量（SIMULATE）。
+         * 鎺㈡祴鐩爣鍙敹閲忥紙SIMULATE锛夈€?
          * <p>
-         * 探针量 = {@code min(源槽存量, probeCap)}，与 budget 无关。
+         * 鎺㈤拡閲?= {@code min(婧愭Ы瀛橀噺, probeCap)}锛屼笌 budget 鏃犲叧銆?
          *
-         * @param slots 目标 handler 的槽数（由 {@link Pass#cachedSlots} 缓存，避免重复 getSlots）
+         * @param slots 鐩爣 handler 鐨勬Ы鏁帮紙鐢?{@link Pass#cachedSlots} 缂撳瓨锛岄伩鍏嶉噸澶?getSlots锛?
          */
-        private static long probeItem(IItemHandler handler, ItemStack stack, int slots, long probeAmount) {
+        static long probeItem(IItemHandler handler, ItemStack stack, int slots, long probeAmount) {
             long probe = Math.min(Math.min((long) stack.getCount(), probeCap), probeAmount);
             if (probe <= 0L) {
                 return 0L;
@@ -1632,27 +1632,27 @@ public final class PipeTransferHandler {
             return probe - rest.getCount();
         }
 
-        private static long probeFluid(IFluidHandler handler, FluidStack stack) {
-            // T-F1：同气体——探测请求量恒为大数（Integer.MAX_VALUE），移除 源量×8/16000 封顶；
-            // 一对一直连本可整桶吞吐，16 桶钳制曾把 offer 钉死在 16B/轮。
+        static long probeFluid(IFluidHandler handler, FluidStack stack) {
+            // T-F1锛氬悓姘斾綋鈥斺€旀帰娴嬭姹傞噺鎭掍负澶ф暟锛圛nteger.MAX_VALUE锛夛紝绉婚櫎 婧愰噺脳8/16000 灏侀《锛?
+            // 涓€瀵逛竴鐩磋繛鏈彲鏁存《鍚炲悙锛?6 妗堕挸鍒舵浘鎶?offer 閽夋鍦?16B/杞€?
             FluidStack copy = stack.copy();
             copy.setAmount(Integer.MAX_VALUE);
             return handler.fill(copy, IFluidHandler.FluidAction.SIMULATE);
         }
 
         /**
-         * 逐槽插入（聚合 handler 只调一次）。
+         * 閫愭Ы鎻掑叆锛堣仛鍚?handler 鍙皟涓€娆★級銆?
          *
-         * @param slots 目标槽数（由 {@link Pass#cachedSlots} 缓存传入）。
-         *              性能动机：Mek 的 {@code getSlots()} 每次调用都 new ArrayList + addAll，
-         *              单源 27 槽 × 69 目标 × 2 次 = 3726 次重建；缓存后每 pass 每目标只取一次。
+         * @param slots 鐩爣妲芥暟锛堢敱 {@link Pass#cachedSlots} 缂撳瓨浼犲叆锛夈€?
+         *              鎬ц兘鍔ㄦ満锛歁ek 鐨?{@code getSlots()} 姣忔璋冪敤閮?new ArrayList + addAll锛?
+         *              鍗曟簮 27 妲?脳 69 鐩爣 脳 2 娆?= 3726 娆￠噸寤猴紱缂撳瓨鍚庢瘡 pass 姣忕洰鏍囧彧鍙栦竴娆°€?
          */
-        private static ItemStack insertInto(IItemHandler handler, ItemStack stack, boolean simulate, int slots) {
+        static ItemStack insertInto(IItemHandler handler, ItemStack stack, boolean simulate, int slots) {
             ItemStack s = stack.copy();
-            // 聚合 handler（如 RouterItemHandler）：insertItem 忽略 slot、每次都对全部下游机器
-            // 做完整探测+分配。若按 IItemHandler 惯例遍历 slot，会对同一目标重复执行 N 次
-            // （SIMULATE 不改状态 → 每次都探到同样容量 → 累计"塞满" → 探测值失真为探针量）。
-            // 诊断实证：in=1024 totalCap=192 时，6 次调用后 remaining=0，probeItem 误判能收 1024。
+            // 鑱氬悎 handler锛堝 RouterItemHandler锛夛細insertItem 蹇界暐 slot銆佹瘡娆￠兘瀵瑰叏閮ㄤ笅娓告満鍣?
+            // 鍋氬畬鏁存帰娴?鍒嗛厤銆傝嫢鎸?IItemHandler 鎯緥閬嶅巻 slot锛屼細瀵瑰悓涓€鐩爣閲嶅鎵ц N 娆?
+            // 锛圫IMULATE 涓嶆敼鐘舵€?鈫?姣忔閮芥帰鍒板悓鏍峰閲?鈫?绱"濉炴弧" 鈫?鎺㈡祴鍊煎け鐪熶负鎺㈤拡閲忥級銆?
+            // 璇婃柇瀹炶瘉锛歩n=1024 totalCap=192 鏃讹紝6 娆¤皟鐢ㄥ悗 remaining=0锛宲robeItem 璇垽鑳芥敹 1024銆?
             if (handler instanceof com.tqls.starplan.generallogistics.api.AggregatedItemHandler) {
                 return handler.insertItem(0, s, simulate);
             }
@@ -1670,12 +1670,12 @@ public final class PipeTransferHandler {
             return (size - rotation) % size;
         }
 
-        // ---- t3 守恒修复：挂账余量补投（按源容器坐标消费 PENDING_*_RETURNS）----
+        // ---- t3 瀹堟亽淇锛氭寕璐︿綑閲忚ˉ鎶曪紙鎸夋簮瀹瑰櫒鍧愭爣娑堣垂 PENDING_*_RETURNS锛?---
 
         /**
-         * 抽取前优先消化本源容器的挂账物品余量（按 slot 升序逐条回灌）：
-         * 与"先抽后发"语义对齐，挂账清空后本轮照常搬运。挂账消耗不置
-         * {@code netMoved}（对账为"归还"，非净搬运），也不扣本轮 itemBudget。
+         * 鎶藉彇鍓嶄紭鍏堟秷鍖栨湰婧愬鍣ㄧ殑鎸傝处鐗╁搧浣欓噺锛堟寜 slot 鍗囧簭閫愭潯鍥炵亴锛夛細
+         * 涓?鍏堟娊鍚庡彂"璇箟瀵归綈锛屾寕璐︽竻绌哄悗鏈疆鐓у父鎼繍銆傛寕璐︽秷鑰椾笉缃?
+         * {@code netMoved}锛堝璐︿负"褰掕繕"锛岄潪鍑€鎼繍锛夛紝涔熶笉鎵ｆ湰杞?itemBudget銆?
          */
         private void parkedItemRetry(Level lvl, ResourceKey<Level> dim, BlockPos srcContainerPos, int slot) {
             Map<PendingItemKey, ItemStack> ledger = PENDING_ITEM_RETURNS.get(dim);
@@ -1701,7 +1701,7 @@ public final class PipeTransferHandler {
                 if (parked == null || parked.isEmpty()) {
                     continue;
                 }
-                // 补投频率低（仅挂账存在时），槽数直接现取即可，不进 pass 缓存。
+                // 琛ユ姇棰戠巼浣庯紙浠呮寕璐﹀瓨鍦ㄦ椂锛夛紝妲芥暟鐩存帴鐜板彇鍗冲彲锛屼笉杩?pass 缂撳瓨銆?
                 ItemStack left = insertInto(dst, parked, false, dst.getSlots());
                 int settled = parked.getCount() - left.getCount();
                 if (settled > 0) {
@@ -1720,13 +1720,13 @@ public final class PipeTransferHandler {
             }
         }
 
-        /** 流体挂账余量补投（同 {@link #parkedItemRetry} 语义，按源容器整批消化）。 */
+        /** 娴佷綋鎸傝处浣欓噺琛ユ姇锛堝悓 {@link #parkedItemRetry} 璇箟锛屾寜婧愬鍣ㄦ暣鎵规秷鍖栵級銆?*/
         private void parkedFluidRetry(Level lvl, ResourceKey<Level> dim, BlockPos srcContainerPos) {
             Map<PendingFluidKey, FluidStack> ledger = PENDING_FLUID_RETURNS.get(dim);
             if (ledger == null || ledger.isEmpty()) {
                 return;
             }
-            // key 快照后再消费，避免迭代 entrySet 期间 remove（HashMap 结构性修改=CME）。
+            // key 蹇収鍚庡啀娑堣垂锛岄伩鍏嶈凯浠?entrySet 鏈熼棿 remove锛圚ashMap 缁撴瀯鎬т慨鏀?CME锛夈€?
             List<PendingFluidKey> keys = new ArrayList<>();
             for (PendingFluidKey key : ledger.keySet()) {
                 if (key.pos().equals(srcContainerPos)) {
@@ -1762,13 +1762,13 @@ public final class PipeTransferHandler {
             }
         }
 
-        /** 化学品挂账余量补投（同 {@link #parkedItemRetry} 语义，按源容器整批消化）。 */
+        /** 鍖栧鍝佹寕璐︿綑閲忚ˉ鎶曪紙鍚?{@link #parkedItemRetry} 璇箟锛屾寜婧愬鍣ㄦ暣鎵规秷鍖栵級銆?*/
         private void parkedChemicalRetry(Level lvl, ResourceKey<Level> dim, BlockPos srcContainerPos) {
             Map<PendingChemicalKey, ChemicalStack> ledger = PENDING_CHEMICAL_RETURNS.get(dim);
             if (ledger == null || ledger.isEmpty()) {
                 return;
             }
-            // key 快照后再消费，避免迭代 entrySet 期间 remove（HashMap 结构性修改=CME）。
+            // key 蹇収鍚庡啀娑堣垂锛岄伩鍏嶈凯浠?entrySet 鏈熼棿 remove锛圚ashMap 缁撴瀯鎬т慨鏀?CME锛夈€?
             List<PendingChemicalKey> keys = new ArrayList<>();
             for (PendingChemicalKey key : ledger.keySet()) {
                 if (key.pos().equals(srcContainerPos)) {
