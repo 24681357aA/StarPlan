@@ -164,6 +164,8 @@ public class RouterTileEntity extends BlockEntity {
 
     /** 当前生效表所属的机器集合签名（pos+side 的 hash）。 */
     private long roleTablesSignature = Long.MIN_VALUE;
+    /** A-3（第二轮审查）：随 recomputeBridged 缓存的联合签名，ensureRoleTables 只做 O(1) 比较。 */
+    private long roleTablesSignatureCache = Long.MIN_VALUE;
 
     /** 后台构建中的新表（分帧构建，建完原子替换）。 */
     private List<RouterNetwork.Machine> buildFluidSources;
@@ -404,8 +406,16 @@ public class RouterTileEntity extends BlockEntity {
      * 璺ㄧ粍妗ユ帴鏈哄櫒 distance=0 瑙嗕负鏈煡璺濈锛屾帓 mode1 鏈熬 / mode2 鏈€鍓嶃€?
      */
     private List<RouterNetwork.Machine> orderedMachines(int capBit, boolean input) {
-        List<RouterNetwork.Machine> base = bridgedMachines(capBit);
         int mode = input ? inputTransferMode : outputTransferMode;
+        return sortByDistance(bridgedMachines(capBit), mode);
+    }
+
+    /**
+     * 距离排序（A-1 共享：模式 1/2 也作用于角色表过滤后的子集）。
+     * mode1=升序（最近优先）；mode2=降序（最远优先）；distance<=0 视为未知距离，
+     * 排 mode1 尾 / mode2 首（与原 orderedMachines 语义一致）。
+     */
+    private static List<RouterNetwork.Machine> sortByDistance(List<RouterNetwork.Machine> base, int mode) {
         if (mode != 1 && mode != 2) {
             return base;
         }
@@ -422,6 +432,9 @@ public class RouterTileEntity extends BlockEntity {
         bridgedItem = mergeWithCap(machines, extra, RouterNetwork.CAP_ITEM);
         bridgedFluid = mergeWithCap(machines, extra, RouterNetwork.CAP_FLUID);
         bridgedChemical = mergeWithCap(machines, extra, RouterNetwork.CAP_CHEMICAL);
+        // A-3（第二轮审查）：角色表签名随 bridged 重建一次性计算（O(N) 本地算术，
+        // 相对 BFS 重建无感），ensureRoleTables 热路径只做 O(1) 比较，不再每次重算。
+        roleTablesSignatureCache = signatureOf(bridgedFluid) * 31 + signatureOf(bridgedChemical);
         // 瀹¤ P1#5锛氳兘閲忚矾鐢卞櫒澶嶇敤妗ユ帴鍒楄〃鈥斺€攃ollectBridgedMachines 宸叉壂 CAP_ENERGY
         // 锛?neighbouring EnergyStorage锛夛紝琛ヤ竴浠?bridgedEnergy 渚涜兘閲忚矾鐢卞櫒璺ㄩ閬撳垎鍙戙€?
         bridgedEnergy = mergeWithCap(machines, extra, RouterNetwork.CAP_ENERGY);
@@ -449,9 +462,9 @@ public class RouterTileEntity extends BlockEntity {
         return h;
     }
 
-    /** 流体+化学机器集合的联合签名。 */
+    /** 流体+化学机器集合的联合签名（随 recomputeBridged 缓存，A-3）。 */
     private long roleTablesSignatureNow() {
-        return signatureOf(bridgedFluid) * 31 + signatureOf(bridgedChemical);
+        return roleTablesSignatureCache;
     }
 
     /**
@@ -1447,8 +1460,12 @@ public class RouterTileEntity extends BlockEntity {
             if (list.isEmpty()) return 0;
             // 妯″紡 1/2锛氭寜璺濈鎺掑簭椤哄簭鐏屾弧锛堟渶杩?鏈€杩滀紭鍏堬級銆?
             if (inputTransferMode != 0) {
+                // A-1（第二轮审查）：模式 1/2 同样基于方向角色表——P2-10/P3-2 的过滤只覆盖
+                // 模式 0 属修复不完整；距离排序作用于过滤后子集：纯源机器不进送货遍历
+                // （防「灌回源 → 拒收 → 挂账 → 熔断」链复活）。
+                ensureRoleTables();
                 FluidStack rem = resource.copy();
-                for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_FLUID, true)) {
+                for (RouterNetwork.Machine m : sortByDistance(fluidSinks, inputTransferMode)) {
                     if (rem.isEmpty()) break;
                     Level w = machineLevel(m);
                     if (w == null) continue;
@@ -1654,8 +1671,10 @@ public class RouterTileEntity extends BlockEntity {
             if (list.isEmpty()) return stack;
             // 妯″紡 1/2锛氭寜璺濈鎺掑簭椤哄簭鐏屾弧锛堟渶杩?鏈€杩滀紭鍏堬級銆?
             if (inputTransferMode != 0) {
+                // A-1：同流体侧——模式 1/2 基于角色表子集 + 距离排序。
+                ensureRoleTables();
                 ChemicalStack rem = stack.copy();
-                for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_CHEMICAL, true)) {
+                for (RouterNetwork.Machine m : sortByDistance(chemSinks, inputTransferMode)) {
                     if (rem.isEmpty()) break;
                     Level w = machineLevel(m);
                     if (w == null) continue;
