@@ -1053,65 +1053,94 @@ public final class PipeTransferHandler {
                     long tickNow = level.getGameTime();
                     long probeNow = Math.min(stack.getCount(), probeCap);
                     long remaining = stack.getCount();
-                    long totalAccepted = 0L;
-                    clearAccept(n);
-
-                    for (int k = 0; k < n && remaining > 0; k++) {
-                        int ci = active[(k + offset) % n];
-                        long cap = caps[ci];
-                        // 空转休眠（2026-11-15）：该目标连续多次搬不进东西 → 暂时跳过（省探测调用）
-                        if (isIdleSleeping(net, ci)) {
-                            continue;
-                        }
-                        // P0-4：非饱和短 TTL——caps 只感知塞入占用（EXECUTE 递减），不感知机器
-                        // 加工消耗腾出的空位，缓存值单调递减。缓存值 < 本次探针量（非饱和或已
-                        // 递减）或 BLOCKED 时，4t（200ms）即失效重探，空位恢复后快速感知；
-                        // 饱和值（caps==探针，空位充足）仍走 itemCapMap 的 40t 长缓存。
-                        if (cap != 0L && (cap < 0L || cap < probeNow)
-                                && tickNow - capTicks[ci] >= ITEM_CAP_SHORT_TTL_TICKS) {
-                            caps[ci] = 0L;
-                            cap = 0L;
-                        }
-                        if (cap == 0L) {
-                            IItemHandler handler = itemHandler(ci);
-                            if (handler == null) {
-                                continue;
-                            }
-                            // P2（2026-11-15 架构修正）：移除双值自适应——路由器 SIMULATE
-                            // 已改为 O(1) 容量缓存，探针量大小不再影响成本，无需猜测。
-                            long probeT0 = System.nanoTime();
-                            cap = probeItem(handler, stack, cachedSlots(ci, handler), probeNow);
-                            probeNanos += System.nanoTime() - probeT0;
-                            caps[ci] = cap > 0L ? cap : CAP_BLOCKED;
-                            capTicks[ci] = tickNow;
-                            if (cap <= 0L) {
-                                continue;
-                            }
-                        } else if (cap < 0L) {
-                            continue;
-                        }
-                        long share = (remaining + (n - k) - 1L) / (n - k);
-                        long offer = Math.min(share, Math.min(remaining, cap));
-                        if (offer > 0L) {
-                            accept[k] = offer;
-                            remaining -= offer;
-                            totalAccepted += offer;
-                        }
-                    }
-
-                    // [临时诊断] 打印探测 cap 与分配结果（时间预算改造后不再有 budget 截断）。
-                    // 总闸：debug && pipeDiagLog 同时开启才输出（diagLogOn，applyEngineConfig 刷新）。
-                    if (diagLogOn && ModLog.LOGGER.isDebugEnabled()) {
-                        StringBuilder sb = new StringBuilder();
-                        for (int k = 0; k < n; k++) {
-                            if (k > 0) sb.append(',');
-                            sb.append(caps[active[(k + offset) % n]]);
-                        }
-                        ModLog.LOGGER.debug("[GL diag] probe caps=[{}] accepted={} elapsed={}ms srcCount={}",
-                                sb, totalAccepted, String.format("%.2f", elapsedMs()), stack.getCount());
-                    }
-
+                    long totalAccepted = probeAndAccept(stack, caps, capTicks, tickNow, probeNow, n, offset);
                     if (totalAccepted > 0L) {
+                        moved |= executeItemTransfer(src, srcContainerPos, slot, dim, stack, caps, totalAccepted, n, offset);
+                    }
+                }
+            }
+            // 槽位饥饿修复：若本 pass 完整跑完（未超时 break），游标推进一格——
+            // 下一 pass 从下一个槽开始，避免每次都从同一位置起扫（轮转公平性）。
+            if (!timedOut() && srcSlots > 0) {
+                slotCursor = (startSlot + 1) % srcSlots;
+            }
+            if (statItemExtracted > 0 && ModLog.LOGGER.isDebugEnabled()) {
+                ModLog.LOGGER.debug("[GL] item pass @{}: extracted={} inserted={} returned={} parked={} elapsed={}ms"
+                                + " [probe={} extract={} insert={} srcScan={} park={} ms]",
+                        srcContainerPos.toShortString(), statItemExtracted, statItemInserted,
+                        statItemReturned, statItemParked, String.format("%.2f", elapsedMs()),
+                        String.format("%.2f", probeNanos / 1e6), String.format("%.2f", extractNanos / 1e6),
+                        String.format("%.2f", insertNanos / 1e6), String.format("%.2f", srcScanNanos / 1e6),
+                        String.format("%.2f", parkedNanos / 1e6));
+            }
+            return moved;
+        }
+
+        /** 探测各目标真实可收量并按均分+carry 填充 accept（自 transferItems 拆出，逻辑原样）。返回 totalAccepted。 */
+        private long probeAndAccept(ItemStack stack, long[] caps, long[] capTicks, long tickNow, long probeNow, int n, int offset) {
+                        long remaining = stack.getCount();
+                        long totalAccepted = 0L;
+                        clearAccept(n);
+
+                        for (int k = 0; k < n && remaining > 0; k++) {
+                            int ci = active[(k + offset) % n];
+                            long cap = caps[ci];
+                            // 空转休眠（2026-11-15）：该目标连续多次搬不进东西 → 暂时跳过（省探测调用）
+                            if (isIdleSleeping(net, ci)) {
+                                continue;
+                            }
+                            // P0-4：非饱和短 TTL——caps 只感知塞入占用（EXECUTE 递减），不感知机器
+                            // 加工消耗腾出的空位，缓存值单调递减。缓存值 < 本次探针量（非饱和或已
+                            // 递减）或 BLOCKED 时，4t（200ms）即失效重探，空位恢复后快速感知；
+                            // 饱和值（caps==探针，空位充足）仍走 itemCapMap 的 40t 长缓存。
+                            if (cap != 0L && (cap < 0L || cap < probeNow)
+                                    && tickNow - capTicks[ci] >= ITEM_CAP_SHORT_TTL_TICKS) {
+                                caps[ci] = 0L;
+                                cap = 0L;
+                            }
+                            if (cap == 0L) {
+                                IItemHandler handler = itemHandler(ci);
+                                if (handler == null) {
+                                    continue;
+                                }
+                                // P2（2026-11-15 架构修正）：移除双值自适应——路由器 SIMULATE
+                                // 已改为 O(1) 容量缓存，探针量大小不再影响成本，无需猜测。
+                                long probeT0 = System.nanoTime();
+                                cap = probeItem(handler, stack, cachedSlots(ci, handler), probeNow);
+                                probeNanos += System.nanoTime() - probeT0;
+                                caps[ci] = cap > 0L ? cap : CAP_BLOCKED;
+                                capTicks[ci] = tickNow;
+                                if (cap <= 0L) {
+                                    continue;
+                                }
+                            } else if (cap < 0L) {
+                                continue;
+                            }
+                            long share = (remaining + (n - k) - 1L) / (n - k);
+                            long offer = Math.min(share, Math.min(remaining, cap));
+                            if (offer > 0L) {
+                                accept[k] = offer;
+                                remaining -= offer;
+                                totalAccepted += offer;
+                            }
+                        }
+
+                        // [临时诊断] 打印探测 cap 与分配结果（时间预算改造后不再有 budget 截断）。
+                        // 总闸：debug && pipeDiagLog 同时开启才输出（diagLogOn，applyEngineConfig 刷新）。
+                        if (diagLogOn && ModLog.LOGGER.isDebugEnabled()) {
+                            StringBuilder sb = new StringBuilder();
+                            for (int k = 0; k < n; k++) {
+                                if (k > 0) sb.append(',');
+                                sb.append(caps[active[(k + offset) % n]]);
+                            }
+                            ModLog.LOGGER.debug("[GL diag] probe caps=[{}] accepted={} elapsed={}ms srcCount={}",
+                                    sb, totalAccepted, String.format("%.2f", elapsedMs()), stack.getCount());
+                        }
+            return totalAccepted;
+        }
+
+        /** 抽取并按 accept 分发；不足回源、再挂账（自 transferItems 拆出，逻辑原样）。返回本槽是否净移动。 */
+        private boolean executeItemTransfer(IItemHandler src, BlockPos srcContainerPos, int slot, ResourceKey<Level> dim, ItemStack stack, long[] caps, long totalAccepted, int n, int offset) {
                         long extractT0 = System.nanoTime();
                         ItemStack extracted = src.extractItem(slot, (int) Math.min(totalAccepted, Integer.MAX_VALUE), false);
                         extractNanos += System.nanoTime() - extractT0;
@@ -1203,26 +1232,9 @@ public final class PipeTransferHandler {
                                     }
                                 }
                             }
-                            moved = true;
+            return true;
                         }
-                    }
-                }
-            }
-            // 槽位饥饿修复：若本 pass 完整跑完（未超时 break），游标推进一格——
-            // 下一 pass 从下一个槽开始，避免每次都从同一位置起扫（轮转公平性）。
-            if (!timedOut() && srcSlots > 0) {
-                slotCursor = (startSlot + 1) % srcSlots;
-            }
-            if (statItemExtracted > 0 && ModLog.LOGGER.isDebugEnabled()) {
-                ModLog.LOGGER.debug("[GL] item pass @{}: extracted={} inserted={} returned={} parked={} elapsed={}ms"
-                                + " [probe={} extract={} insert={} srcScan={} park={} ms]",
-                        srcContainerPos.toShortString(), statItemExtracted, statItemInserted,
-                        statItemReturned, statItemParked, String.format("%.2f", elapsedMs()),
-                        String.format("%.2f", probeNanos / 1e6), String.format("%.2f", extractNanos / 1e6),
-                        String.format("%.2f", insertNanos / 1e6), String.format("%.2f", srcScanNanos / 1e6),
-                        String.format("%.2f", parkedNanos / 1e6));
-            }
-            return moved;
+            return false;
         }
 
         boolean transferFluids(IFluidHandler src, BlockPos srcContainerPos, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
@@ -1258,36 +1270,55 @@ public final class PipeTransferHandler {
                 if (!stack.isEmpty() && filter.matchesFluid(stack)) {
                     int offset = mode == TRANSFER_ROUND_ROBIN ? rrOffset(n, srcTe) : 0;
                     long[] caps = fluidCaps(new FluidKey(stack.getFluid()));
-                    long remaining = stack.getAmount();
-                    long totalAccepted = 0L;
-                    clearAccept(n);
-
-                    for (int k = 0; k < n && remaining > 0; k++) {
-                        int ci = active[(k + offset) % n];
-                        long cap = caps[ci];
-                        if (cap == 0L) {
-                            IFluidHandler handler = fluidHandler(ci);
-                            if (handler == null) {
-                                continue;
-                            }
-                            cap = probeFluid(handler, stack);
-                            caps[ci] = cap > 0L ? cap : CAP_BLOCKED;
-                            if (cap <= 0L) {
-                                continue;
-                            }
-                        } else if (cap < 0L) {
-                            continue;
-                        }
-                        long share = (remaining + (n - k) - 1L) / (n - k);
-                        long offer = Math.min(share, Math.min(remaining, cap));
-                        if (offer > 0L) {
-                            accept[k] = offer;
-                            remaining -= offer;
-                            totalAccepted += offer;
-                        }
-                    }
-
+                    long totalAccepted = probeAndAcceptFluid(stack, caps, n, offset);
                     if (totalAccepted > 0L) {
+                        moved |= executeFluidTransfer(src, srcContainerPos, dim, stack, caps, totalAccepted, n, offset);
+                    }
+                }
+            }
+            if (statFluidDrained > 0 && ModLog.LOGGER.isDebugEnabled()) {
+                ModLog.LOGGER.debug("[GL] fluid pass @{}: drained={} inserted={} returned={} parked={} elapsed={}ms",
+                        srcContainerPos.toShortString(), statFluidDrained, statFluidInserted,
+                        statFluidReturned, statFluidParked, String.format("%.2f", elapsedMs()));
+            }
+            return moved;
+        }
+
+        /** 探测各流体目标可收量并按均分+carry 填充 accept（自 transferFluids 拆出，逻辑原样）。 */
+        private long probeAndAcceptFluid(FluidStack stack, long[] caps, int n, int offset) {
+                        long remaining = stack.getAmount();
+                        long totalAccepted = 0L;
+                        clearAccept(n);
+
+                        for (int k = 0; k < n && remaining > 0; k++) {
+                            int ci = active[(k + offset) % n];
+                            long cap = caps[ci];
+                            if (cap == 0L) {
+                                IFluidHandler handler = fluidHandler(ci);
+                                if (handler == null) {
+                                    continue;
+                                }
+                                cap = probeFluid(handler, stack);
+                                caps[ci] = cap > 0L ? cap : CAP_BLOCKED;
+                                if (cap <= 0L) {
+                                    continue;
+                                }
+                            } else if (cap < 0L) {
+                                continue;
+                            }
+                            long share = (remaining + (n - k) - 1L) / (n - k);
+                            long offer = Math.min(share, Math.min(remaining, cap));
+                            if (offer > 0L) {
+                                accept[k] = offer;
+                                remaining -= offer;
+                                totalAccepted += offer;
+                            }
+                        }
+            return totalAccepted;
+        }
+
+        /** drain 并按 accept 分发；不足回源、再挂账（自 transferFluids 拆出，逻辑原样）。返回是否净移动。 */
+        private boolean executeFluidTransfer(IFluidHandler src, BlockPos srcContainerPos, ResourceKey<Level> dim, FluidStack stack, long[] caps, long totalAccepted, int n, int offset) {
                         // P0-3：用「带介质约束」的 drain(FluidStack, Action) 重载——无参 drain(int)
                         // 由 handler 自行跨全部 tank 分配，逐 tank 循环里会抽出异种流体（串味/被拒/绕过过滤器）。
                         FluidStack drained = src.drain(stack.copyWithAmount((int) Math.min(totalAccepted, Integer.MAX_VALUE)), IFluidHandler.FluidAction.EXECUTE);
@@ -1365,17 +1396,9 @@ public final class PipeTransferHandler {
                                     }
                                 }
                             }
-                            moved = true;
-                        }
-                    }
-                }
+            return true;
             }
-            if (statFluidDrained > 0 && ModLog.LOGGER.isDebugEnabled()) {
-                ModLog.LOGGER.debug("[GL] fluid pass @{}: drained={} inserted={} returned={} parked={} elapsed={}ms",
-                        srcContainerPos.toShortString(), statFluidDrained, statFluidInserted,
-                        statFluidReturned, statFluidParked, String.format("%.2f", elapsedMs()));
-            }
-            return moved;
+            return false;
         }
 
         boolean transferChemical(IChemicalHandler src, BlockPos srcContainerPos, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
@@ -1413,38 +1436,55 @@ public final class PipeTransferHandler {
                 if (!stack.isEmpty() && filter.matchesChemical(stack)) {
                     int offset = mode == TRANSFER_ROUND_ROBIN ? rrOffset(n, srcTe) : 0;
                     long[] caps = chemCaps(new ChemicalKey(stack.getChemical()));
-                    long remaining = stack.getAmount();
-                    long totalAccepted = 0L;
-                    clearAccept(n);
-
-                    for (int k = 0; k < n && remaining > 0L; k++) {
-                        int ci = active[(k + offset) % n];
-                        long cap = caps[ci];
-                        if (cap == 0L) {
-                            IChemicalHandler handler = chemHandler(ci);
-                            if (handler == null) {
-                                continue;
-                            }
-                            cap = probeGas(handler, stack);
-                            caps[ci] = cap > 0L ? cap : CAP_BLOCKED;
-                            if (cap <= 0L) {
-                                continue;
-                            }
-                        } else if (cap < 0L) {
-                            continue;
-                        }
-                        long share = (remaining + (long) (n - k) - 1L) / (n - k);
-                        long offer = Math.min(share, Math.min(remaining, cap));
-                        if (offer > 0L) {
-                            accept[k] = offer;
-                            remaining -= offer;
-                            totalAccepted += offer;
-                        }
-                    }
-
+                    long totalAccepted = probeAndAcceptChemical(stack, caps, n, offset);
                     if (totalAccepted > 0L) {
-                        // P0-3：用「带介质约束」的 extractChemical(ChemicalStack, Action) 重载——
-                        // 无参 extractChemical(long) 跨全部 tank 分配，逐 tank 循环里会串味。
+                        moved |= executeChemicalTransfer(src, srcContainerPos, dim, stack, caps, totalAccepted, n, offset);
+                    }
+                }
+            }
+            if (statChemExtracted > 0 && ModLog.LOGGER.isDebugEnabled()) {
+                ModLog.LOGGER.debug("[GL] chemical pass @{}: extracted={} inserted={} returned={} parked={} elapsed={}ms",
+                        srcContainerPos.toShortString(), statChemExtracted, statChemInserted,
+                        statChemReturned, statChemParked, String.format("%.2f", elapsedMs()));
+            }
+            return moved;
+        }
+
+        /** 探测各化学目标可收量并按均分+carry 填充 accept（自 transferChemical 拆出，逻辑原样）。 */
+        private long probeAndAcceptChemical(ChemicalStack stack, long[] caps, int n, int offset) {
+                        long remaining = stack.getAmount();
+                        long totalAccepted = 0L;
+                        clearAccept(n);
+
+                        for (int k = 0; k < n && remaining > 0L; k++) {
+                            int ci = active[(k + offset) % n];
+                            long cap = caps[ci];
+                            if (cap == 0L) {
+                                IChemicalHandler handler = chemHandler(ci);
+                                if (handler == null) {
+                                    continue;
+                                }
+                                cap = probeGas(handler, stack);
+                                caps[ci] = cap > 0L ? cap : CAP_BLOCKED;
+                                if (cap <= 0L) {
+                                    continue;
+                                }
+                            } else if (cap < 0L) {
+                                continue;
+                            }
+                            long share = (remaining + (long) (n - k) - 1L) / (n - k);
+                            long offer = Math.min(share, Math.min(remaining, cap));
+                            if (offer > 0L) {
+                                accept[k] = offer;
+                                remaining -= offer;
+                                totalAccepted += offer;
+                            }
+                        }
+            return totalAccepted;
+        }
+
+        /** extractChemical 并按 accept 分发；不足回源、再挂账（自 transferChemical 拆出，逻辑原样）。返回是否净移动。 */
+        private boolean executeChemicalTransfer(IChemicalHandler src, BlockPos srcContainerPos, ResourceKey<Level> dim, ChemicalStack stack, long[] caps, long totalAccepted, int n, int offset) {
                         ChemicalStack drained = src.extractChemical(stack.copyWithAmount(totalAccepted), Action.EXECUTE);
                         if (!drained.isEmpty()) {
                             statChemExtracted += drained.getAmount();
@@ -1523,17 +1563,9 @@ public final class PipeTransferHandler {
                                     }
                                 }
                             }
-                            moved = true;
+            return true;
                         }
-                    }
-                }
-            }
-            if (statChemExtracted > 0 && ModLog.LOGGER.isDebugEnabled()) {
-                ModLog.LOGGER.debug("[GL] chemical pass @{}: extracted={} inserted={} returned={} parked={} elapsed={}ms",
-                        srcContainerPos.toShortString(), statChemExtracted, statChemInserted,
-                        statChemReturned, statChemParked, String.format("%.2f", elapsedMs()));
-            }
-            return moved;
+            return false;
         }
 
         private static long probeGas(IChemicalHandler handler, ChemicalStack stack) {

@@ -73,83 +73,95 @@ public final class WirelessManagerTransferHandler {
                     if (!stack.isEmpty() && filter.matchesItem(stack)) {
                         int offset = cfg.transferMode == 0 ? rrOffset(n, cfg) : 0;
                         long[] caps = pass.itemCaps(new ItemKey(stack.getItem(), stack));
-                        long remaining = (long) stack.getCount();
-                        long totalAccepted = 0L;
-                        pass.clearAccept(n);
-                        for (int k = 0; k < n && remaining > 0L; ++k) {
-                            int di = order[(k + offset) % n];
-                            long cap = caps[di];
-                            if (cap == 0L) {
-                                IItemHandler handler = pass.itemHandler(di);
-                                if (handler == null) {
-                                    continue;
-                                }
-                                cap = probeItem(handler, stack);
-                                caps[di] = cap > 0L ? cap : -1L;
-                                if (cap <= 0L) {
-                                    continue;
-                                }
-                            } else if (cap < 0L) {
-                                continue;
-                            }
-                            long share = (remaining + (long) (n - k) - 1L) / (long) (n - k);
-                            long offer = Math.min(share, Math.min(remaining, cap));
-                            if (offer > 0L) {
-                                pass.accept[k] = offer;
-                                remaining -= offer;
-                                totalAccepted += offer;
-                            }
-                        }
+                        long totalAccepted = probeAndAcceptItems(pass, stack, caps, n, order, offset);
                         if (totalAccepted > 0L) {
-                            ItemStack extracted = srcHandler.extractItem(slot, (int) Math.min(totalAccepted, 2147483647L), false);
-                            if (!extracted.isEmpty()) {
-                                // t3/P0-1：先补投本源历史挂账（费容量不置 moved），再发本轮货。
-                                WirelessLedger.retryItems(pass.level, pass.level.dimension(), src.pos, slot);
-                                ItemStack moving = extracted;
-                                long insertedTotal = 0L;   // P1-10：净移动计数（仅真实插入，非回灌）
-                                for (int k = 0; k < n && !moving.isEmpty(); ++k) {
-                                    long want = pass.accept[k];
-                                    if (want > 0L) {
-                                        pass.accept[k] = 0L;
-                                        int di = order[(k + offset) % n];
-                                        IItemHandler handler = pass.itemHandler(di);
-                                        if (handler != null) {
-                                            ItemStack part = moving.copy();
-                                            part.setCount((int) Math.min((long) moving.getCount(), want));
-                                            ItemStack rest = insertInto(handler, part, false);
-                                            long inserted = (long) (part.getCount() - rest.getCount());
-                                            if (inserted > 0L) {
-                                                moving.shrink((int) inserted);
-                                                insertedTotal += inserted;
-                                                // T-F2 无线侧同款：缓存失效，下轮重探真实空余。
-                                                caps[di] = 0L;
-                                            }
-                                            if (inserted < want) {
-                                                long reProbe = probeItem(handler, stack);
-                                                caps[di] = reProbe > 0L ? reProbe : -1L;
-                                            }
-                                        }
-                                    }
-                                }
-                                if (!moving.isEmpty()) {
-                                    // t3/P0-1 守恒闭环：回源被拒的余量挂账，下个 pass 优先补投。
-                                    // 此前直接 warn 丢弃（货物凭空消失）。
-                                    ItemStack left = srcHandler.insertItem(slot, moving, false);
-                                    if (!left.isEmpty()) {
-                                        WirelessLedger.parkItem(pass.level.dimension(), src.pos, slot, left);
-                                    }
-                                }
-                                // P1-10：净移动——只有真实插入成功才置 moved（回源/挂账不算），
-                                // 否则 idleWait 恒被钉在 4t，与 P0-3 叠加形成永久空转。
-                                if (insertedTotal > 0L) {
-                                    moved = true;
-                                }
-                            }
+                            moved |= executeItemTransfer(pass, srcHandler, src, slot, stack, caps, totalAccepted, n, order, offset);
                         }
                     }
                 }
             }
         }
+    }
+
+    /** 探测各频道目标可收量并按均分+carry 填充 accept（自 transferItems 拆出，逻辑原样）。 */
+    private static long probeAndAcceptItems(ChannelPass pass, ItemStack stack, long[] caps, int n, int[] order, int offset) {
+        long remaining = (long) stack.getCount();
+        long totalAccepted = 0L;
+        pass.clearAccept(n);
+        for (int k = 0; k < n && remaining > 0L; ++k) {
+            int di = order[(k + offset) % n];
+            long cap = caps[di];
+            if (cap == 0L) {
+                IItemHandler handler = pass.itemHandler(di);
+                if (handler == null) {
+                    continue;
+                }
+                cap = probeItem(handler, stack);
+                caps[di] = cap > 0L ? cap : -1L;
+                if (cap <= 0L) {
+                    continue;
+                }
+            } else if (cap < 0L) {
+                continue;
+            }
+            long share = (remaining + (long) (n - k) - 1L) / (long) (n - k);
+            long offer = Math.min(share, Math.min(remaining, cap));
+            if (offer > 0L) {
+                pass.accept[k] = offer;
+                remaining -= offer;
+                totalAccepted += offer;
+            }
+        }
+        return totalAccepted;
+    }
+
+    /** 抽取并按 accept 分发；不足回源、再挂账（自 transferItems 拆出，逻辑原样）。返回是否净移动。 */
+    private static boolean executeItemTransfer(ChannelPass pass, IItemHandler srcHandler, WirelessManagerTileEntity.FaceRef src, int slot, ItemStack stack, long[] caps, long totalAccepted, int n, int[] order, int offset) {
+            ItemStack extracted = srcHandler.extractItem(slot, (int) Math.min(totalAccepted, 2147483647L), false);
+            if (!extracted.isEmpty()) {
+                // t3/P0-1：先补投本源历史挂账（费容量不置 moved），再发本轮货。
+                WirelessLedger.retryItems(pass.level, pass.level.dimension(), src.pos, slot);
+                ItemStack moving = extracted;
+                long insertedTotal = 0L;   // P1-10：净移动计数（仅真实插入，非回灌）
+                for (int k = 0; k < n && !moving.isEmpty(); ++k) {
+                    long want = pass.accept[k];
+                    if (want > 0L) {
+                        pass.accept[k] = 0L;
+                        int di = order[(k + offset) % n];
+                        IItemHandler handler = pass.itemHandler(di);
+                        if (handler != null) {
+                            ItemStack part = moving.copy();
+                            part.setCount((int) Math.min((long) moving.getCount(), want));
+                            ItemStack rest = insertInto(handler, part, false);
+                            long inserted = (long) (part.getCount() - rest.getCount());
+                            if (inserted > 0L) {
+                                moving.shrink((int) inserted);
+                                insertedTotal += inserted;
+                                // T-F2 无线侧同款：缓存失效，下轮重探真实空余。
+                                caps[di] = 0L;
+                            }
+                            if (inserted < want) {
+                                long reProbe = probeItem(handler, stack);
+                                caps[di] = reProbe > 0L ? reProbe : -1L;
+                            }
+                        }
+                    }
+                }
+                if (!moving.isEmpty()) {
+                    // t3/P0-1 守恒闭环：回源被拒的余量挂账，下个 pass 优先补投。
+                    // 此前直接 warn 丢弃（货物凭空消失）。
+                    ItemStack left = srcHandler.insertItem(slot, moving, false);
+                    if (!left.isEmpty()) {
+                        WirelessLedger.parkItem(pass.level.dimension(), src.pos, slot, left);
+                    }
+                }
+                // P1-10：净移动——只有真实插入成功才置 moved（回源/挂账不算），
+                // 否则 idleWait 恒被钉在 4t，与 P0-3 叠加形成永久空转。
+                if (insertedTotal > 0L) {
+            return true;
+                }
+            }
+        return false;
     }
 
     private static boolean transferFluids(ChannelPass pass, List extracts, PipeFilter filter, WirelessManagerTileEntity.ChannelConfig cfg) {
@@ -181,87 +193,101 @@ public final class WirelessManagerTransferHandler {
                     if (!stack.isEmpty() && filter.matchesFluid(stack)) {
                         int offset = cfg.transferMode == 0 ? rrOffset(n, cfg) : 0;
                         long[] caps = pass.fluidCaps(new FluidKey(stack.getFluid(), stack));
-                        long remaining = (long) stack.getAmount();
-                        long totalAccepted = 0L;
-                        pass.clearAccept(n);
-                        for (int k = 0; k < n && remaining > 0L; ++k) {
-                            int di = order[(k + offset) % n];
-                            long cap = caps[di];
-                            if (cap == 0L) {
-                                IFluidHandler handler = pass.fluidHandler(di);
-                                if (handler == null) {
-                                    continue;
-                                }
-                                cap = probeFluid(handler, stack);
-                                caps[di] = cap > 0L ? cap : -1L;
-                                if (cap <= 0L) {
-                                    continue;
-                                }
-                            } else if (cap < 0L) {
-                                continue;
-                            }
-                            long share = (remaining + (long) (n - k) - 1L) / (long) (n - k);
-                            long offer = Math.min(share, Math.min(remaining, cap));
-                            if (offer > 0L) {
-                                pass.accept[k] = offer;
-                                remaining -= offer;
-                                totalAccepted += offer;
-                            }
-                        }
+                        long totalAccepted = probeAndAcceptFluids(pass, stack, caps, n, order, offset);
                         if (totalAccepted > 0L) {
-                            // P0-3：必须用「带介质约束」的 drain 重载——无参 drain(int) 由 handler 自行
-                            // 跨全部 tank 分配，逐 tank 循环里会抽出异种介质（串味/被拒/绕过过滤器）。
-                            FluidStack drained = srcHandler.drain(
-                                    stack.copyWithAmount((int) Math.min(totalAccepted, 2147483647L)),
-                                    IFluidHandler.FluidAction.EXECUTE);
-                            if (!drained.isEmpty()) {
-                                // t3/P0-1：先补投本源历史挂账，再发本轮货。
-                                WirelessLedger.retryFluids(pass.level, pass.level.dimension(), src.pos);
-                                FluidStack moving = drained;
-                                long insertedTotal = 0L;   // P1-10：净移动计数（仅真实填充，非回灌）
-                                for (int k = 0; k < n && !moving.isEmpty(); ++k) {
-                                    long want = pass.accept[k];
-                                    if (want > 0L) {
-                                        pass.accept[k] = 0L;
-                                        int di = order[(k + offset) % n];
-                                        IFluidHandler handler = pass.fluidHandler(di);
-                                        if (handler != null) {
-                                            FluidStack part = moving.copy();
-                                            part.setAmount((int) Math.min((long) moving.getAmount(), want));
-                                            int filled = handler.fill(part, IFluidHandler.FluidAction.EXECUTE);
-                                            if (filled > 0) {
-                                                moving.shrink(filled);
-                                                insertedTotal += filled;
-                                                // T-F2 无线侧同款：缓存失效，下轮重探真实空余。
-                                                caps[di] = 0L;
-                                            }
-                                            if ((long) filled < want) {
-                                                long reProbe = probeFluid(handler, stack);
-                                                caps[di] = reProbe > 0L ? reProbe : -1L;
-                                            }
-                                        }
-                                    }
-                                }
-                                if (!moving.isEmpty()) {
-                                    // t3/P0-1 守恒闭环：回源被拒的余量挂账（此前 warn 后丢弃）。
-                                    int refilled = srcHandler.fill(moving, IFluidHandler.FluidAction.EXECUTE);
-                                    if (refilled > 0) {
-                                        moving.shrink(refilled);
-                                    }
-                                    if (!moving.isEmpty()) {
-                                        WirelessLedger.parkFluid(pass.level.dimension(), src.pos, moving);
-                                    }
-                                }
-                                // P1-10：净移动——仅真实填充成功才置 moved。
-                                if (insertedTotal > 0L) {
-                                    moved = true;
-                                }
-                            }
+                            moved |= executeFluidTransfer(pass, srcHandler, src, stack, caps, totalAccepted, n, order, offset);
                         }
                     }
                 }
             }
         }
+    }
+
+    /** 探测各频道流体目标可收量并按均分+carry 填充 accept（自 transferFluids 拆出，逻辑原样）。 */
+    private static long probeAndAcceptFluids(ChannelPass pass, FluidStack stack, long[] caps, int n, int[] order, int offset) {
+        long remaining = (long) stack.getAmount();
+        long totalAccepted = 0L;
+        pass.clearAccept(n);
+        for (int k = 0; k < n && remaining > 0L; ++k) {
+            int di = order[(k + offset) % n];
+            long cap = caps[di];
+            if (cap == 0L) {
+                IFluidHandler handler = pass.fluidHandler(di);
+                if (handler == null) {
+                    continue;
+                }
+                cap = probeFluid(handler, stack);
+                caps[di] = cap > 0L ? cap : -1L;
+                if (cap <= 0L) {
+                    continue;
+                }
+            } else if (cap < 0L) {
+                continue;
+            }
+            long share = (remaining + (long) (n - k) - 1L) / (long) (n - k);
+            long offer = Math.min(share, Math.min(remaining, cap));
+            if (offer > 0L) {
+                pass.accept[k] = offer;
+                remaining -= offer;
+                totalAccepted += offer;
+            }
+        }
+        return totalAccepted;
+    }
+
+    /** drain 并按 accept 分发；不足回源、再挂账（自 transferFluids 拆出，逻辑原样）。返回是否净移动。 */
+    private static boolean executeFluidTransfer(ChannelPass pass, IFluidHandler srcHandler, WirelessManagerTileEntity.FaceRef src, FluidStack stack, long[] caps, long totalAccepted, int n, int[] order, int offset) {
+        if (totalAccepted > 0L) {
+            // P0-3：必须用「带介质约束」的 drain 重载——无参 drain(int) 由 handler 自行
+            // 跨全部 tank 分配，逐 tank 循环里会抽出异种介质（串味/被拒/绕过过滤器）。
+            FluidStack drained = srcHandler.drain(
+                    stack.copyWithAmount((int) Math.min(totalAccepted, 2147483647L)),
+                    IFluidHandler.FluidAction.EXECUTE);
+            if (!drained.isEmpty()) {
+                // t3/P0-1：先补投本源历史挂账，再发本轮货。
+                WirelessLedger.retryFluids(pass.level, pass.level.dimension(), src.pos);
+                FluidStack moving = drained;
+                long insertedTotal = 0L;   // P1-10：净移动计数（仅真实填充，非回灌）
+                for (int k = 0; k < n && !moving.isEmpty(); ++k) {
+                    long want = pass.accept[k];
+                    if (want > 0L) {
+                        pass.accept[k] = 0L;
+                        int di = order[(k + offset) % n];
+                        IFluidHandler handler = pass.fluidHandler(di);
+                        if (handler != null) {
+                            FluidStack part = moving.copy();
+                            part.setAmount((int) Math.min((long) moving.getAmount(), want));
+                            int filled = handler.fill(part, IFluidHandler.FluidAction.EXECUTE);
+                            if (filled > 0) {
+                                moving.shrink(filled);
+                                insertedTotal += filled;
+                                // T-F2 无线侧同款：缓存失效，下轮重探真实空余。
+                                caps[di] = 0L;
+                            }
+                            if ((long) filled < want) {
+                                long reProbe = probeFluid(handler, stack);
+                                caps[di] = reProbe > 0L ? reProbe : -1L;
+                            }
+                        }
+                    }
+                }
+                if (!moving.isEmpty()) {
+                    // t3/P0-1 守恒闭环：回源被拒的余量挂账（此前 warn 后丢弃）。
+                    int refilled = srcHandler.fill(moving, IFluidHandler.FluidAction.EXECUTE);
+                    if (refilled > 0) {
+                        moving.shrink(refilled);
+                    }
+                    if (!moving.isEmpty()) {
+                        WirelessLedger.parkFluid(pass.level.dimension(), src.pos, moving);
+                    }
+                }
+                // P1-10：净移动——仅真实填充成功才置 moved。
+                if (insertedTotal > 0L) {
+            return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static long probeItem(IItemHandler handler, ItemStack stack) {

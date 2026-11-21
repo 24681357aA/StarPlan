@@ -844,280 +844,299 @@ public class RouterTileEntity extends BlockEntity {
                         inputTransferMode, list.size(), stack.getCount(), RouterTileEntity.this.getBlockPos().toShortString());
             }
             if (inputTransferMode == 0) {
-                // 鐢ㄦ埛璇夋眰锛堝潎鍒嗭級锛氭寜銆岀洰鏍囩湡瀹炲閲忔瘮渚嬨€嶅垎閰嶏紙A 鏀归€狅級銆?
-                // 鏃у疄鐜?share = 浼犲叆閲?鏈哄櫒鏁扳€斺€斾唤棰濋殢浼犲叆閲忓彉鍖栵紝瀵艰嚧鎺㈡祴锛堜紶澶ф帰閽堬級涓?
-                // 鎵ц锛堜紶鍒嗛厤閲忥級绠楀嚭涓嶅悓浠介锛屾帰娴嬬粨璁轰笌瀹為檯鎻掑叆涓ラ噸鑴辫妭
-                //锛堝疄娴?extracted=640 浠?inserted=48锛岀櫧鎼?92%锛夈€?
-                // 鏂板疄鐜帮細鍏?SIMULATE 鎺㈡瘡鍙版満鍣ㄧ湡瀹炲彲鏀堕噺 cap_i锛屽啀鎸?cap_i/危cap 鍒嗛厤鈥斺€?
-                // 浠介鍙敱鐩爣瀹归噺鍐冲畾锛屼笌浼犲叆閲忔棤鍏筹紝鎺㈡祴涓庢墽琛岀粨鏋滃繀鐒朵竴鑷淬€?
-                net.minecraft.world.item.ItemStack remaining = stack.copy();
-                int n = list.size();
-                long[] caps = new long[n];
-                IItemHandler[] handlers = new IItemHandler[n];
-                long totalCap = 0L;
-                // 绗竴閬嶏細鎺㈡祴姣忓彴鐪熷疄鍙敹閲忋€?
-                // 鎺㈤拡閲?= 鏈浼犲叆閲忥紙stack.getCount()锛夆€斺€擲IMULATE 涓?EXECUTE 涓ゆ璋冪敤
-                // 浼犲叆閲忎笉鍚屾椂锛屽悇鑷寜銆岃嚜宸辩殑閲忋€嶆帰娴?鍒嗛厤锛屾瘮渚嬪熀鍑嗚嚜娲斤細
-                //   鎺㈡祴锛歝ap_i 鏄€屼紶鍏?640 鏃惰繖鍙拌兘鏀跺灏戙€?
-                //   鎵ц锛歴hare_i = 150 脳 cap_i / 危cap锛堟瘮渚嬩笉鍙橈級
-                // 杩欐牱浠介姣斾緥濮嬬粓鐢卞閲忓喅瀹氾紝涓庝紶鍏ラ噺瑙ｈ€︺€?
-                int probeAmount = stack.getCount();
-                // 鎺㈡祴缂撳瓨鍛戒腑锛氬悓 tick + 鍚岀墿鍝侊紙鍚粍浠讹級+ 鍚屾満鍣ㄥ垪琛ㄥ疄渚?鈫?鐩存帴澶嶇敤 caps/total銆?
-                // 澶嶇敤鏃惰烦杩囩涓€閬嶉€愬彴鎺㈡祴锛?6 鍙板伐鍘傚疄娴嬫瘡娆＄害 3.9ms锛宲ass 鍐呭婧愭Ы浼氶噸澶嶆帰娴嬶級銆?
-                // EXECUTE 鍚庢湁澧為噺淇锛屽悓 tick 鍐呯紦瀛樹繚鎸佺簿纭紱璺?tick 鑷姩澶辨晥锛堟満鍣ㄦ秷鑰楄吘绌洪棿锛夈€?
-                long tickNow = level != null ? level.getGameTime() : Long.MIN_VALUE;
-                boolean probeCacheHit = probeCacheCaps != null && probeCacheCaps.length == n
-                        && probeCacheItem == stack.getItem()
-                        && java.util.Objects.equals(probeCachePatch, stack.getComponentsPatch())
-                        && probeCacheTick == tickNow
-                        && probeCacheList == list;
-                if (probeCacheHit) {
-                    caps = probeCacheCaps;
-                    totalCap = probeCacheTotal;
-                    handlers = probeCacheHandlers;   // P0-2：命中分支必须一并恢复 handlers
-                } else {
-                    for (int i = 0; i < n; i++) {
-                        RouterNetwork.Machine m = list.get(i);
-                        Level w = machineLevel(m);
-                        if (w == null) continue;
-                        IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
-                        if (h == null) continue;
-                        handlers[i] = h;
-                        long cap = probeCapacity(m, h, stack, probeAmount, tickNow);
-                        if (cap > 0L) {
-                            caps[i] = cap;
-                            totalCap += cap;
-                        }
-                    }
-                    // 鍐欑紦瀛橈紙鍏嬮殕鍓湰锛氭湰鍦?caps 涓庣紦瀛樺垎绂伙紝EXECUTE 淇鍙綔鐢ㄧ紦瀛橈級
-                    // 鍐欑紦瀛橈紙鍏嬮殕鍓湰锛氭湰鍦?caps 涓庣紦瀛樺垎绂伙紝EXECUTE 淇鍙綔鐢ㄧ紦瀛橈級
-                    probeCacheItem = stack.getItem();
-                    probeCachePatch = stack.getComponentsPatch();
-                    probeCacheTick = tickNow;
-                    probeCacheList = list;
-                    probeCacheCaps = caps.clone();
-                    probeCacheHandlers = handlers.clone();   // P0-2：与 caps 同步缓存 handlers
-                    probeCacheTotal = totalCap;
-                }
-                if (totalCap <= 0L) {
-                    return remaining; // 鍏ㄦ弧锛氳儗鍘嬶紝涓嶆娊鍙?
-                }
-                // [涓存椂璇婃柇] 鎵撳嵃姣忓彴 cap 涓庢€诲閲忊€斺€旈獙璇?A 鏀归€犵殑瀹归噺姣斾緥鏄惁鍚堢悊銆?
-                // 鎬婚椄锛歞ebug && pipeDiagLog锛圥ipeTransferHandler.diagLogOn锛夈€?
-                if (simulate
-                        && com.tqls.starplan.generallogistics.logic.PipeTransferHandler.diagLogOn
-                        && com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.isDebugEnabled()) {
-                    StringBuilder sb = new StringBuilder();
-                    for (int i = 0; i < n; i++) {
-                        if (i > 0) sb.append(',');
-                        sb.append(caps[i]);
-                    }
-                    com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
-                            "[GL diag] mode0 caps=[{}] totalCap={} in={} pos={}",
-                            sb, totalCap, stack.getCount(), RouterTileEntity.this.getBlockPos().toShortString());
-                }
-                // 绗簩閬嶏細鎸夊閲忔瘮渚嬪垎閰嶅苟鎵ц
-                for (int i = 0; i < n && !remaining.isEmpty(); i++) {
-                    IItemHandler h = handlers[i];
-                    if (h == null || caps[i] <= 0L) continue;
-                    RouterNetwork.Machine m = list.get(i);
-                    // 浠介 = 浼犲叆閲?脳 cap_i / 危cap锛堟瘮渚嬬敱瀹归噺鍐冲畾锛屼笌浼犲叆閲忕粷瀵瑰€兼棤鍏筹級
-                    long share = (long) Math.ceil((double) stack.getCount() * caps[i] / totalCap);
-                    int wantCount = (int) Math.min(Math.min(share, caps[i]), remaining.getCount());
-                    if (wantCount <= 0) continue;
-                    net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
-                    // 鎬ц兘锛歡etSlots() 鎻愬埌寰幆澶栵紙Mek 姣忔璋冪敤閮?new ArrayList锛夈€?
-                    // P2 (2026-11-15): insertable-slots cache (excludes output slots) + lastGoodSlot priority.
-                    int[] insertSlots = insertableSlotsFor(m, h, remaining, tickNow);
-                    if (lastGoodSlot.length <= i) {
-                        int[] grown = new int[Math.max(n, i + 1)];
-                        java.util.Arrays.fill(grown, -1);
-                        System.arraycopy(lastGoodSlot, 0, grown, 0, lastGoodSlot.length);
-                        lastGoodSlot = grown;
-                    }
-                    int last = lastGoodSlot[i];
-                    if (last >= 0 && !offer.isEmpty()) {
-                        offer = h.insertItem(last, offer, simulate);
-                    }
-                    for (int idx : insertSlots) {
-                        if (offer.isEmpty()) break;
-                        if (idx == last) continue;
-                        offer = h.insertItem(idx, offer, simulate);
-                    }
-                    remaining.shrink(wantCount - offer.getCount());
-                    // 淇濊瘉鍚?tick 鍐呭悗缁?SIMULATE/EXECUTE 鐢ㄣ€屾彃鍏ュ悗鐨勫墿浣欏閲忋€嶏紝
-                    // 閬垮厤銆岀紦瀛樿櫄楂?鈫?鎺㈡祴瓒呭彂 鈫?鎶戒簡閫€鍥炪€嶃€?
-                    // cacheHit 鏃?caps 涓?probeCacheCaps 鍚屽紩鐢紝鏈湴 caps[i] 鍚屾鍑忓皬涔熸纭?
-                    //锛堝弽鏄犺鏈哄櫒瀹為檯鍓╀綑瀹归噺锛夛紱miss 鏃?probeCacheCaps 鏄厠闅嗗壇鏈紝浜掍笉褰卞搷銆?
-                    if (!simulate && probeCacheCaps != null && i < probeCacheCaps.length) {
-                        int delta = wantCount - offer.getCount();
-                        if (delta > 0) {
-                            probeCacheCaps[i] = Math.max(0L, probeCacheCaps[i] - delta);
-                            probeCacheTotal = Math.max(0L, probeCacheTotal - delta);
-                        }
-                    }
-                }
-                // [涓存椂璇婃柇] 鎵撳嵃 A 鍒嗘敮杩斿洖鐨?remaining鈥斺€斿垽瀹氬け鐪熷嚭鍦?share 璁＄畻杩樻槸 probeItem 渚с€?
-                // 鎬婚椄锛歞ebug && pipeDiagLog锛圥ipeTransferHandler.diagLogOn锛夈€?
-                if (simulate
-                        && com.tqls.starplan.generallogistics.logic.PipeTransferHandler.diagLogOn
-                        && com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.isDebugEnabled()) {
-                    com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
-                            "[GL diag] mode0 return remaining={} in={} totalCap={} pos={}",
-                            remaining.getCount(), stack.getCount(), totalCap,
-                            RouterTileEntity.this.getBlockPos().toShortString());
-                }
-                return remaining;
+                return insertMode0(stack, simulate, list);
             }
             if (inputTransferMode == 3) {
-                // 妯″紡 3锛堢帺瀹跺彲閫夛級锛氬潎鍒嗘剰鍥?+ 閫愬彴鐏屾弧鈥斺€?*鍗曡疆瀹炵幇**銆?
-                //
-                // 銆愪慨澶?2026-11-13銆戝師瀹炵幇鏄€岀涓€杞潎鍒?+ 绗簩杞亴婊°€嶄袱杞惊鐜紝瀵艰嚧
-                // SIMULATE 涓嬮噸澶嶈鏁帮細SIMULATE 涓嶆敼鐩爣鐘舵€侊紝涓よ疆閮戒細鐪嬪埌鍚屼竴鎵圭┖浣嶏紝
-                // 鎺㈡祴鍊艰櫄楂樺埌 2 鍊嶏紙瀹炴祴 extracted=344 = 鐪熷疄瀹归噺 172 脳 2锛夛紝
-                // 浜庢槸鎶?344 鍙彃 172銆侀€€ 172锛屾晥鐜?50%銆?
-                //
-                // 鏂板疄鐜板崟杞亶鍘嗭細姣忓彴鍙敤棰濆害 = 鍧囧垎浠介 + 鍓嶉潰鏈哄櫒娌″悆瀹岀殑 carry锛?
-                // 濉炰笉瀹岀殑绔嬪嵆婊氱粰涓嬩竴鍙帮紙鑰屼笉鏄暀鍒扮浜岃疆鍐嶉亶鍘嗕竴閬嶏級銆?
-                // 璇箟涓庛€屽厛鍧囧垎銆佸墿浣欒ˉ婕忋€嶇瓑浠凤紝浣嗗彧鏈変竴杞亶鍘嗭紝鎺㈡祴涓嶄細閲嶅璁℃暟銆?
-                net.minecraft.world.item.ItemStack remaining = stack.copy();
-                int n = list.size();
-                int total = remaining.getCount();
-                long shareTarget = Math.max(1, (long) Math.ceil((double) total / Math.max(1, n)));
-                long carry = 0L; // 鍓嶉潰鏈哄櫒娌″瀹岀殑棰濆害锛屾粴缁欎笅涓€鍙?
-                long tickNow = level != null ? level.getGameTime() : 0L;
-                for (int i = 0; i < n; i++) {
-                    RouterNetwork.Machine m = list.get(i);
-                    if (remaining.isEmpty()) break;
-                    Level w = machineLevel(m);
-                    if (w == null) continue;
-                    IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
-                    if (h == null) continue;
-                    // 鏈彴棰濆害 = 鍧囧垎浠介 + 鍓嶉潰绉疮鐨勫墿浣欙紙鏈€鍚庝竴鍙拌嚜鐒舵壙鎷呭叏閮ㄤ綑閲忥級
-                    long quota = shareTarget + carry;
-                    int wantCount = (int) Math.min(Math.min(quota, remaining.getCount()), Integer.MAX_VALUE);
-                    if (wantCount <= 0) continue;
-                    net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
-                    int[] insertSlots = insertableSlotsFor(m, h, remaining, tickNow);
-                    if (lastGoodSlot.length <= i) {
-                        int[] grown = new int[Math.max(n, i + 1)];
-                        java.util.Arrays.fill(grown, -1);
-                        System.arraycopy(lastGoodSlot, 0, grown, 0, lastGoodSlot.length);
-                        lastGoodSlot = grown;
-                    }
-                    int last = lastGoodSlot[i];
-                    if (last >= 0 && !offer.isEmpty()) {
-                        offer = h.insertItem(last, offer, simulate);
-                    }
-                    for (int idx : insertSlots) {
-                        if (offer.isEmpty()) break;
-                        if (idx == last) continue;
-                        offer = h.insertItem(idx, offer, simulate);
-                    }
-                    long inserted = wantCount - offer.getCount();
-                    remaining.shrink((int) inserted);
-                    carry = quota - inserted; // 娌″瀹岀殑棰濆害婊氬埌涓嬩竴鍙?
-                }
-                return remaining;
+                return insertMode3(stack, simulate, list);
             }
             if (inputTransferMode == 4) {
-                // 妯″紡 4锛堣瘯楠岋級锛氭ā寮?3 鐨勫潎鍒?閫愬彴鐏屾弧 + 姣忓彴鏈哄櫒妲芥暟缂撳瓨鈥斺€?
-                // 璇箟涓庢ā寮?3 瀹屽叏涓€鑷达紙shareTarget 鍧囧垎 + carry 婊氬姩 + handler 鑷嫆锛夛紝
-                // 鍞竴宸紓锛氥€屾瘡鍙版Ы鏁般€嶄粠缂撳瓨璇诲彇锛屾秷闄?Mek getSlots() 姣忔 new ArrayList 鐨勭儹鐐?
-                //锛坖stack 瀹炶瘉 32/60 閲囨牱钀界偣锛?56 鍙板崟娆¤皟鐢?15ms鈫掔害 2.5ms锛屽洖 4ms 棰勭畻鍐咃級銆?
-                // 纭绋冲畾鍚庢ā寮?3 鍙€€褰广€?
-                net.minecraft.world.item.ItemStack remaining = stack.copy();
-                int n = list.size();
-                long tickNow = level != null ? level.getGameTime() : 0L;
-                // 妲芥暟缂撳瓨澶辨晥锛氭満鍣ㄥ垪琛ㄩ噸寤猴紙寮曠敤鍙樺寲锛? 鏈哄櫒鏁板彉鍖?/ TTL 200t
-                if (mode4SlotCountsList != list || mode4SlotCounts.length != n
-                        || tickNow - mode4SlotCountsTick > 200) {
-                    mode4SlotCounts = new int[n];
-                    for (int i = 0; i < n; i++) {
-                        RouterNetwork.Machine m = list.get(i);
-                        Level w = machineLevel(m);
-                        IItemHandler h = w == null ? null : CapabilityCache.item(w, m.pos, m.side.getOpposite());
-                        mode4SlotCounts[i] = h == null ? 0 : h.getSlots();
-                    }
-                    mode4SlotCountsList = list;
-                    mode4SlotCountsTick = tickNow;
-                }
-                int total = remaining.getCount();
-                long shareTarget = Math.max(1, (long) Math.ceil((double) total / Math.max(1, n)));
-                long carry = 0L;
+                return insertMode4(stack, simulate, list);
+            }
+            return insertSequential(stack, simulate);
+        }
+
+        /** 模式 0：探测 + 容量比例分配（自 insertItem 拆出，逻辑原样）。 */
+        private net.minecraft.world.item.ItemStack insertMode0(net.minecraft.world.item.ItemStack stack, boolean simulate, List<RouterNetwork.Machine> list) {
+            // 鐢ㄦ埛璇夋眰锛堝潎鍒嗭級锛氭寜銆岀洰鏍囩湡瀹炲閲忔瘮渚嬨€嶅垎閰嶏紙A 鏀归€狅級銆?
+            // 鏃у疄鐜?share = 浼犲叆閲?鏈哄櫒鏁扳€斺€斾唤棰濋殢浼犲叆閲忓彉鍖栵紝瀵艰嚧鎺㈡祴锛堜紶澶ф帰閽堬級涓?
+            // 鎵ц锛堜紶鍒嗛厤閲忥級绠楀嚭涓嶅悓浠介锛屾帰娴嬬粨璁轰笌瀹為檯鎻掑叆涓ラ噸鑴辫妭
+            //锛堝疄娴?extracted=640 浠?inserted=48锛岀櫧鎼?92%锛夈€?
+            // 鏂板疄鐜帮細鍏?SIMULATE 鎺㈡瘡鍙版満鍣ㄧ湡瀹炲彲鏀堕噺 cap_i锛屽啀鎸?cap_i/危cap 鍒嗛厤鈥斺€?
+            // 浠介鍙敱鐩爣瀹归噺鍐冲畾锛屼笌浼犲叆閲忔棤鍏筹紝鎺㈡祴涓庢墽琛岀粨鏋滃繀鐒朵竴鑷淬€?
+            net.minecraft.world.item.ItemStack remaining = stack.copy();
+            int n = list.size();
+            long[] caps = new long[n];
+            IItemHandler[] handlers = new IItemHandler[n];
+            long totalCap = 0L;
+            // 绗竴閬嶏細鎺㈡祴姣忓彴鐪熷疄鍙敹閲忋€?
+            // 鎺㈤拡閲?= 鏈浼犲叆閲忥紙stack.getCount()锛夆€斺€擲IMULATE 涓?EXECUTE 涓ゆ璋冪敤
+            // 浼犲叆閲忎笉鍚屾椂锛屽悇鑷寜銆岃嚜宸辩殑閲忋€嶆帰娴?鍒嗛厤锛屾瘮渚嬪熀鍑嗚嚜娲斤細
+            //   鎺㈡祴锛歝ap_i 鏄€屼紶鍏?640 鏃惰繖鍙拌兘鏀跺灏戙€?
+            //   鎵ц锛歴hare_i = 150 脳 cap_i / 危cap锛堟瘮渚嬩笉鍙橈級
+            // 杩欐牱浠介姣斾緥濮嬬粓鐢卞閲忓喅瀹氾紝涓庝紶鍏ラ噺瑙ｈ€︺€?
+            int probeAmount = stack.getCount();
+            // 鎺㈡祴缂撳瓨鍛戒腑锛氬悓 tick + 鍚岀墿鍝侊紙鍚粍浠讹級+ 鍚屾満鍣ㄥ垪琛ㄥ疄渚?鈫?鐩存帴澶嶇敤 caps/total銆?
+            // 澶嶇敤鏃惰烦杩囩涓€閬嶉€愬彴鎺㈡祴锛?6 鍙板伐鍘傚疄娴嬫瘡娆＄害 3.9ms锛宲ass 鍐呭婧愭Ы浼氶噸澶嶆帰娴嬶級銆?
+            // EXECUTE 鍚庢湁澧為噺淇锛屽悓 tick 鍐呯紦瀛樹繚鎸佺簿纭紱璺?tick 鑷姩澶辨晥锛堟満鍣ㄦ秷鑰楄吘绌洪棿锛夈€?
+            long tickNow = level != null ? level.getGameTime() : Long.MIN_VALUE;
+            boolean probeCacheHit = probeCacheCaps != null && probeCacheCaps.length == n
+                    && probeCacheItem == stack.getItem()
+                    && java.util.Objects.equals(probeCachePatch, stack.getComponentsPatch())
+                    && probeCacheTick == tickNow
+                    && probeCacheList == list;
+            if (probeCacheHit) {
+                caps = probeCacheCaps;
+                totalCap = probeCacheTotal;
+                handlers = probeCacheHandlers;   // P0-2：命中分支必须一并恢复 handlers
+            } else {
                 for (int i = 0; i < n; i++) {
-                    if (remaining.isEmpty()) break;
                     RouterNetwork.Machine m = list.get(i);
                     Level w = machineLevel(m);
                     if (w == null) continue;
                     IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
                     if (h == null) continue;
-                    // Pipez 寮忓粔浠烽鍒わ細鍏ㄦ弧鏈哄櫒鐩存帴璺宠繃锛岀渷涓€娆¤法 mod insertItem 璋冪敤
-                    if (isHandlerFull(h, mode4SlotCounts[i])) continue;
-                    long quota = shareTarget + carry;
-                    int wantCount = (int) Math.min(Math.min(quota, remaining.getCount()), Integer.MAX_VALUE);
-                    if (wantCount <= 0) continue;
-                    net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
-                    // 鍙彃鍏ユЫ浣嶏紙A 閫氱敤 + B Mek 涓撶敤 + C 浼樺厛涓婃鎴愬姛锛夛細
-                    // 鍙亶鍘嗙湡姝ｆ帴鍙楄鐗╁搧鐨勬Ы鈥斺€旇緭鍑烘Ы锛? 涓級涓嶅啀浜х敓璺?mod 璋冪敤銆?
-                    int[] insertSlots = insertableSlotsFor(m, h, remaining, tickNow);
-                    // 纭繚 lastGoodSlot 鏈夋湰鍙扮殑妲戒綅锛?1 = 鏈煡锛?
-                    if (lastGoodSlot.length <= i) {
-                        int[] grown = new int[Math.max(n, i + 1)];
-                        java.util.Arrays.fill(grown, -1);
-                        System.arraycopy(lastGoodSlot, 0, grown, 0, lastGoodSlot.length);
-                        lastGoodSlot = grown;
+                    handlers[i] = h;
+                    long cap = probeCapacity(m, h, stack, probeAmount, tickNow);
+                    if (cap > 0L) {
+                        caps[i] = cap;
+                        totalCap += cap;
                     }
-                    // C锛氫紭鍏堣瘯涓婃鎴愬姛鐨勬Ы锛堥€氬父 1 娆¤皟鐢ㄥ懡涓級
-                    int last = lastGoodSlot[i];
-                    int goodSlot = -1;   // 鏈瀹為檯鎴愬姛鎻掑叆鐨勬Ы
-                    if (last >= 0 && !offer.isEmpty()) {
-                        int before = offer.getCount();
-                        offer = h.insertItem(last, offer, simulate);
-                        if (offer.getCount() < before) {
-                            goodSlot = last;   // 鍛戒腑
-                        }
-                    }
-                    for (int idx : insertSlots) {
-                        if (offer.isEmpty()) break;
-                        if (idx == last) continue;   // 宸茶瘯杩?
-                        int before = offer.getCount();
-                        offer = h.insertItem(idx, offer, simulate);
-                        if (offer.getCount() < before && goodSlot < 0) {
-                            goodSlot = idx;          // 璁板綍棣栦釜瀹為檯鎴愬姛鐨勬Ы
-                        }
-                    }
-                    if (goodSlot >= 0) {
-                        lastGoodSlot[i] = goodSlot;   // 涓嬫浼樺厛璇曞畠
-                    }
-                    long inserted = wantCount - offer.getCount();
-                    remaining.shrink((int) inserted);
-                    carry = quota - inserted;
                 }
-                return remaining;
+                // 鍐欑紦瀛橈紙鍏嬮殕鍓湰锛氭湰鍦?caps 涓庣紦瀛樺垎绂伙紝EXECUTE 淇鍙綔鐢ㄧ紦瀛橈級
+                // 鍐欑紦瀛橈紙鍏嬮殕鍓湰锛氭湰鍦?caps 涓庣紦瀛樺垎绂伙紝EXECUTE 淇鍙綔鐢ㄧ紦瀛橈級
+                probeCacheItem = stack.getItem();
+                probeCachePatch = stack.getComponentsPatch();
+                probeCacheTick = tickNow;
+                probeCacheList = list;
+                probeCacheCaps = caps.clone();
+                probeCacheHandlers = handlers.clone();   // P0-2：与 caps 同步缓存 handlers
+                probeCacheTotal = totalCap;
             }
-            // 妯″紡 1/2锛氭寜璺濈鎺掑簭椤哄簭鐏屾弧锛堟渶杩?鏈€杩滀紭鍏堬紝姣忓彴濉炴弧鍐嶄笅涓€鍙帮級銆?
+            if (totalCap <= 0L) {
+                return remaining; // 鍏ㄦ弧锛氳儗鍘嬶紝涓嶆娊鍙?
+            }
+            // [涓存椂璇婃柇] 鎵撳嵃姣忓彴 cap 涓庢€诲閲忊€斺€旈獙璇?A 鏀归€犵殑瀹归噺姣斾緥鏄惁鍚堢悊銆?
+            // 鎬婚椄锛歞ebug && pipeDiagLog锛圥ipeTransferHandler.diagLogOn锛夈€?
+            if (simulate
+                    && com.tqls.starplan.generallogistics.logic.PipeTransferHandler.diagLogOn
+                    && com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.isDebugEnabled()) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < n; i++) {
+                    if (i > 0) sb.append(',');
+                    sb.append(caps[i]);
+                }
+                com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
+                        "[GL diag] mode0 caps=[{}] totalCap={} in={} pos={}",
+                        sb, totalCap, stack.getCount(), RouterTileEntity.this.getBlockPos().toShortString());
+            }
+            // 绗簩閬嶏細鎸夊閲忔瘮渚嬪垎閰嶅苟鎵ц
+            for (int i = 0; i < n && !remaining.isEmpty(); i++) {
+                IItemHandler h = handlers[i];
+                if (h == null || caps[i] <= 0L) continue;
+                RouterNetwork.Machine m = list.get(i);
+                // 浠介 = 浼犲叆閲?脳 cap_i / 危cap锛堟瘮渚嬬敱瀹归噺鍐冲畾锛屼笌浼犲叆閲忕粷瀵瑰€兼棤鍏筹級
+                long share = (long) Math.ceil((double) stack.getCount() * caps[i] / totalCap);
+                int wantCount = (int) Math.min(Math.min(share, caps[i]), remaining.getCount());
+                if (wantCount <= 0) continue;
+                net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
+                // 鎬ц兘锛歡etSlots() 鎻愬埌寰幆澶栵紙Mek 姣忔璋冪敤閮?new ArrayList锛夈€?
+                // P2 (2026-11-15): insertable-slots cache (excludes output slots) + lastGoodSlot priority.
+                int[] insertSlots = insertableSlotsFor(m, h, remaining, tickNow);
+                if (lastGoodSlot.length <= i) {
+                    int[] grown = new int[Math.max(n, i + 1)];
+                    java.util.Arrays.fill(grown, -1);
+                    System.arraycopy(lastGoodSlot, 0, grown, 0, lastGoodSlot.length);
+                    lastGoodSlot = grown;
+                }
+                int last = lastGoodSlot[i];
+                if (last >= 0 && !offer.isEmpty()) {
+                    offer = h.insertItem(last, offer, simulate);
+                }
+                for (int idx : insertSlots) {
+                    if (offer.isEmpty()) break;
+                    if (idx == last) continue;
+                    offer = h.insertItem(idx, offer, simulate);
+                }
+                remaining.shrink(wantCount - offer.getCount());
+                // 淇濊瘉鍚?tick 鍐呭悗缁?SIMULATE/EXECUTE 鐢ㄣ€屾彃鍏ュ悗鐨勫墿浣欏閲忋€嶏紝
+                // 閬垮厤銆岀紦瀛樿櫄楂?鈫?鎺㈡祴瓒呭彂 鈫?鎶戒簡閫€鍥炪€嶃€?
+                // cacheHit 鏃?caps 涓?probeCacheCaps 鍚屽紩鐢紝鏈湴 caps[i] 鍚屾鍑忓皬涔熸纭?
+                //锛堝弽鏄犺鏈哄櫒瀹為檯鍓╀綑瀹归噺锛夛紱miss 鏃?probeCacheCaps 鏄厠闅嗗壇鏈紝浜掍笉褰卞搷銆?
+                if (!simulate && probeCacheCaps != null && i < probeCacheCaps.length) {
+                    int delta = wantCount - offer.getCount();
+                    if (delta > 0) {
+                        probeCacheCaps[i] = Math.max(0L, probeCacheCaps[i] - delta);
+                        probeCacheTotal = Math.max(0L, probeCacheTotal - delta);
+                    }
+                }
+            }
+            // [涓存椂璇婃柇] 鎵撳嵃 A 鍒嗘敮杩斿洖鐨?remaining鈥斺€斿垽瀹氬け鐪熷嚭鍦?share 璁＄畻杩樻槸 probeItem 渚с€?
+            // 鎬婚椄锛歞ebug && pipeDiagLog锛圥ipeTransferHandler.diagLogOn锛夈€?
+            if (simulate
+                    && com.tqls.starplan.generallogistics.logic.PipeTransferHandler.diagLogOn
+                    && com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.isDebugEnabled()) {
+                com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
+                        "[GL diag] mode0 return remaining={} in={} totalCap={} pos={}",
+                        remaining.getCount(), stack.getCount(), totalCap,
+                        RouterTileEntity.this.getBlockPos().toShortString());
+            }
+            return remaining;
+        }
+
+        /** 模式 3：均分 + carry 顺延灌满（自 insertItem 拆出，逻辑原样）。 */
+        private net.minecraft.world.item.ItemStack insertMode3(net.minecraft.world.item.ItemStack stack, boolean simulate, List<RouterNetwork.Machine> list) {
+            // 妯″紡 3锛堢帺瀹跺彲閫夛級锛氬潎鍒嗘剰鍥?+ 閫愬彴鐏屾弧鈥斺€?*鍗曡疆瀹炵幇**銆?
+            //
+            // 銆愪慨澶?2026-11-13銆戝師瀹炵幇鏄€岀涓€杞潎鍒?+ 绗簩杞亴婊°€嶄袱杞惊鐜紝瀵艰嚧
+            // SIMULATE 涓嬮噸澶嶈鏁帮細SIMULATE 涓嶆敼鐩爣鐘舵€侊紝涓よ疆閮戒細鐪嬪埌鍚屼竴鎵圭┖浣嶏紝
+            // 鎺㈡祴鍊艰櫄楂樺埌 2 鍊嶏紙瀹炴祴 extracted=344 = 鐪熷疄瀹归噺 172 脳 2锛夛紝
+            // 浜庢槸鎶?344 鍙彃 172銆侀€€ 172锛屾晥鐜?50%銆?
+            //
+            // 鏂板疄鐜板崟杞亶鍘嗭細姣忓彴鍙敤棰濆害 = 鍧囧垎浠介 + 鍓嶉潰鏈哄櫒娌″悆瀹岀殑 carry锛?
+            // 濉炰笉瀹岀殑绔嬪嵆婊氱粰涓嬩竴鍙帮紙鑰屼笉鏄暀鍒扮浜岃疆鍐嶉亶鍘嗕竴閬嶏級銆?
+            // 璇箟涓庛€屽厛鍧囧垎銆佸墿浣欒ˉ婕忋€嶇瓑浠凤紝浣嗗彧鏈変竴杞亶鍘嗭紝鎺㈡祴涓嶄細閲嶅璁℃暟銆?
             net.minecraft.world.item.ItemStack remaining = stack.copy();
-            for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_ITEM, true)) {
+            int n = list.size();
+            int total = remaining.getCount();
+            long shareTarget = Math.max(1, (long) Math.ceil((double) total / Math.max(1, n)));
+            long carry = 0L; // 鍓嶉潰鏈哄櫒娌″瀹岀殑棰濆害锛屾粴缁欎笅涓€鍙?
+            long tickNow = level != null ? level.getGameTime() : 0L;
+            for (int i = 0; i < n; i++) {
+                RouterNetwork.Machine m = list.get(i);
                 if (remaining.isEmpty()) break;
                 Level w = machineLevel(m);
                 if (w == null) continue;
                 IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
                 if (h == null) continue;
-                // 鎬ц兘锛歡etSlots() 鎻愬埌寰幆澶栵紙Mek 姣忔璋冪敤閮?new ArrayList锛夈€?
-                int seqSlots = h.getSlots();
-                // Pipez 寮忓粔浠烽鍒わ細鍏ㄦ弧鏈哄櫒鐩存帴璺宠繃
-                if (isHandlerFull(h, seqSlots)) continue;
-                // P2 (2026-11-15): insertable-slots cache (excludes output slots).
-                // No lastGoodSlot here: orderedMachines() may return a reshuffled list each call.
-                int[] insertSlots = insertableSlotsFor(m, h, remaining,
-                        level != null ? level.getGameTime() : 0L);
-                for (int idx : insertSlots) {
-                    if (remaining.isEmpty()) break;
-                    remaining = h.insertItem(idx, remaining, simulate);
+                // 鏈彴棰濆害 = 鍧囧垎浠介 + 鍓嶉潰绉疮鐨勫墿浣欙紙鏈€鍚庝竴鍙拌嚜鐒舵壙鎷呭叏閮ㄤ綑閲忥級
+                long quota = shareTarget + carry;
+                int wantCount = (int) Math.min(Math.min(quota, remaining.getCount()), Integer.MAX_VALUE);
+                if (wantCount <= 0) continue;
+                net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
+                int[] insertSlots = insertableSlotsFor(m, h, remaining, tickNow);
+                if (lastGoodSlot.length <= i) {
+                    int[] grown = new int[Math.max(n, i + 1)];
+                    java.util.Arrays.fill(grown, -1);
+                    System.arraycopy(lastGoodSlot, 0, grown, 0, lastGoodSlot.length);
+                    lastGoodSlot = grown;
                 }
+                int last = lastGoodSlot[i];
+                if (last >= 0 && !offer.isEmpty()) {
+                    offer = h.insertItem(last, offer, simulate);
+                }
+                for (int idx : insertSlots) {
+                    if (offer.isEmpty()) break;
+                    if (idx == last) continue;
+                    offer = h.insertItem(idx, offer, simulate);
+                }
+                long inserted = wantCount - offer.getCount();
+                remaining.shrink((int) inserted);
+                carry = quota - inserted; // 娌″瀹岀殑棰濆害婊氬埌涓嬩竴鍙?
             }
             return remaining;
+        }
+
+        /** 模式 4：模式 3 语义 + 槽数缓存/全满预判/好槽优先（自 insertItem 拆出，逻辑原样）。 */
+        private net.minecraft.world.item.ItemStack insertMode4(net.minecraft.world.item.ItemStack stack, boolean simulate, List<RouterNetwork.Machine> list) {
+            // 妯″紡 4锛堣瘯楠岋級锛氭ā寮?3 鐨勫潎鍒?閫愬彴鐏屾弧 + 姣忓彴鏈哄櫒妲芥暟缂撳瓨鈥斺€?
+            // 璇箟涓庢ā寮?3 瀹屽叏涓€鑷达紙shareTarget 鍧囧垎 + carry 婊氬姩 + handler 鑷嫆锛夛紝
+            // 鍞竴宸紓锛氥€屾瘡鍙版Ы鏁般€嶄粠缂撳瓨璇诲彇锛屾秷闄?Mek getSlots() 姣忔 new ArrayList 鐨勭儹鐐?
+            //锛坖stack 瀹炶瘉 32/60 閲囨牱钀界偣锛?56 鍙板崟娆¤皟鐢?15ms鈫掔害 2.5ms锛屽洖 4ms 棰勭畻鍐咃級銆?
+            // 纭绋冲畾鍚庢ā寮?3 鍙€€褰广€?
+            net.minecraft.world.item.ItemStack remaining = stack.copy();
+            int n = list.size();
+            long tickNow = level != null ? level.getGameTime() : 0L;
+            // 妲芥暟缂撳瓨澶辨晥锛氭満鍣ㄥ垪琛ㄩ噸寤猴紙寮曠敤鍙樺寲锛? 鏈哄櫒鏁板彉鍖?/ TTL 200t
+            if (mode4SlotCountsList != list || mode4SlotCounts.length != n
+                    || tickNow - mode4SlotCountsTick > 200) {
+                mode4SlotCounts = new int[n];
+                for (int i = 0; i < n; i++) {
+                    RouterNetwork.Machine m = list.get(i);
+                    Level w = machineLevel(m);
+                    IItemHandler h = w == null ? null : CapabilityCache.item(w, m.pos, m.side.getOpposite());
+                    mode4SlotCounts[i] = h == null ? 0 : h.getSlots();
+                }
+                mode4SlotCountsList = list;
+                mode4SlotCountsTick = tickNow;
+            }
+            int total = remaining.getCount();
+            long shareTarget = Math.max(1, (long) Math.ceil((double) total / Math.max(1, n)));
+            long carry = 0L;
+            for (int i = 0; i < n; i++) {
+                if (remaining.isEmpty()) break;
+                RouterNetwork.Machine m = list.get(i);
+                Level w = machineLevel(m);
+                if (w == null) continue;
+                IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
+                if (h == null) continue;
+                // Pipez 寮忓粔浠烽鍒わ細鍏ㄦ弧鏈哄櫒鐩存帴璺宠繃锛岀渷涓€娆¤法 mod insertItem 璋冪敤
+                if (isHandlerFull(h, mode4SlotCounts[i])) continue;
+                long quota = shareTarget + carry;
+                int wantCount = (int) Math.min(Math.min(quota, remaining.getCount()), Integer.MAX_VALUE);
+                if (wantCount <= 0) continue;
+                net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
+                // 鍙彃鍏ユЫ浣嶏紙A 閫氱敤 + B Mek 涓撶敤 + C 浼樺厛涓婃鎴愬姛锛夛細
+                // 鍙亶鍘嗙湡姝ｆ帴鍙楄鐗╁搧鐨勬Ы鈥斺€旇緭鍑烘Ы锛? 涓級涓嶅啀浜х敓璺?mod 璋冪敤銆?
+                int[] insertSlots = insertableSlotsFor(m, h, remaining, tickNow);
+                // 纭繚 lastGoodSlot 鏈夋湰鍙扮殑妲戒綅锛?1 = 鏈煡锛?
+                if (lastGoodSlot.length <= i) {
+                    int[] grown = new int[Math.max(n, i + 1)];
+                    java.util.Arrays.fill(grown, -1);
+                    System.arraycopy(lastGoodSlot, 0, grown, 0, lastGoodSlot.length);
+                    lastGoodSlot = grown;
+                }
+                // C锛氫紭鍏堣瘯涓婃鎴愬姛鐨勬Ы锛堥€氬父 1 娆¤皟鐢ㄥ懡涓級
+                int last = lastGoodSlot[i];
+                int goodSlot = -1;   // 鏈瀹為檯鎴愬姛鎻掑叆鐨勬Ы
+                if (last >= 0 && !offer.isEmpty()) {
+                    int before = offer.getCount();
+                    offer = h.insertItem(last, offer, simulate);
+                    if (offer.getCount() < before) {
+                        goodSlot = last;   // 鍛戒腑
+                    }
+                }
+                for (int idx : insertSlots) {
+                    if (offer.isEmpty()) break;
+                    if (idx == last) continue;   // 宸茶瘯杩?
+                    int before = offer.getCount();
+                    offer = h.insertItem(idx, offer, simulate);
+                    if (offer.getCount() < before && goodSlot < 0) {
+                        goodSlot = idx;          // 璁板綍棣栦釜瀹為檯鎴愬姛鐨勬Ы
+                    }
+                }
+                if (goodSlot >= 0) {
+                    lastGoodSlot[i] = goodSlot;   // 涓嬫浼樺厛璇曞畠
+                }
+                long inserted = wantCount - offer.getCount();
+                remaining.shrink((int) inserted);
+                carry = quota - inserted;
+            }
+            return remaining;
+        }
+
+        /** 模式 1/2：按距离排序灌满（自 insertItem 拆出，逻辑原样）。 */
+        private net.minecraft.world.item.ItemStack insertSequential(net.minecraft.world.item.ItemStack stack, boolean simulate) {
+        net.minecraft.world.item.ItemStack remaining = stack.copy();
+        for (RouterNetwork.Machine m : orderedMachines(RouterNetwork.CAP_ITEM, true)) {
+            if (remaining.isEmpty()) break;
+            Level w = machineLevel(m);
+            if (w == null) continue;
+            IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
+            if (h == null) continue;
+            // 鎬ц兘锛歡etSlots() 鎻愬埌寰幆澶栵紙Mek 姣忔璋冪敤閮?new ArrayList锛夈€?
+            int seqSlots = h.getSlots();
+            // Pipez 寮忓粔浠烽鍒わ細鍏ㄦ弧鏈哄櫒鐩存帴璺宠繃
+            if (isHandlerFull(h, seqSlots)) continue;
+            // P2 (2026-11-15): insertable-slots cache (excludes output slots).
+            // No lastGoodSlot here: orderedMachines() may return a reshuffled list each call.
+            int[] insertSlots = insertableSlotsFor(m, h, remaining,
+                    level != null ? level.getGameTime() : 0L);
+            for (int idx : insertSlots) {
+                if (remaining.isEmpty()) break;
+                remaining = h.insertItem(idx, remaining, simulate);
+            }
+        }
+        return remaining;
         }
 
         /**
