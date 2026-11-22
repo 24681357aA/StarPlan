@@ -1,32 +1,75 @@
 package com.tqls.starplan.generallogistics.client.gui;
+import com.tqls.starplan.generallogistics.client.gui.components.GLGuiColors;
+import com.tqls.starplan.generallogistics.client.gui.components.GLIconStrip;
+import com.tqls.starplan.generallogistics.client.gui.components.GLSettingButton;
+import com.tqls.starplan.generallogistics.client.gui.components.GLStatusLine;
 import com.tqls.starplan.generallogistics.menu.PipeMenu;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.inventory.Slot;
-import net.minecraft.world.item.ItemStack;
 import com.tqls.starplan.generallogistics.network.SyncFilterPacket;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
+/**
+ * 物品管道配置屏（一期 AE2 风格重设计，设计方案 v3 §5.1，176×196 浅灰紫）：
+ * <ul>
+ *   <li>主体只放内容：过滤槽 8×2 @(8,16)；一切模式/开关收进背包正上方
+ *       {@link GLIconStrip}（5 枚 {@link GLSettingButton} 循环按钮，图标即状态、
+ *       不再使用任何文字按钮）；状态行 {@link GLStatusLine} 显示
+ *       "物品 · 已连接 · 当前传输模式"；</li>
+ *   <li>过滤模式=标签时：过滤槽隐藏（Menu isActive 控制 + renderBg 盖板遮槽底），
+ *       tag 列表占该区（4 行）、tagInput 置于隐藏的状态行区 y=57；GLTagEditor
+ *       焦点防线（X30）与交互逻辑原样保留；</li>
+ *   <li>传输模式按钮 validValues 仅 {0,1,2}：服务端 applyConfig 按
+ *       {@code PipeConfigSchema.clampTransferMode} 钳 0..2（协议现状，硬约束不动），
+ *       UI 与服务端值域必须一致；icons.png 的槽缓存/灌满图标（9/12）为引擎扩展
+ *       与二期屏预留；</li>
+ *   <li>onClose 整包回传 {@link SyncFilterPacket} 时序不变（回传先于 closeContainer）。</li>
+ * </ul>
+ */
 @OnlyIn(Dist.CLIENT)
 public class PipeScreen extends FitContainerScreen<PipeMenu> {
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/pipe.png");
     private static final int GUI_WIDTH = 176;
-    private static final int GUI_HEIGHT = 208;
-    
+    private static final int GUI_HEIGHT = 196;
+    /** 布局常量（与 PipeMenu 槽位 / pipe.png 三处同步，改一处必改三处）。 */
+    private static final int FILTER_Y = PipeMenu.FILTER_Y;
+    private static final int STATUS_Y = 55;
+    private static final int STRIP_Y = 74;
+    private static final int STRIP_W = 162;
+    private static final int INVENTORY_LABEL_Y = GUI_HEIGHT - 94; // vanilla 相对几何 = 102
+    /** 标签模式：tag 列表占过滤槽区（槽隐藏；MAX_TAGS=5 但空间只容 4 行，第 5 个
+     *  暂不可见——旧屏此处本就与背包槽重叠，新屏至少不重叠）；输入框置于隐藏的
+     *  状态行区（IconStrip 上方 1px）。 */
+    private static final int TAG_LIST_Y = 16;
+    private static final int TAG_LIST_MAX_ROWS = 4;
+    private static final int TAG_INPUT_Y = 57;
+    private static final int TAG_INPUT_W = 160;
+    /** 标签模式盖板：遮住 PNG 静态过滤槽槽底（槽区 16..52 + 1px 描边缓冲）。 */
+    private static final int TAG_COVER_Y0 = 15;
+    private static final int TAG_COVER_Y1 = 56;
+    /** 浅底深字（0xE8E8E8 全废弃）。 */
+    private static final int TEXT_MAIN = GLGuiColors.TEXT_MAIN;
+
+    // GLSettingButton 外观注册表的模式标识
+    private static final String SETTING_FILTER_MODE = "pipe.filter_mode";
+    private static final String SETTING_LIST_TYPE = "pipe.list_type";
+    private static final String SETTING_NBT = "pipe.ignore_nbt";
+    private static final String SETTING_DURABILITY = "pipe.ignore_durability";
+    private static final String SETTING_TRANSFER_MODE = "pipe.transfer_mode";
+
     private EditBox tagInput;
-    private Button listBtn, tagBtn, blacklistBtn, ignoreNbtBtn, ignoreDurabilityBtn, rrBtn, nearestBtn, farthestBtn;
+    private GLIconStrip iconStrip;
+    private GLStatusLine statusLine;
+    private GLSettingButton filterModeBtn, listTypeBtn, nbtBtn, durabilityBtn, transferBtn;
     /** P-10：编辑中的 tag 下标（-1 = 非编辑态，回车走 addTag）。 */
     private int editingIndex = -1;
     private int filterMode;
@@ -49,51 +92,114 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
     @Override
     protected void init() {
         super.init();
-        // 步骤 1.7e（X30）：tagInput 从未 init → 现在初始化；模式/黑白名单按钮写入菜单，
-        // 关 GUI 时随 buildConfig 整包回传。
+        // 步骤 1.7e（X30）：tagInput 从未 init → 现在初始化；模式开关写菜单，
+        // 关 GUI 时随 buildConfig 整包回传（协议不变）。
         this.titleLabelX = (this.imageWidth - this.font.width(this.title)) / 2;
 
-        // P-9（RC-12）：tagInput 从 (47,116)（与过滤槽第一行完全重叠）迁至 PNG 工具带下方
-        // (47,210)；显隐双开关经 GLTagEditor.create 初始化（焦点防线）。
-        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos, () -> this.filterMode == 1, 90);
+        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos,
+                () -> this.filterMode == 1, TAG_INPUT_Y, TAG_INPUT_W);
         this.addRenderableWidget(this.tagInput);
 
-        // 过滤模式：列表 / 标签（两个独立按钮，参考版布局）
-        this.listBtn = this.addRenderableWidget(Button.builder(
-                Component.translatable("gui.general_logistics.filter_mode.list"),
-                b -> { this.filterMode = 0; this.menu.setFilterMode(0); syncPipeMode(); })
-                .bounds(this.leftPos + 8, this.topPos + 74, 60, 12).build());
-        this.tagBtn = this.addRenderableWidget(Button.builder(
-                Component.translatable("gui.general_logistics.filter_mode.tag"),
-                b -> { this.filterMode = 1; this.menu.setFilterMode(1); syncPipeMode(); })
-                .bounds(this.leftPos + 72, this.topPos + 74, 60, 12).build());
-        // 匹配开关：黑/白名单 + 忽略 NBT + 忽略耐久
-        this.blacklistBtn = this.addRenderableWidget(Button.builder(
-                Component.translatable("gui.general_logistics.blacklist"),
-                b -> { this.blacklist = !this.blacklist; this.menu.setBlacklist(this.blacklist); refreshPipeButtons(); })
-                .bounds(this.leftPos + 8, this.topPos + 88, 52, 12).build());
-        this.ignoreNbtBtn = this.addRenderableWidget(Button.builder(
-                Component.translatable("gui.general_logistics.ignore_nbt"),
-                b -> { this.ignoreNbt = !this.ignoreNbt; this.menu.setIgnoreNbt(this.ignoreNbt); refreshPipeButtons(); })
-                .bounds(this.leftPos + 60, this.topPos + 88, 52, 12).build());
-        this.ignoreDurabilityBtn = this.addRenderableWidget(Button.builder(
-                Component.translatable("gui.general_logistics.ignore_durability"),
-                b -> { this.ignoreDurability = !this.ignoreDurability; this.menu.setIgnoreDurability(this.ignoreDurability); refreshPipeButtons(); })
-                .bounds(this.leftPos + 112, this.topPos + 88, 52, 12).build());
-        // 传输模式：均分 / 最近优先 / 最远优先
-        this.rrBtn = this.addRenderableWidget(Button.builder(
-                Component.translatable("gui.general_logistics.mode.round_robin"),
-                b -> { this.transferMode = 0; this.menu.setTransferMode(0); refreshPipeButtons(); })
-                .bounds(this.leftPos + 8, this.topPos + 102, 52, 12).build());
-        this.nearestBtn = this.addRenderableWidget(Button.builder(
-                Component.translatable("gui.general_logistics.mode.nearest"),
-                b -> { this.transferMode = 1; this.menu.setTransferMode(1); refreshPipeButtons(); })
-                .bounds(this.leftPos + 60, this.topPos + 102, 52, 12).build());
-        this.farthestBtn = this.addRenderableWidget(Button.builder(
-                Component.translatable("gui.general_logistics.mode.farthest"),
-                b -> { this.transferMode = 2; this.menu.setTransferMode(2); refreshPipeButtons(); })
-                .bounds(this.leftPos + 112, this.topPos + 102, 52, 12).build());
-        refreshPipeButtons();
+        registerAppearances();
+        this.iconStrip = new GLIconStrip(this.leftPos + 7, this.topPos + STRIP_Y, STRIP_W);
+        this.filterModeBtn = this.addRenderableWidget(this.iconStrip.addButton(
+                new GLSettingButton(SETTING_FILTER_MODE, this.filterMode, new int[]{0, 1},
+                        b -> {
+                            this.filterMode = b.getCurrentValue();
+                            this.menu.setFilterMode(this.filterMode);
+                            syncPipeMode();
+                        })));
+        this.listTypeBtn = this.addRenderableWidget(this.iconStrip.addButton(
+                new GLSettingButton(SETTING_LIST_TYPE, this.blacklist ? 1 : 0, new int[]{0, 1},
+                        b -> {
+                            this.blacklist = b.getCurrentValue() == 1;
+                            this.menu.setBlacklist(this.blacklist);
+                        })));
+        this.nbtBtn = this.addRenderableWidget(this.iconStrip.addButton(
+                new GLSettingButton(SETTING_NBT, this.ignoreNbt ? 1 : 0, new int[]{0, 1},
+                        b -> {
+                            this.ignoreNbt = b.getCurrentValue() == 1;
+                            this.menu.setIgnoreNbt(this.ignoreNbt);
+                        })));
+        this.durabilityBtn = this.addRenderableWidget(this.iconStrip.addButton(
+                new GLSettingButton(SETTING_DURABILITY, this.ignoreDurability ? 1 : 0, new int[]{0, 1},
+                        b -> {
+                            this.ignoreDurability = b.getCurrentValue() == 1;
+                            this.menu.setIgnoreDurability(this.ignoreDurability);
+                        })));
+        this.transferBtn = this.addRenderableWidget(this.iconStrip.addButton(
+                new GLSettingButton(SETTING_TRANSFER_MODE, this.transferMode, new int[]{0, 1, 2},
+                        b -> {
+                            this.transferMode = b.getCurrentValue();
+                            this.menu.setTransferMode(this.transferMode);
+                            updateStatusLine();
+                        })));
+
+        this.statusLine = new GLStatusLine(this.leftPos + 7, this.topPos + STATUS_Y, STRIP_W);
+        updateStatusLine();
+        syncPipeMode();
+    }
+
+    /**
+     * AE2 蓝本的 (模式, 值) → (图标, tooltip) 注册表：tooltip = 模式名 + 当前值 +
+     * 灰字提示（hover 即显当前状态，未按下也显示）。重复注册覆盖，幂等。
+     */
+    private static void registerAppearances() {
+        Component hint = Component.translatable("gui.general_logistics.setting.cycle_hint")
+                .withStyle(ChatFormatting.GRAY);
+        GLSettingButton.register(SETTING_FILTER_MODE, 0, 0,
+                Component.translatable("gui.general_logistics.setting.filter_mode"),
+                Component.translatable("gui.general_logistics.filter_mode.list"), hint);
+        GLSettingButton.register(SETTING_FILTER_MODE, 1, 1,
+                Component.translatable("gui.general_logistics.setting.filter_mode"),
+                Component.translatable("gui.general_logistics.filter_mode.tag"), hint);
+        GLSettingButton.register(SETTING_LIST_TYPE, 0, 2,
+                Component.translatable("gui.general_logistics.setting.list_type"),
+                Component.translatable("gui.general_logistics.whitelist"), hint);
+        GLSettingButton.register(SETTING_LIST_TYPE, 1, 3,
+                Component.translatable("gui.general_logistics.setting.list_type"),
+                Component.translatable("gui.general_logistics.blacklist"), hint);
+        GLSettingButton.register(SETTING_NBT, 0, 4,
+                Component.translatable("gui.general_logistics.setting.nbt"),
+                Component.translatable("gui.general_logistics.enable_nbt"), hint);
+        GLSettingButton.register(SETTING_NBT, 1, 5,
+                Component.translatable("gui.general_logistics.setting.nbt"),
+                Component.translatable("gui.general_logistics.ignore_nbt"), hint);
+        GLSettingButton.register(SETTING_DURABILITY, 0, 6,
+                Component.translatable("gui.general_logistics.setting.durability"),
+                Component.translatable("gui.general_logistics.enable_durability"), hint);
+        GLSettingButton.register(SETTING_DURABILITY, 1, 7,
+                Component.translatable("gui.general_logistics.setting.durability"),
+                Component.translatable("gui.general_logistics.ignore_durability"), hint);
+        GLSettingButton.register(SETTING_TRANSFER_MODE, 0, 8,
+                Component.translatable("gui.general_logistics.transfer_mode"),
+                Component.translatable("gui.general_logistics.mode.round_robin"), hint);
+        GLSettingButton.register(SETTING_TRANSFER_MODE, 1, 10,
+                Component.translatable("gui.general_logistics.transfer_mode"),
+                Component.translatable("gui.general_logistics.mode.nearest"), hint);
+        GLSettingButton.register(SETTING_TRANSFER_MODE, 2, 11,
+                Component.translatable("gui.general_logistics.transfer_mode"),
+                Component.translatable("gui.general_logistics.mode.farthest"), hint);
+    }
+
+    private static Component transferModeLabel(int mode) {
+        String key = switch (mode) {
+            case 1 -> "gui.general_logistics.mode.nearest";
+            case 2 -> "gui.general_logistics.mode.farthest";
+            default -> "gui.general_logistics.mode.round_robin";
+        };
+        return Component.translatable(key);
+    }
+
+    /** 状态行："物品 · 已连接 · 当前传输模式"，图标随传输模式状态。 */
+    private void updateStatusLine() {
+        this.statusLine.setText(Component.empty()
+                .append(Component.translatable("gui.general_logistics.type.item"))
+                .append(Component.literal(" · "))
+                .append(Component.translatable("gui.general_logistics.connected"))
+                .append(Component.literal(" · "))
+                .append(transferModeLabel(this.transferMode)));
+        this.statusLine.setIconIndex(this.transferBtn == null ? -1 : this.transferBtn.getSpriteIndex());
     }
 
     private void syncPipeMode() {
@@ -102,18 +208,8 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
             this.tagInput.setValue("");
             this.editingIndex = -1;
         }
-        refreshPipeButtons();
-    }
-
-    private void refreshPipeButtons() {
-        if (this.listBtn != null) this.listBtn.setMessage(Component.literal(this.filterMode == 0 ? "▶ " : "").append(Component.translatable("gui.general_logistics.filter_mode.list")));
-        if (this.tagBtn != null) this.tagBtn.setMessage(Component.literal(this.filterMode == 1 ? "▶ " : "").append(Component.translatable("gui.general_logistics.filter_mode.tag")));
-        if (this.blacklistBtn != null) this.blacklistBtn.setMessage(Component.translatable(this.blacklist ? "gui.general_logistics.blacklist" : "gui.general_logistics.whitelist"));
-        if (this.ignoreNbtBtn != null) this.ignoreNbtBtn.setMessage(Component.translatable(this.ignoreNbt ? "gui.general_logistics.ignore_nbt" : "gui.general_logistics.enable_nbt"));
-        if (this.ignoreDurabilityBtn != null) this.ignoreDurabilityBtn.setMessage(Component.translatable(this.ignoreDurability ? "gui.general_logistics.ignore_durability" : "gui.general_logistics.enable_durability"));
-        if (this.rrBtn != null) this.rrBtn.setMessage(Component.literal(this.transferMode == 0 ? "▶ " : "").append(Component.translatable("gui.general_logistics.mode.round_robin")));
-        if (this.nearestBtn != null) this.nearestBtn.setMessage(Component.literal(this.transferMode == 1 ? "▶ " : "").append(Component.translatable("gui.general_logistics.mode.nearest")));
-        if (this.farthestBtn != null) this.farthestBtn.setMessage(Component.literal(this.transferMode == 2 ? "▶ " : "").append(Component.translatable("gui.general_logistics.mode.farthest")));
+        // 标签模式：状态行让位给 tag 列表（图标条常驻，过滤模式按钮可切回）。
+        this.statusLine.setVisible(this.filterMode == 0);
     }
 
     @Override
@@ -130,12 +226,14 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
     protected boolean onGuiClick(double mouseX, double mouseY, int button) {
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的主录入通道）。
         if (this.filterMode == 0 && GLTagEditor.handleGhostSlotClick(mouseX, mouseY, button,
-                this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), 16)) {
+                this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), FILTER_Y,
+                GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS)) {
             return true;
         }
         // P-10：tag 列表点击（左键编辑 / 右键删除）——先于 super 吞事件，防槽位误触。
         if (this.filterMode == 1) {
-            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 108);
+            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos,
+                    Math.min(this.menu.getTags().size(), TAG_LIST_MAX_ROWS), TAG_LIST_Y);
             if (hit >= 0) {
                 if (button == 0) {
                     this.editingIndex = hit;
@@ -157,32 +255,49 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
     @Override
     protected void renderBg(GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.enableDepthTest();
-        
         int x = (this.width - this.imageWidth) / 2;
         int y = (this.height - this.imageHeight) / 2;
-        // 9 参 blit 显式纹理尺寸（256×360）：7 参版本硬编码 256×256 基准，
-        // v=360/256>1 超界 + REPEAT 回卷导致下半区重复显示上半区（t1 核实定论）。
+        // 9 参 blit 显式纹理尺寸（176×196）：7 参版本硬编码 256×256 基准（t1 定论）。
         gg.blit(TEXTURE, x, y, 0, 0, this.imageWidth, this.imageHeight, GUI_WIDTH, GUI_HEIGHT);
-        // 槽内物品由 AbstractContainerScreen.render 统一渲染（它在 translate(leftPos) 后遍历
-        // renderSlot）。此处切勿再手动画 slot，否则会与 vanilla 叠加 → 物品"两份"且手动画那份错位飞出。
+        // 容器组件（纯 Renderable，非控件）在 renderBg 手动渲染：深带先于按钮/槽位。
+        // （addRenderableWidget 要求 GuiEventListener+Renderable+NarratableEntry 三接口，
+        //  背景/状态行只画不交互，不需要注册成控件。）
+        this.iconStrip.render(gg, mouseX, mouseY, partialTick);
+        this.statusLine.render(gg, mouseX, mouseY, partialTick);
+        // 标签模式：面板色盖板遮住 PNG 静态过滤槽槽底，让位给 tag 列表。
+        if (this.filterMode == 1) {
+            int gx = (this.width - this.imageWidth) / 2;
+            int gy = (this.height - this.imageHeight) / 2;
+            gg.fill(gx + 7, gy + TAG_COVER_Y0, gx + 7 + STRIP_W, gy + TAG_COVER_Y1,
+                    0xFF000000 | GLGuiColors.PANEL);
+        }
+        // 槽内物品由 AbstractContainerScreen.render 统一渲染；此处切勿再手动画 slot。
     }
 
     @Override
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
-        // 背景贴图为深色面板（t2 重绘），标签用浅色保证可读。
-        gg.drawString(this.font, this.title, this.titleLabelX, 6, 0xE8E8E8, false);
-        gg.drawString(this.font, this.playerInventoryTitle, 8, 128, 0xE8E8E8);
-        // P-10：tag 列表（y232 起，编辑中行高亮）+ 悬停行提示（点击编辑 · 右键删除）。
+        // AE2 浅灰紫：浅底深字 #2F2F3A（设计方案 §6-9，0xE8E8E8 全废弃）。
+        gg.drawString(this.font, this.title, this.titleLabelX, 6, TEXT_MAIN, false);
+        gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN);
+        // 图标条按钮 tooltip：图标即状态，hover 即显当前值（未按下也显示）。
+        // 2026-11-22 修复 tooltip 错位：renderLabels 在 GUI 局部坐标系，mouseX/mouseY
+        // 是屏幕绝对坐标——渲染前换算回局部（同 RouterScreen）。
+        int lmX = mouseX - this.leftPos, lmY = mouseY - this.topPos;
+        for (GLSettingButton b : this.iconStrip.getButtons()) {
+            if (b.isHovered()) {
+                gg.renderComponentTooltip(this.font, b.getTooltipMessage(), lmX, lmY);
+            }
+        }
+        // P-10：tag 列表（深字、4 行上限，编辑中行高亮）+ 悬停行提示（点击编辑 · 右键删除）。
         if (this.filterMode == 1) {
-            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos, this.editingIndex, 108);
-            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos, this.menu.getTags().size(), 108);
+            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos,
+                    this.editingIndex, TAG_LIST_Y, TEXT_MAIN, TAG_LIST_MAX_ROWS);
+            int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos,
+                    Math.min(this.menu.getTags().size(), TAG_LIST_MAX_ROWS), TAG_LIST_Y);
             if (hit >= 0) {
                 gg.renderTooltip(this.font,
                         Component.translatable("gui.general_logistics.tip.tag_row", this.menu.getTags().get(hit)),
-                        mouseX, mouseY);
+                        lmX, lmY);
             }
         }
     }

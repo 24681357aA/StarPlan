@@ -25,7 +25,7 @@ public class RouterGhostIngredientHandler implements IGhostIngredientHandler<Rou
         if (!(ing instanceof net.minecraft.world.item.ItemStack) && !(ing instanceof FluidStack)) {
             return targets;
         }
-        for (int i = 0; i < 27; i++) {
+        for (int i = 0; i < RouterMenu.SLOT_COUNT; i++) {
             if (menu.getSlot(i).isActive()) {
                 targets.add(new RouterTarget<>(screen, i));
             }

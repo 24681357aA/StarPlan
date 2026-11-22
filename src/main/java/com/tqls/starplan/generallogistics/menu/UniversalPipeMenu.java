@@ -25,7 +25,17 @@ import org.jetbrains.annotations.NotNull;
  * 构造时读取服务端现值（步骤 1.7c），{@link #stillValid} 同 {@link PipeMenu}（步骤 1.8）。
  */
 public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls.starplan.generallogistics.menu.TagHost {
-    public static final int SLOT_COUNT = 27;
+    /**
+     * 二期 GUI 重设计（AE2 风格，设计方案 v3 §5.2）：过滤槽 8×2=16（原 9×3=27），
+     * 与 {@link PipeMenu} 同款截断先例——旧存档 Ghosts 27 项按本值截断读入
+     * （{@link #loadFrom}），协议格式不变；回传侧 storeCurrentTo 只写 16 项。
+     */
+    public static final int SLOT_COUNT = 16;
+    /** 过滤槽区顶 y（与 UniversalPipeScreen / universal_pipe.png 三处同步）。 */
+    public static final int FILTER_Y = 16;
+    /** 玩家背包首行 / hotbar y（176×208 新布局）。 */
+    public static final int PLAYER_INV_Y = 132;
+    public static final int HOTBAR_Y = 184;
     /** GUI 介质页下标：0=物品 / 1=流体 / 2=化学（与统一 schema 的 Filters 下标一致）。 */
     public static final int TYPE_ITEM = 0;
     public static final int TYPE_FLUID = 1;
@@ -58,7 +68,7 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
         this.pos = pos;
         this.side = side;
         this.config = config == null ? new CompoundTag() : config.copy();
-        this.filter = new SimpleContainer(27);
+        this.filter = new SimpleContainer(SLOT_COUNT);
         this.registryAccess = inv.player != null ? inv.player.level().registryAccess() : null;
         // 步骤 1.7c：去掉对旧幽灵键 "Type" 的误读（那是 GUI 编辑中的介质下标，不是服务端数据），
         // 默认展示物品页（0）。
@@ -67,9 +77,10 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
         // 从统一 schema 读当前介质页的过滤器现值
         loadFrom(this.config, this.type);
 
-        // Filter slots (27)
-        for (int i = 0; i < 27; i++) {
-            addSlot(new Slot(filter, i, 8 + i % 9 * 18, 16 + i / 9 * 18) {
+        // Filter slots (8×2 = 16)：坐标与 UniversalPipeScreen 布局常量 / universal_pipe.png
+        // 严格同步（PipeMenu 一期同款写法）
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            addSlot(new Slot(filter, i, 8 + i % 8 * 18, FILTER_Y + i / 8 * 18) {
                 @Override
                 public boolean mayPlace(@NotNull ItemStack stack) { return false; }
                 @Override
@@ -82,13 +93,13 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
         // Player inventory
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, 152 + row * 18));
+                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, PLAYER_INV_Y + row * 18));
             }
         }
 
         // Hotbar
         for (int col = 0; col < 9; col++) {
-            addSlot(new Slot(inv, col, 8 + col * 18, 208));
+            addSlot(new Slot(inv, col, 8 + col * 18, HOTBAR_Y));
         }
     }
 

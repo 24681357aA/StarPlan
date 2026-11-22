@@ -38,11 +38,22 @@ import java.util.Map;
  * {@code Config.Input/.Output.<type>} = 双侧全部 4 开关 + Tags/Ghosts（新语义全量）。
  * 服务端 {@link RouterTileEntity#applyConfig} 优先 Config，缺省回落 Filters+Dir。</p>
  *
- * <p>假活性修正：27 个幽灵槽 {@code mayPlace=false} 保留（数据真源在视图数组，JEI 拖入经
+ * <p>假活性修正：16 个幽灵槽 {@code mayPlace=false} 保留（数据真源在视图数组，JEI 拖入经
  * {@link #setGhostItem}），{@code filterMode} 现为真值（每视图独立），isActive 语义成立。</p>
  */
 public class RouterMenu extends AbstractContainerMenu implements com.tqls.starplan.generallogistics.menu.TagHost {
-    public static final int SLOT_COUNT = 27;
+    /**
+     * 二期 GUI 重设计（AE2 风格）：过滤槽 8×2=16（原 9×3=27）。视图真相源
+     * {@code View.ghosts[]} 按本值声明，旧存档 Ghosts 27 项截断读入
+     * （{@link #loadView}），回传 {@link #viewTag} 只写 16 项——与
+     * {@link PipeMenu} 一期截断先例一致（GLTagEditor ghost 录入上限 16）。
+     */
+    public static final int SLOT_COUNT = 16;
+    /** 过滤槽区顶 y（与 RouterScreen / router.png 三处同步）。 */
+    public static final int FILTER_Y = 16;
+    /** 玩家背包首行 / hotbar y（176×208 新布局）。 */
+    public static final int PLAYER_INV_Y = 132;
+    public static final int HOTBAR_Y = 184;
     public static final MenuType<RouterMenu> TYPE = IMenuTypeExtension.create(RouterMenu::new);
 
     /** 单个过滤视图（方向×类型）的全部可编辑状态。 */
@@ -57,6 +68,9 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
 
     private final BlockPos pos;
     private final CompoundTag config;
+    /** 打开 GUI 时下发的组机器清单（{@code RouterBlock.collectMachines}，只读展示用，
+     *  供概览页 GLInfoRows 统计；不入 {@link #buildConfig} 回传协议）。 */
+    private final CompoundTag machinesTag;
     private final SimpleContainer filter;
     /** ghost 编解码需要（对照 PipeMenu.registryAccess）。 */
     private final HolderLookup.Provider registryAccess;
@@ -68,6 +82,8 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
     private final Map<Integer, View> views = new HashMap<>();
     /** 当前视图的镜像字段（活跃编辑面，getters/setters 直通）。 */
     private View current;
+    /** 概览页标志：由 RouterScreen.switchPage 同步——概览页时过滤槽 isActive=false（纯展示页）。 */
+    public boolean overviewPage = false;
 
     public RouterMenu(int windowId, Inventory inv, FriendlyByteBuf buf) {
         this(windowId, inv, buf.readBlockPos(), GuiPayloads.readNbt(buf), GuiPayloads.readNbt(buf));
@@ -77,7 +93,8 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
         super(TYPE, windowId);
         this.pos = pos;
         this.config = config == null ? new CompoundTag() : config.copy();
-        this.filter = new SimpleContainer(27);
+        this.machinesTag = machinesTag == null ? new CompoundTag() : machinesTag.copy();
+        this.filter = new SimpleContainer(SLOT_COUNT);
         this.registryAccess = inv.player != null ? inv.player.level().registryAccess() : null;
         this.direction = Math.max(0, Math.min(1, this.config.getInt("Dir")));
         this.type = Math.max(0, Math.min(2, this.config.getInt("Type")));
@@ -94,28 +111,30 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
         }
         this.current = views.get(viewKey(direction, type));
 
-        // Filter slots (27)：mayPlace=false 保留（ghost 经 setGhostItem 录入，全批关窗回传）。
-        for (int i = 0; i < 27; i++) {
-            addSlot(new Slot(filter, i, 8 + i % 9 * 18, 16 + i / 9 * 18) {
+        // Filter slots (8×2 = 16)：mayPlace=false 保留（ghost 经 setGhostItem 录入，
+        // 全批关窗回传）；坐标与 RouterScreen / router.png 严格同步。
+        // 2026-11-22：概览页（overviewPage）时过滤槽失活——不渲染不可点，槽区由信息行覆盖。
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            addSlot(new Slot(filter, i, 8 + i % 8 * 18, FILTER_Y + i / 8 * 18) {
                 @Override
                 public boolean mayPlace(@NotNull ItemStack stack) { return false; }
                 @Override
                 public boolean mayPickup(@NotNull Player player) { return false; }
                 @Override
-                public boolean isActive() { return RouterMenu.this.current.filterMode == 0; }
+                public boolean isActive() { return !RouterMenu.this.overviewPage && RouterMenu.this.current.filterMode == 0; }
             });
         }
 
         // Player inventory
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, 138 + row * 18));
+                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, PLAYER_INV_Y + row * 18));
             }
         }
 
         // Hotbar
         for (int col = 0; col < 9; col++) {
-            addSlot(new Slot(inv, col, 8 + col * 18, 194));
+            addSlot(new Slot(inv, col, 8 + col * 18, HOTBAR_Y));
         }
     }
 
@@ -191,6 +210,35 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
     public int getFilterType() { return type; }
     public int getInputTransferMode() { return inputTransferMode; }
     public int getOutputTransferMode() { return outputTransferMode; }
+
+    // ---- 概览统计（数据来自打开 GUI 时下发的 {@link #machinesTag}，只读、无假数据）----
+
+    /** 组内机器总数（Machines 列表长度）。 */
+    public int getMachineCount() {
+        return machinesTag.getList("Machines", Tag.TAG_COMPOUND).size();
+    }
+
+    /** 组内机器按能力位掩码统计（mask 取 {@code RouterNetwork.CAP_*} 位组合）。 */
+    public int getMachineCountByCaps(int mask) {
+        int count = 0;
+        for (var e : machinesTag.getList("Machines", Tag.TAG_COMPOUND)) {
+            if ((e instanceof CompoundTag c && (c.getInt("C") & mask) != 0)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** 组内路由器数（按 R 键路由器坐标去重）。 */
+    public int getRouterCount() {
+        java.util.Set<Long> routers = new java.util.HashSet<>();
+        for (var e : machinesTag.getList("Machines", Tag.TAG_COMPOUND)) {
+            if (e instanceof CompoundTag c) {
+                routers.add(c.getLong("R"));
+            }
+        }
+        return routers.size();
+    }
 
     /** 当前方向视图对应的传输模式（GUI 按钮读写用，与 {@link #setTransferMode} 对称）。 */
     public int getTransferMode() {

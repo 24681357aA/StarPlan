@@ -25,7 +25,16 @@ import org.jetbrains.annotations.NotNull;
  * {@link #stillValid} 按"8 格内 + 目标仍是管道"判定（步骤 1.8）。
  */
 public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan.generallogistics.menu.TagHost {
-    public static final int SLOT_COUNT = 27;
+    /**
+     * 一期 GUI 重设计（AE2 风格，设计方案 v3 §5.1）：过滤槽 8×2=16（原 9×3=27）。
+     * 旧存档 Ghosts 数组按本值截断读入（{@link #loadGhosts}），协议格式不变。
+     */
+    public static final int SLOT_COUNT = 16;
+    /** 过滤槽区顶 y（与 PipeScreen/PNG 布局三处同步）。 */
+    public static final int FILTER_Y = 16;
+    /** 玩家背包首行 / hotbar y（176×196 新布局）。 */
+    public static final int PLAYER_INV_Y = 120;
+    public static final int HOTBAR_Y = 172;
     public static final MenuType<PipeMenu> TYPE = IMenuTypeExtension.create(PipeMenu::new);
 
     private final BlockPos pos;
@@ -55,7 +64,7 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
         super(TYPE, windowId);
         this.pos = pos;
         this.side = side;
-        this.filter = new SimpleContainer(27);
+        this.filter = new SimpleContainer(SLOT_COUNT);
         this.registryAccess = inv.player != null ? inv.player.level().registryAccess() : null;
         // 步骤 1.7c：从服务端现值初始化。payload 唯一生产者是 PipeTileEntity.getConfigNbt()
         // （统一 schema），config 为空/缺 Filters.0 时保持与旧实现相同的默认值。
@@ -70,9 +79,9 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
         }
         this.transferMode = clampTransferMode(config != null ? config.getInt(PipeConfigSchema.KEY_TRANSFER_MODE) : 0);
 
-        // Filter slots (27)
-        for (int i = 0; i < 27; i++) {
-            addSlot(new Slot(filter, i, 8 + i % 9 * 18, 16 + i / 9 * 18) {
+        // Filter slots (8×2 = 16)：坐标与 PipeScreen 布局常量 / pipe.png 严格同步
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            addSlot(new Slot(filter, i, 8 + i % 8 * 18, FILTER_Y + i / 8 * 18) {
                 @Override
                 public boolean mayPlace(@NotNull ItemStack stack) { return false; }
                 @Override
@@ -82,16 +91,16 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
             });
         }
 
-        // Player inventory (3 rows of 9)
+        // Player inventory (3 rows of 9)：vanilla 相对几何（hotbar = imageHeight-24）
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, 138 + row * 18));
+                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, PLAYER_INV_Y + row * 18));
             }
         }
 
         // Hotbar (1 row of 9)
         for (int col = 0; col < 9; col++) {
-            addSlot(new Slot(inv, col, 8 + col * 18, 194));
+            addSlot(new Slot(inv, col, 8 + col * 18, HOTBAR_Y));
         }
     }
 

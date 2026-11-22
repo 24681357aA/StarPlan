@@ -17,7 +17,13 @@ import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
 import org.jetbrains.annotations.NotNull;
 
 public class WirelessChannelMenu extends AbstractContainerMenu implements com.tqls.starplan.generallogistics.menu.TagHost {
-    public static final int SLOT_COUNT = 27;
+    /**
+     * 三期 AE2 风格重设计：过滤槽 16 格（8×2，与 GLTagEditor ghost 录入网格
+     * GHOST_COLS×GHOST_ROWS 及一期 PipeMenu 决策一致）。服务端 PipeFilter.MAX_SLOTS
+     * 仍为 27——旧 payload 的 Ghosts 17..27 条目在装载时被自然截断、回传只写 16 条，
+     * 服务端 loadPartial「键存在即 clear+读」会一并清掉旧高位条目（任务授权的兼容截断）。
+     */
+    public static final int SLOT_COUNT = 16;
     public static final MenuType<WirelessChannelMenu> TYPE = IMenuTypeExtension.create(WirelessChannelMenu::new);
     
     private final BlockPos managerPos;
@@ -49,7 +55,7 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         this.managerPos = managerPos;
         this.channel = channel;
         this.config = config == null ? new CompoundTag() : config.copy();
-        this.filter = new SimpleContainer(27);
+        this.filter = new SimpleContainer(SLOT_COUNT);
         this.registryAccess = inv.player != null ? inv.player.level().registryAccess() : null;
         // 阶段 3 偏差 3 收尾 + 问题12（P-12/RC-15）：从服务端现值初始化过滤器/黑白名单，
         // 并补 tags + ghosts 真相源装载（对照 PipeMenu.loadTags/loadGhosts）——
@@ -71,9 +77,9 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         // （type 已在读取过滤器之前解析，见上方 P0-1）
         this.transferMode = Math.max(0, Math.min(2, this.config.contains("Mode") ? this.config.getInt("Mode") : 0));
         
-        // Filter slots (27)
-        for (int i = 0; i < 27; i++) {
-            addSlot(new Slot(filter, i, 8 + i % 9 * 18, 16 + i / 9 * 18) {
+        // Filter slots（三期：16 格 8×2 @(8,16)，与 wireless_channel.png / Screen 常量三处同步）
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            addSlot(new Slot(filter, i, 8 + i % 8 * 18, 16 + i / 8 * 18) {
                 @Override
                 public boolean mayPlace(@NotNull ItemStack stack) { return false; }
                 @Override
@@ -86,13 +92,13 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         // Player inventory
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, 138 + row * 18));
+                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, 132 + row * 18));
             }
         }
         
         // Hotbar
         for (int col = 0; col < 9; col++) {
-            addSlot(new Slot(inv, col, 8 + col * 18, 194));
+            addSlot(new Slot(inv, col, 8 + col * 18, 184));
         }
     }
 

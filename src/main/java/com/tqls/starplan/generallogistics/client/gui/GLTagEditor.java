@@ -13,22 +13,31 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 
 /**
- * GL 标签编辑器共用基建（P-10 / RC-13）。为兼容不同 GUI 高度的屏（如管道 GUI 已压缩到 284 高），
- * 所有位置方法都提供"默认常量"版 + "显式坐标"重载：旧屏用默认版（行为不变），压缩版屏传新坐标。
+ * GL 标签编辑器共用基建（P-10 / RC-13）。为兼容不同 GUI 高度的屏，
+ * 所有位置方法都提供"默认常量"版 + "显式坐标"重载：旧屏（Router/UniversalPipe/
+ * WirelessChannel 仍是 256×360 深色面板）用显式坐标版（行为不变），默认常量已按
+ * 一期 AE2 风格 PipeScreen 的新布局（176×196）更新。
  */
 @OnlyIn(Dist.CLIENT)
 public final class GLTagEditor {
     public static final int LIST_X = 8;
-    public static final int LIST_Y = 232;
+    /** 一期新布局：tag 列表占过滤槽区（8×2 槽隐藏后空出，5 行 MAX_TAGS 完整显示）。 */
+    public static final int LIST_Y = 16;
     public static final int LIST_W = 118;
     public static final int ROW_H = 10;
-    public static final int INPUT_Y = 210;
+    /** 一期新布局：tag 输入框置于标签模式下隐藏的状态行区（y=57，IconStrip 上方）。 */
+    public static final int INPUT_Y = 57;
 
     public static final int GHOST_X = 8;
-    public static final int GHOST_Y = 116;
+    /** 一期新布局：过滤槽 8×2 @(8,16)（供显式重载传参）。 */
+    public static final int GHOST_Y = 16;
     public static final int GHOST_SLOT_SIZE = 18;
-    public static final int GHOST_COLS = 9;
-    public static final int GHOST_ROWS = 3;
+    public static final int GHOST_COLS = 8;
+    public static final int GHOST_ROWS = 2;
+    /** 旧屏（256×360 深色面板）过滤槽 9×3——默认签名版沿用，保证 Router/
+     *  UniversalPipe/WirelessChannel 三屏（二期重绘前）ghost 点击行为不变。 */
+    private static final int LEGACY_GHOST_COLS = 9;
+    private static final int LEGACY_GHOST_ROWS = 3;
 
     private GLTagEditor() {
     }
@@ -36,11 +45,17 @@ public final class GLTagEditor {
     // ---- tag 输入框 ----
 
     public static EditBox create(Font font, int leftPos, int topPos, BooleanSupplier tagModeSupplier) {
-        return create(font, leftPos, topPos, tagModeSupplier, INPUT_Y);
+        return create(font, leftPos, topPos, tagModeSupplier, INPUT_Y, 118);
     }
 
     public static EditBox create(Font font, int leftPos, int topPos, BooleanSupplier tagModeSupplier, int inputY) {
-        EditBox box = new EditBox(font, leftPos + LIST_X, topPos + inputY, 118, 16,
+        return create(font, leftPos, topPos, tagModeSupplier, inputY, 118);
+    }
+
+    /** 显式坐标+宽度版（一期 PipeScreen 底部行用全宽 160）。 */
+    public static EditBox create(Font font, int leftPos, int topPos, BooleanSupplier tagModeSupplier,
+                                 int inputY, int inputWidth) {
+        EditBox box = new EditBox(font, leftPos + LIST_X, topPos + inputY, inputWidth, 16,
                 Component.translatable("gui.general_logistics.tag_input_hint"));
         box.setMaxLength(64);
         box.setHint(Component.translatable("gui.general_logistics.tag_input_hint"));
@@ -93,12 +108,25 @@ public final class GLTagEditor {
 
     public static void renderList(GuiGraphics gg, Font font, List<String> tags, int leftPos, int topPos,
                                   @Nullable Integer editingIndex, int listY) {
-        for (int i = 0; i < tags.size() && i < PipeFilter.MAX_TAGS; i++) {
+        // 深色面板旧屏沿用浅字（0xE8E8E8）；一期 AE2 风格浅底屏用带色重载传深字。
+        renderList(gg, font, tags, leftPos, topPos, editingIndex, listY, 0xE8E8E8);
+    }
+
+    /** 显式坐标+文字色版（浅底深字 #2F2F3A，设计方案 §6-9）。 */
+    public static void renderList(GuiGraphics gg, Font font, List<String> tags, int leftPos, int topPos,
+                                  @Nullable Integer editingIndex, int listY, int textColor) {
+        renderList(gg, font, tags, leftPos, topPos, editingIndex, listY, textColor, PipeFilter.MAX_TAGS);
+    }
+
+    /** 显式坐标+文字色+可见行数上限版（空间受限屏防越界渲染，如一期 PipeScreen 限 4 行）。 */
+    public static void renderList(GuiGraphics gg, Font font, List<String> tags, int leftPos, int topPos,
+                                  @Nullable Integer editingIndex, int listY, int textColor, int maxRows) {
+        for (int i = 0; i < tags.size() && i < PipeFilter.MAX_TAGS && i < maxRows; i++) {
             String tag = tags.get(i);
             int x = leftPos + LIST_X;
             int y = topPos + listY + i * ROW_H;
             boolean editing = editingIndex != null && editingIndex == i;
-            gg.drawString(font, tag, x, y, editing ? 0xFFD966 : 0xE8E8E8, false);
+            gg.drawString(font, tag, x, y, editing ? 0xFFD966 : textColor, false);
         }
     }
 
@@ -125,6 +153,13 @@ public final class GLTagEditor {
     }
 
     public static int ghostSlotAt(double mouseX, double mouseY, int leftPos, int topPos, int ghostY) {
+        // 默认版按旧屏 9×3 布局命中（一期新布局屏走带 cols/rows 的显式重载）。
+        return ghostSlotAt(mouseX, mouseY, leftPos, topPos, ghostY, LEGACY_GHOST_COLS, LEGACY_GHOST_ROWS);
+    }
+
+    /** 显式布局版（cols×rows 按屏的过滤槽网格）。 */
+    public static int ghostSlotAt(double mouseX, double mouseY, int leftPos, int topPos, int ghostY,
+                                  int cols, int rows) {
         int x = leftPos + GHOST_X;
         int y = topPos + ghostY;
         if (mouseX < x || mouseY < y) {
@@ -132,10 +167,10 @@ public final class GLTagEditor {
         }
         int col = (int) ((mouseX - x) / GHOST_SLOT_SIZE);
         int row = (int) ((mouseY - y) / GHOST_SLOT_SIZE);
-        if (col < 0 || col >= GHOST_COLS || row < 0 || row >= GHOST_ROWS) {
+        if (col < 0 || col >= cols || row < 0 || row >= rows) {
             return -1;
         }
-        return row * GHOST_COLS + col;
+        return row * cols + col;
     }
 
     public interface GhostSink {
@@ -154,7 +189,18 @@ public final class GLTagEditor {
                                                GhostSink sink,
                                                net.minecraft.world.item.ItemStack carried,
                                                int ghostY) {
-        int slot = ghostSlotAt(mouseX, mouseY, leftPos, topPos, ghostY);
+        // 默认版按旧屏 9×3 布局命中（一期新布局屏走带 cols/rows 的显式重载）。
+        return handleGhostSlotClick(mouseX, mouseY, button, leftPos, topPos, sink, carried, ghostY,
+                LEGACY_GHOST_COLS, LEGACY_GHOST_ROWS);
+    }
+
+    /** 显式布局版（cols×rows 按屏的过滤槽网格，一期 PipeScreen 传 8×2）。 */
+    public static boolean handleGhostSlotClick(double mouseX, double mouseY, int button,
+                                               int leftPos, int topPos,
+                                               GhostSink sink,
+                                               net.minecraft.world.item.ItemStack carried,
+                                               int ghostY, int cols, int rows) {
+        int slot = ghostSlotAt(mouseX, mouseY, leftPos, topPos, ghostY, cols, rows);
         if (slot < 0) {
             return false;
         }
