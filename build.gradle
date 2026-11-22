@@ -98,7 +98,6 @@ neoForge {
             programArgument '--nogui'
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
-
         // 此运行配置将启动 GameTestServer 并运行所有已注册的游戏测试，然后退出。
         // 默认情况下，当未提供游戏测试时服务器会崩溃。
         // 游戏测试系统在 /test 命令下的其他运行配置中也默认启用。

@@ -43,43 +43,43 @@ public class RouterTileEntity extends BlockEntity {
     private List<RouterNetwork.Machine> machines = List.of();
 
     /**
-     * 鏃犵嚎妗ユ帴缁撴灉缂撳瓨锛堢敤鎴峰疄娴嬨€屽崱浣?/ 淇濆瓨骞堕€€鍑哄崱鍦ㄤ繚瀛樼晫闈€嶆牴鍥犱慨澶嶏級銆?
-     * 鏃у疄鐜?{@code bridgedMachines(cap)} 姣忔琚?handler 鐑柟娉曪紙getSlots/getChemicalInTank/
-     * insertChemical鈥︼級璋冪敤鏃堕兘閲嶅仛銆岃矾鐢卞櫒缁?BFS + 鏃犵嚎棰戦亾鏌ヨ + 鍏ㄦ満鍣ㄨ兘鍔涙壂鎻忋€嶏紝
-     * 澶氱粍鍚岄閬撴椂姣?tick 灏辨槸 O(妲芥暟脳缁勬暟脳鏈哄櫒鏁? 娆′笘鐣岃闂?鈫?鏈嶅姟绔嚎绋嬭鎷栨銆?
-     * 鏀逛负缂撳瓨锛氫粎缁勭粨鏋勫彉鍖栨垨姣?{@link #BRIDGE_TTL_TICKS} tick 閲嶇畻涓€娆★紝鐑矾寰勫彧璇讳笁浠藉垪琛紙O(1)锛夈€?
+     * 无线桥接结果缓存（用户实测「卡死 / 保存并退出卡在保存界面」根因修复）。
+     * 旧实现{@code bridgedMachines(cap)} 每次被 handler 热方法（getSlots/getChemicalInTank/
+     * insertChemical…）调用时都重做「路由器组 BFS + 无线频道查询 + 全机器能力扫描」，
+     * 多组同频道时每 tick 就是 O(槽数×组数×机器数) 次世界访问，服务端线程被拖死。
+     * 改为缓存：仅组结构变化或每 {@link #BRIDGE_TTL_TICKS} tick 重算一次，热路径只读三份列表（O(1)）。
      */
     private List<RouterNetwork.Machine> bridgedItem = List.of();
     private List<RouterNetwork.Machine> bridgedFluid = List.of();
     private List<RouterNetwork.Machine> bridgedChemical = List.of();
-    /** 瀹¤ P1#5锛氳兘閲忚法棰戦亾妗ユ帴锛堣兘閲忚矾鐢卞櫒 refreshIfNeeded 澶嶇敤锛夈€?*/
+    /** 审计 P1#5：能量跨频道桥接（能量路由器 refreshIfNeeded 复用）。*/
     private List<RouterNetwork.Machine> bridgedEnergy = List.of();
     private long bridgeStamp = -1L;
     private static final int BRIDGE_TTL_TICKS = 20;
 
-    // ---- 妯″紡 4锛堣瘯楠岋級锛氭ā寮?3 鐨勫潎鍒?閫愬彴鐏屾弧 + 姣忓彴鏈哄櫒妲芥暟缂撳瓨 ----
-    // 鑳屾櫙锛歁ek 鐨?IMekanismInventory.getSlots() 姣忔璋冪敤閮?new ArrayList + addAll
-    //锛坖stack 瀹炶瘉 32/60 閲囨牱钀界偣锛夛紝妯″紡 3 鍗曟 insertItem 閬嶅巻鍏ㄩ儴 n 鍙?脳 getSlots锛?
-    // 256 鍙版椂 鈮?5ms/娆¤皟鐢紝鐩存帴鍑荤┛绠￠亾寮曟搸 4ms 鏃堕棿棰勭畻銆?
-    // 妯″紡 4 涓庢ā寮?3 璇箟瀹屽叏涓€鑷达紙鍧囧垎+carry 婊氬姩锛夛紝浠呫€屾瘡鍙版Ы鏁般€嶆敼涓虹紦瀛樿鍙栵細
-    // 缂撳瓨澶辨晥 = 鏈哄櫒鍒楄〃閲嶅缓锛堝紩鐢ㄥ彉鍖栵級/ 鏈哄櫒鏁板彉鍖?/ TTL锛?00t锛屽厹搴曟満鍣ㄥ舰鎬佸姩鎬佸彉鍖栵級銆?
-    // 纭绋冲畾鍚庢ā寮?3 鍙€€褰癸紙褰撳墠淇濈暀浣?A/B 瀵规瘮锛夈€?
+    // ---- 模式 4（试验）：模式 3 的均分+逐台灌满 + 每台机器槽数缓存 ----
+    // 背景：Mek 的 IMekanismInventory.getSlots() 每次调用都 new ArrayList + addAll
+    //（jstack 实证 32/60 采样落点），模式 3 单次 insertItem 遍历全部 n 台 × getSlots，
+    // 256 台时 ≈5ms/次调用，直接击穿管道引擎 4ms 时间预算。
+    // 模式 4 与模式 3 语义完全一致（均分+carry 滚动），仅「每台槽数」改为缓存读取：
+    // 缓存失效 = 机器列表重建（引用变化）/ 机器数变化 / TTL（200t，兜底机器形态动态变化）。
+    // 确认稳定后模式 3 可退役（当前保留作 A/B 对比）。
     private int[] mode4SlotCounts = new int[0];
     private List<RouterNetwork.Machine> mode4SlotCountsList = List.of();
     private long mode4SlotCountsTick = Long.MIN_VALUE;
 
-    // ---- 鍙彃鍏ユЫ浣嶇紦瀛橈紙A 閫氱敤 + B Mek 涓撶敤 + C 浼樺厛涓婃鎴愬姛锛?---
-    // 鑳屾櫙锛?026-11-15锛夛細妯″紡 4 閬嶅巻 getSlots() 鍏ㄩ儴 18 妲斤紙9 杈撳叆 + 9 杈撳嚭锛夛紝
-    // 浣嗚緭鍑烘Ы insertItem 蹇呯劧琚嫆鈥斺€?56 鍙?脳 9 = 2304 娆¤法 mod 璋冪敤绾氮璐癸紙鍗?50%锛夈€?
-    // 涓夊眰绛栫暐锛?
-    //   B锛圡ek 涓撶敤锛夛細IMekanismInventory.getInventorySlots + isItemValid 绮惧噯绛涘嚭鍙彃鍏ユЫ锛?
-    //                  闆惰瘯鎺紙isItemValid 鏄函 validator.test锛屾棤瀹瑰櫒閬嶅巻锛夈€?
-    //   A锛堥€氱敤锛夛細闈?Mek handler 棣栨鍏ㄩ亶鍘嗚瘯鎺竴娆★紝璁板綍鍝簺妲芥帴鍙楋紙杈撳嚭妲戒細琚嫆锛夈€?
-    //   C锛堥€氱敤锛夛細lastGoodSlot 璁颁綇涓婃鎴愬姛鐨勬Ы锛岀儹璺緞浼樺厛璇曞畠锛堥€氬父 1 娆″懡涓級銆?
-    // 缂撳瓨鎸?ItemKey锛堝惈缁勪欢锛夊垎閿€斺€攊sItemValid 渚濊禆鐗╁搧绫诲瀷锛堢矇纰庡伐鍘傚彧鏀剁熆鐭筹級銆?
-    /** 姣忓彴鏈哄櫒鐨勫彲鎻掑叆妲界储寮曪紙鎸?ItemKey 鍒嗛敭锛屼笌 itemCapMap 鍚岀粨鏋勶級銆?*/
+    // ---- 可插入槽位缓存（A 通用 + B Mek 专用 + C 优先上次成功）----
+    // 背景（2026-11-15）：模式 4 遍历 getSlots() 全部 18 槽（9 输入 + 9 输出），
+    // 但输出槽 insertItem 必然被拒——256 台 × 9 = 2304 次跨 mod 调用纯浪费（约 50%）。
+    // 三层策略：
+    //   B（Mek 专用）：IMekanismInventory.getInventorySlots + isItemValid 精准筛出可插入槽，
+    //                  零试探（isItemValid 是纯 validator.test，无容器遍历）。
+    //   A（通用）：非 Mek handler 首次全遍历试探一次，记录哪些槽接受（输出槽会被拒）。
+    //   C（通用）：lastGoodSlot 记住上次成功的槽，热路径优先试它（通常 1 次命中）。
+    // 缓存按 ItemKey（含组件）分键——isItemValid 依赖物品类型（粉碎工厂只收矿石）。
+    /** 每台机器的可插入槽索引（按 ItemKey 分键，与 itemCapMap 同结构）。*/
     private final java.util.Map<RouterNetwork.Machine, int[]> insertableSlotsCache = new java.util.IdentityHashMap<>();
-    /** 缂撳瓨鎵€灞炵殑鏈哄櫒鍒楄〃寮曠敤锛堝紩鐢ㄥ彉鍖?= 鏈哄櫒澧炲噺 鈫?鏁翠綋澶辨晥锛夈€?*/
+    /** 缓存所属的机器列表引用（引用变化= 机器增减 →整体失效）。*/
     private List<RouterNetwork.Machine> insertableSlotsList = List.of();
     /**
      * 记录的机器数量（2026-11-15 修复）。
@@ -91,14 +91,25 @@ public class RouterTileEntity extends BlockEntity {
      * 改为「数量变化」判断：只有机器增减才失效，bridgedItem 重建但数量不变时缓存长期有效。
      */
     private int insertableSlotsMachineCount = -1;
-    /** 缂撳瓨鎵€灞炵殑鐗╁搧 key锛堢墿鍝佸彉鍖?鈫?鏁翠綋澶辨晥锛汳ap 鐨?key 宸叉槸 Machine锛屾晠杩欓噷璁板綋鍓嶇墿鍝侊級銆?*/
+     /** 缓存所属的物品 key（物品变化→整体失效；Map 的 key 已是 Machine，故这里记当前物品）。*/
     private net.minecraft.world.item.Item insertableSlotsItem;
     private Object insertableSlotsPatch;
-    /** 涓婃鎴愬姛鎻掑叆鐨勬Ы绱㈠紩锛圕 鏂规锛?1 = 鏈煡锛岀儹璺緞浼樺厛璇曞畠锛夈€?*/
+     /** 上次成功插入的槽索引（C 方案，-1 = 未知，热路径优先试它）。*/
     private int[] lastGoodSlot = new int[0];
-    /** 妲戒綅缂撳瓨鍒锋柊鏃跺埢锛圱TL 200t锛屼笌 mode4SlotCounts 鍚岃妭濂忥級銆?*/
+     /** 槽位缓存刷新时刻（TTL 200t，与 mode4SlotCounts 同节奏）。*/
     private long insertableSlotsTick = Long.MIN_VALUE;
     private static final int SLOT_CACHE_TTL_TICKS = 200;
+    /** mode0 探测缓存跨 pass 复用的 TTL（tick）：到期全量重探校正机器消耗漂移。
+     *  12t（0.6s）：缓存 caps 只减不增（EXECUTE 递减感知不到机器内部消耗腾位），
+     *  消耗快的机器在缓存递减到 0 后要等重探才有料——TTL 40t 时摆烂窗口 2s（256 PRC
+     *  实测「一半摆烂/两成正常/其余间歇」），压到 12t 缩短感知延迟；重探成本
+     *  insertableSlots 排除输出槽后 ~9ms，折合 ~1.5% TPS 可接受。 */
+    private static final long ROUTER_CAP_TTL_TICKS = 12L;
+    /** mode0 分配轮转起点：EXECUTE 每 pass 从「上次收货台+1」继续。
+     *  Q&lt;n（源槽堆叠 64 &lt; 机器数 257）时 ceil 份额每台恒 1，固定遍历序会把
+     *  remaining 全部分给前 Q 台（256 PRC 实测：64 台垄断收货、192 台恒空）——
+     *  轮转起点让每 pass 的 Q 个喂给「接下来的空位机器」，约 n/Q 个 pass 公平扫完全场。*/
+    private int rrMachineCursor = 0;
 
     // ═══════════════════════════════════════════════════════════════════════
     // 空转休眠（提取侧，2026-11-15）
@@ -180,11 +191,11 @@ public class RouterTileEntity extends BlockEntity {
     private boolean roleBuilding;
 
     /**
-     * 鍖栧鑱氬悎缂撳瓨锛堟寜 registeredName 鍘婚噸姹傚拰锛屾瘡绉嶅寲瀛︿竴鏉★紱amount = 鍏ㄧ綉鍚堣锛夈€?
-     * 渚涘澶?{@code getChemicalTanks()/getChemicalInTank()} 鎸夈€屽寲瀛︾绫汇€嶅憟鐜帮紝閬垮厤璺敱鍣ㄦ妸
-     * 澶氬彴鏈哄櫒浼鎴愬涓?tank 鍚庤 Mekanism 鑷甫 Jade/TOP 閫愭満鍣ㄦ覆鏌撴垚澶氭潯锛堢敤鎴峰弽棣堬細5 鏉℃哀锛夈€?
-     * 闅?{@link #recomputeBridged()} 鍚岄閲嶅缓锛堢粍鍙樺寲鎴栨瘡 {@link #BRIDGE_TTL_TICKS} tick锛夛紝
-     * 鐑矾寰勫彧璇绘湰鍒楄〃锛圤(1)锛夛紝涓嶅仛涓栫晫璁块棶銆?
+     * 化学聚合缓存（按 registeredName 去重求和，每种化学一条；amount = 全网合计）。
+     * 供对外 {@code getChemicalTanks()/getChemicalInTank()} 按「化学种类」呈现，避免路由器把
+     * 多台机器伪装成多个 tank 后被 Mekanism 自带 Jade/TOP 逐机器渲染成多条（用户反馈：5 条氧）。
+     * 随 {@link #recomputeBridged()} 同频重建（组变化或每 {@link #BRIDGE_TTL_TICKS} tick），
+     * 热路径只读本列表（O(1)），不做世界访问。
      */
     private List<ChemicalStack> chemicalAgg = List.of();
 
@@ -192,9 +203,9 @@ public class RouterTileEntity extends BlockEntity {
     private final IItemHandler itemHandler = new RouterItemHandler();
     @Getter
     private final IFluidHandler fluidHandler = new RouterFluidHandler();
-    // 杞緷璧?Mekanism锛氫笉鍦ㄥ瓧娈靛垵濮嬪寲鏃?new RouterChemicalHandler()锛堝叾 implements IChemicalHandler锛?
-    // 鏃?Mekanism 鏃朵細绫诲姞杞藉嵆宕╋級銆傛敼涓烘噿鍒涘缓锛屼粎 getChemicalHandler() 棣栨璋冪敤鏃跺疄渚嬪寲锛?
-    // 鑰岃皟鐢ㄦ柟锛圙LCapabilities.registerGasHandlers锛夊凡鐢?isMekanismInstalled() 瀹堝崼銆?
+    // 软依赖 Mekanism：不在字段初始化时 new RouterChemicalHandler()（其 implements IChemicalHandler，
+    // 无 Mekanism 时会类加载即崩）。改为懒创建，仅 getChemicalHandler() 首次调用时实例化，
+    // 而调用方（GLCapabilities.registerGasHandlers）已用 isMekanismInstalled() 守卫。
     private Object chemicalHandler;
 
     public RouterTileEntity(@Nullable BlockEntityType<?> type, BlockPos pos, BlockState state) {
@@ -216,10 +227,10 @@ public class RouterTileEntity extends BlockEntity {
     }
 
     /**
-     * 闂7锛圥-7a / RC-10锛夛細GUI 涓嬪彂鎵╁睍涓哄畬鏁撮厤缃€斺€攞@code InputMode/OutputMode} +
-     * {@code Input.0/1/2} + {@code Output.0/1/2} 鍏敭锛堟棫鐗堝彧鏈変袱涓ā寮忛敭锛孏UI 鍏ㄥ菇鐏靛€兼牴鍥狅級銆?
-     * {@code save} 闇€瑕?registryAccess锛坓host 缂栬В鐮侊級锛沴evel 鏈氨缁椂 provider 涓?null锛?
-     * PipeFilter.save 瀵?null 瀹夊叏锛堝彧鍐欏紑鍏充綅涓庣┖鍒楄〃锛夈€?
+     * 问题7（P-7a / RC-10）：GUI 下发扩展为完整配置——{@code InputMode/OutputMode} +
+     * {@code Input.0/1/2} + {@code Output.0/1/2} 六键（旧版只有两个模式键，GUI 全幽灵值根因）。
+     * {@code save} 需要registryAccess（ghost 编解码）；level 未就绪时 provider 为 null，
+     * PipeFilter.save 对 null 安全（只写开关位与空列表）。
      */
     @Nullable
     public CompoundTag getConfigNbt() {
@@ -239,12 +250,12 @@ public class RouterTileEntity extends BlockEntity {
     }
 
     /**
-     * 闂7锛圥-7a锛夛細GUI 鍥炰紶缁熶竴鍏ュ彛锛圫yncRouterPacket.handle 璋冪敤锛夈€?
-     * 妯″紡閿?contains 鎵嶅啓骞堕挸浣?0..2锛涘洖浼犲崗璁弻杞ㄢ€斺€?
-     * 鈶犱紭鍏?{@code Config.Input/.Output.<type>}锛堟柊鍗忚锛氬叚瑙嗗浘 4 寮€鍏?Tags+Ghosts 鍏ㄩ噺锛?
-     * 閿瓨鍦ㄥ嵆瀹屾暣鎰忓浘锛岀己瀛愰敭瀹夊叏锛夛紱鈶＄己鐪佸洖钀?{@code Filters.<i> + Dir}锛堟棫鍗曡鍥捐涔夛紝
-     * 鍏煎鏃㈡湁璋冪敤鏂癸級銆侱ir/Type 涓?GUI 鐒︾偣鎬侊紝涓嶆寔涔呭寲鍒?BE銆?
-     * 涓绘。璇绘。璧?loadAdditional锛堝嬁娣锋穯锛孯C-15 浜ゅ弶鎸囪绾緥锛夈€?
+     * 问题7（P-7a）：GUI 回传统一入口（SyncRouterPacket.handle 调用）。
+     * 模式键含 contains 才写并钳位 0..2；回传协议双轨——
+     * ①优先{@code Config.Input/.Output.<type>}（新协议：六视图 4 开关 Tags+Ghosts 全量，
+     * 键存在即完整意图，缺子键安全）；②缺省回落{@code Filters.<i> + Dir}（旧单视图语义，
+     * 兼容既有调用方）。Dir/Type 为 GUI 焦点态，不持久化到BE。
+     * 主档读档走 loadAdditional（勿混淆，RC-15 交叉指认纪律）。
      */
     public void applyConfig(CompoundTag cfg) {
         if (cfg == null) {
@@ -256,15 +267,15 @@ public class RouterTileEntity extends BlockEntity {
         if (cfg.contains("OutputMode")) {
             outputTransferMode = Math.clamp(cfg.getInt("OutputMode"), 0, 4);
         }
-        // [涓存椂璇婃柇] 纭 GUI 鐨勬ā寮忓垏鎹㈡槸鍚︾湡鐨勪笅鍙戝埌鏈嶅姟绔紙鎺掓煡妯″紡鏈敓鏁堬級銆?
-        // 浣庨锛堜粎 applyConfig 鏃讹級锛屼笉鎺?diagLogOn 鎬婚椄銆?
+        // [临时诊断] 确认 GUI 的模式切换是否真的下发到服务端（排查模式未生效）。
+        // 低频（仅 applyConfig 时），不接diagLogOn 总闸。
         com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
                 "[GL diag] applyConfig inputMode={} outputMode={} hasInputKey={} pos={}",
                 inputTransferMode, outputTransferMode, cfg.contains("InputMode"),
                 getBlockPos().toShortString());
         var provider = level != null ? level.registryAccess() : null;
         if (cfg.contains("Config", Tag.TAG_COMPOUND)) {
-            // 鏂板崗璁細鍙屼晶鍏鍥惧叏閲忥紙RouterMenu.buildConfig 閿畬澶囨€у绾︼級銆?
+            // 新协议：双侧六视图全量（RouterMenu.buildConfig 键完备性契约）。
             CompoundTag cfgRoot = cfg.getCompound("Config");
             for (int d = 0; d < 2; d++) {
                 PipeFilter[] target = d == 0 ? inputFilters : outputFilters;
@@ -277,7 +288,7 @@ public class RouterTileEntity extends BlockEntity {
                 }
             }
         } else {
-            // 鏃у崗璁洖钀斤細Filters.<i> 鎸?Dir 瀹氫晶銆?
+            // 旧协议回落：Filters.<i> 按Dir 定侧。
             CompoundTag filters = cfg.getCompound("Filters");
             if (!filters.isEmpty()) {
                 int dir = Math.clamp(cfg.getInt("Dir"), 0, 1);
@@ -304,7 +315,7 @@ public class RouterTileEntity extends BlockEntity {
             //（对照 insertableSlotsCache 有三重 clear 兜底，此处原先无任何兜底）。
             extractIdleStates.clear();
         }
-        // 妗ユ帴缂撳瓨锛氱粍鍙樺寲鍗虫椂閲嶇畻锛涘惁鍒欐瘡 BRIDGE_TTL_TICKS 閲嶇畻涓€娆★紙鍚告敹璺ㄧ粍/棰戦亾鍙樺寲锛夈€?
+        // 桥接缓存：组变化即时重算；否则每 BRIDGE_TTL_TICKS 重算一次（吸收跨组/频道变化）。
         long now = level.getGameTime();
         if (groupChanged || bridgeStamp < 0 || now - bridgeStamp >= BRIDGE_TTL_TICKS) {
             bridgeStamp = now;
@@ -313,10 +324,10 @@ public class RouterTileEntity extends BlockEntity {
     }
 
     /**
-     * 姝ラ 3.0c锛圶2锛夛細鍗遍櫓閲嶈浇鈥斺€攞@code this.level} 鏈氨缁紙ghost 杩樺師璺緞鍏?new 鍐?load锛?
-     * 鏃?provider 涓?null锛孭ipeFilter.load 瑙ｆ瀽 ItemStack 鍗?NPE銆俫host 杩樺師宸叉敼璧?
-     * {@link #loadAdditional(CompoundTag, HolderLookup.Provider)} 鏄惧紡浼?
-     * {@code level.registryAccess()}锛涗繚鐣欐湰鏂规硶浠呬负搴忓垪鍖栨鏋跺吋瀹癸紝鍕垮湪鏂颁唬鐮佽皟鐢ㄣ€?
+     * 步骤 3.0c（X2）：危险重载——{@code this.level} 未就绪（ghost 还原路径先 new 再 load，
+     * 时 provider 为 null，PipeFilter.load 解析 ItemStack 即 NPE。ghost 还原已改走
+     * {@link #loadAdditional(CompoundTag, HolderLookup.Provider)} 显式传入
+     * {@code level.registryAccess()}；保留本方法仅为序列化框架兼容，勿在新代码调用。
      */
     @Deprecated
     public void load(CompoundTag tag) {
@@ -373,14 +384,14 @@ public class RouterTileEntity extends BlockEntity {
     // ---- Inner Handler Classes ----
 
     /**
-     * 鏃犵嚎缁勭骇妗ユ帴锛堢敤鎴疯瘔姹傦細鍚岄閬撴棤绾胯繛鎺ュ櫒鎶婁袱鍫嗚矾鐢卞櫒"绠楀悓涓€鍫?锛夆€斺€?b>鍙缂撳瓨鐗?/b>銆?
+     * 无线组级桥接（用户诉求：同频道无线连接器把两堆路由器"算同一堆"）——<b>只读缓存</b>。
      *
-     * <p>瀹為檯璁＄畻鍦?{@link #recomputeBridged()}锛堢敱 {@link #refreshIfNeeded()} 鎸夈€岀粍缁撴瀯鍙樺寲
-     * 鎴栨瘡 {@link #BRIDGE_TTL_TICKS} tick銆嶈妭娴佽Е鍙戯級锛涙湰鏂规硶浠呮寜浠嬭川杩斿洖瀵瑰簲缂撳瓨鍒楄〃锛?
-     * 鐑矾寰勯浂涓栫晫璁块棶锛堟棫鐗堟瘡娆＄幇绠?BFS/鑳藉姏鎵弿瀵艰嚧鏈嶅姟绔嚎绋嬭鎷栨锛岃瀛楁娉ㄩ噴锛夈€?/p>
+     * <p>实际计算在{@link #recomputeBridged()}（由 {@link #refreshIfNeeded()} 按「组结构变化
+     * 或每 {@link #BRIDGE_TTL_TICKS} tick」节流触发）；本方法仅按介质返回对应缓存列表，
+     * 热路径零世界访问（旧版每次现算 BFS/能力扫描导致服务端线程被拖死，见字段注释）。/p>
      */
     private List<RouterNetwork.Machine> bridgedMachines(int cap) {
-        // 鍏滃簳锛氬皻鏈瀯寤鸿繃锛堟甯歌矾寰勫悇 handler 宸插厛 refreshIfNeeded锛夋椂琛ヤ竴娆★紱涔嬪悗绾缂撳瓨銆?
+        // 兜底：尚未构建过（正常路径各 handler 已先 refreshIfNeeded）时补一次；之后纯读缓存。
         if (bridgeStamp < 0 && level != null) {
             refreshIfNeeded();
         }
@@ -394,16 +405,16 @@ public class RouterTileEntity extends BlockEntity {
             return bridgedChemical;
         }
         if (cap == RouterNetwork.CAP_ENERGY) {
-            // 瀹¤ P1#5锛氳兘閲忔ˉ鎺ュ垪琛ㄥ澶栧彲瑙?
+            // 审计 P1#5：能量桥接列表对外可见
             return bridgedEnergy;
         }
         return List.of();
     }
 
     /**
-     * 鎸変紶杈撴ā寮忔帓搴忕殑鏈哄櫒鍒楄〃锛堣ˉ榻愬弬鑰冪増 orderedMachines锛夛細
-     * mode0=鍘熼『搴忥紙鐩存帴杩斿洖缂撳瓨锛岄浂鍒嗛厤锛夛紱mode1=璺濈鍗囧簭锛堟渶杩戜紭鍏堬級锛沵ode2=闄嶅簭锛堟渶杩滀紭鍏堬級銆?
-     * 璺ㄧ粍妗ユ帴鏈哄櫒 distance=0 瑙嗕负鏈煡璺濈锛屾帓 mode1 鏈熬 / mode2 鏈€鍓嶃€?
+     * 按传输模式排序的机器列表（补齐参考版 orderedMachines）：
+     * mode0=原顺序（直接返回缓存，零分配）；mode1=距离升序（最近优先）；mode2=降序（最远优先）。
+     * 跨组桥接机器 distance=0 视为未知距离，排 mode1 末尾 / mode2 最前。
      */
     private List<RouterNetwork.Machine> orderedMachines(int capBit, boolean input) {
         int mode = input ? inputTransferMode : outputTransferMode;
@@ -426,7 +437,7 @@ public class RouterTileEntity extends BlockEntity {
         return list;
     }
 
-    /** 閲嶇畻涓変唤妗ユ帴鏈哄櫒鍒楄〃锛堜粎鍦ㄧ粍鍙樺寲 / TTL 鍒版湡鏃惰皟鐢級銆?*/
+    /** 重算三份桥接机器列表（仅在组变化 / TTL 到期时调用）。*/
     private void recomputeBridged() {
         List<RouterNetwork.Machine> extra = collectBridgedMachines();
         bridgedItem = mergeWithCap(machines, extra, RouterNetwork.CAP_ITEM);
@@ -435,10 +446,10 @@ public class RouterTileEntity extends BlockEntity {
         // A-3（第二轮审查）：角色表签名随 bridged 重建一次性计算（O(N) 本地算术，
         // 相对 BFS 重建无感），ensureRoleTables 热路径只做 O(1) 比较，不再每次重算。
         roleTablesSignatureCache = signatureOf(bridgedFluid) * 31 + signatureOf(bridgedChemical);
-        // 瀹¤ P1#5锛氳兘閲忚矾鐢卞櫒澶嶇敤妗ユ帴鍒楄〃鈥斺€攃ollectBridgedMachines 宸叉壂 CAP_ENERGY
-        // 锛?neighbouring EnergyStorage锛夛紝琛ヤ竴浠?bridgedEnergy 渚涜兘閲忚矾鐢卞櫒璺ㄩ閬撳垎鍙戙€?
+        // 审计 P1#5：能量路由器复用桥接列表——collectBridgedMachines 已扫 CAP_ENERGY
+        // （neighbouring EnergyStorage），补一份 bridgedEnergy 供能量路由器跨频道分发。
         bridgedEnergy = mergeWithCap(machines, extra, RouterNetwork.CAP_ENERGY);
-        // 鍖栧瀵瑰瑙嗗浘鏀逛负銆屾寜鍖栧绉嶇被鑱氬悎銆嶏細閲嶅缓鑱氬悎缂撳瓨锛堟瘡绉嶄竴鏉★紝amount=鍏ㄧ綉鍚堣锛夈€?
+        // 化学对外视图改为「按化学种类聚合」：重建聚合缓存（每种一条，amount=全网合计）。
         chemicalAgg = buildChemicalAggregate();
     }
 
@@ -590,6 +601,11 @@ public class RouterTileEntity extends BlockEntity {
             chemSinks = buildChemSinks;
             roleTablesSignature = roleBuildSignature;
             roleBuilding = false;
+            // 诊断（2026-11-21）：分表覆盖数——验证「机器被分表意外踢出」类问题。
+            // 256 PRC 场景 fluidSink/chemSink 应接近 bridged 总数；显著偏小=角色误判/分帧遗漏。
+            com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.info("[GL] role tables built: fluidSrc={} fluidSink={} chemSrc={} chemSink={} (bridged item={}/fluid={}/chem={})",
+                    fluidSources.size(), fluidSinks.size(), chemSources.size(), chemSinks.size(),
+                    bridgedItem.size(), bridgedFluid.size(), bridgedChemical.size());
             // 注意：不置 null —— 表已被热路径引用，置 null 会让热路径短暂读到 null。
         }
     }
@@ -652,9 +668,9 @@ public class RouterTileEntity extends BlockEntity {
     }
 
     /**
-     * 鎸?registeredName 鑱氬悎妗ユ帴鍖栧鏈哄櫒鐨勫叏閮ㄧ綈锛堟瘡绉嶅寲瀛︿竴鏉★紝amount=鍏ㄧ綉鍚堣锛夈€?
-     * 浠呭湪 {@link #recomputeBridged()} 鍐呫€佺粍鍙樺寲鎴栨瘡 {@link #BRIDGE_TTL_TICKS} tick 璋冪敤涓€娆★紝
-     * 涓嶅湪鐑矾寰勬墽琛屻€傛棤鍖栧鏈哄櫒锛堝惈鏈 Mekanism 鏃?bridgedChemical 鎭掔┖锛夌洿鎺ヨ繑鍥炵┖琛ㄣ€?
+     * 按registeredName 聚合桥接化学机器的全部罐（每种化学一条，amount=全网合计）。
+     * 仅在 {@link #recomputeBridged()} 内、组变化或每 {@link #BRIDGE_TTL_TICKS} tick 调用一次，
+     * 不在热路径执行。无化学机器（含未装 Mekanism 时 bridgedChemical 恒空）直接返回空表。
      */
     private List<ChemicalStack> buildChemicalAggregate() {
         if (bridgedChemical.isEmpty() || level == null) {
@@ -714,8 +730,8 @@ public class RouterTileEntity extends BlockEntity {
     }
 
     /**
-     * 鏀堕泦銆屽悓棰戦亾鍏跺畠杩炴帴鍣ㄦ墍鍦ㄨ矾鐢卞櫒缁勩€嶇殑鏈哄櫒锛堜笉鍚湰缁勫凡鏈夛紝鎸?DimPos 鍘婚噸锛夈€?
-     * 浠呮湇鍔＄鎵ц锛氬鎴风/JEI 鏌ヨ杩斿洖绌猴紙鍚屾棫琛屼负锛夈€傝繛鎺ュ櫒椤昏创鐫€璺敱鍣紙6 閭绘帴锛夋墠褰掑睘璇ョ粍銆?
+     * 收集「同频道其它连接器所在路由器组」的机器（不含本组已有，按DimPos 去重）。
+     * 仅服务端执行：客户端/JEI 查询返回空（同旧行为）。连接器须贴着路由器（6 邻接）才归属该组。
      */
     private List<RouterNetwork.Machine> collectBridgedMachines() {
         if (!(level instanceof ServerLevel serverLevel)) {
@@ -729,7 +745,7 @@ public class RouterTileEntity extends BlockEntity {
         for (RouterNetwork.Machine m : machines) {
             seen.add(m.dim.location() + "|" + m.pos.asLong());
         }
-        // 1. 鏈粍閭绘帴鐨勬棤绾胯繛鎺ュ櫒棰戦亾闆嗗悎銆?
+        // 1. 本组邻接的无线连接器频道集合。
         java.util.Set<String> channels = new java.util.LinkedHashSet<>();
         for (RouterNetwork.DimPos member : own.group) {
             if (!member.dim.equals(level.dimension())) {
@@ -748,7 +764,7 @@ public class RouterTileEntity extends BlockEntity {
         if (channels.isEmpty()) {
             return List.of();
         }
-        // 2. 鍚勯閬?鈫?鍚岄閬撳叾瀹冭繛鎺ュ櫒 鈫?閭绘帴璺敱鍣ㄧ粍 鈫?鏈哄櫒锛堝幓閲嶏級銆?
+        // 2. 各频避→同频道其它连接器 →邻接路由器组 →机器（去重）。
         List<RouterNetwork.Machine> extras = new ArrayList<>();
         RouterWirelessStorage storage = RouterWirelessStorage.get(serverLevel);
         for (String channel : channels) {
@@ -778,15 +794,15 @@ public class RouterTileEntity extends BlockEntity {
 
     private final class RouterItemHandler
             implements IItemHandler, com.tqls.starplan.generallogistics.api.AggregatedItemHandler {
-        // 鎺㈡祴缂撳瓨锛?026-11-13锛夛細妯″紡 0 绗竴閬嶉€愬彴鎺㈡祴姣忔绾?3.9ms锛?6 鍙板伐鍘傚疄娴嬶級锛?
-        // 涓€涓?pass 鐨勫婧愭Ы寰幆浼氬鍚屼竴鐩爣閲嶅鎺㈡祴锛圫IMULATE 涓嶆敼鐘舵€侊紝瀹归噺涓嶅彉锛夈€?
-        // 缂撳瓨鏈€杩戜竴娆℃帰娴嬬殑 caps/total锛氬悓 tick + 鍚岀墿鍝侊紙鍚粍浠讹級+ 鍚屾満鍣ㄥ垪琛ㄥ疄渚嬫椂澶嶇敤锛?
-        // EXECUTE 瀹為檯鎻掑叆鍚庡閲忎慨姝ｏ紙鍗犵敤瀹归噺鍚屾鎵ｅ噺锛屼繚璇佸悓 tick 鍐呭悗缁?SIMULATE 绮剧‘锛夛紱
-        // 鏈哄櫒鍒楄〃閲嶅缓锛堝紩鐢ㄥ彉鍖栵級鎴栬法 tick 鑷姩澶辨晥銆?
+        // 探测缓存（2026-11-13，2026-11-21 跨 pass 升级）：模式 0 第一遍逐台探测 257 台×27 槽
+        // 实测 ~42ms 且不可中断——每 pass 全量重探会把物品 pass 频率拖到极低（「充不满 16384」根源）。
+        // 升级：命中条件从「同 tick」放宽为「TTL 40t 内」，列表判定从「引用相同」改为「数量相同」
+        // （bridgedMachines 每 20t 重建新 List 但 Machine 顺序稳定，引用比较会击穿缓存）；
+        // EXECUTE 递减修正保持跨 pass 精确；TTL 到期全量重探校正机器消耗漂移。
         private net.minecraft.world.item.Item probeCacheItem;
         private Object probeCachePatch;
         private long probeCacheTick = Long.MIN_VALUE;
-        private List<RouterNetwork.Machine> probeCacheList;
+        private int probeCacheListSize = -1;
         private long[] probeCacheCaps;
         // P0-2：与 probeCacheCaps 同生命周期缓存 handlers——命中分支若不恢复它，
         // 第二遍分配 handlers[i] 恒 null → 每台 continue → EXECUTE 一个不插（默认模式 0 即静默失效）。
@@ -796,8 +812,8 @@ public class RouterTileEntity extends BlockEntity {
         public int getSlots() { refreshIfNeeded(); return bridgedMachines(RouterNetwork.CAP_ITEM).size(); }
         @Override
         public net.minecraft.world.item.@NotNull ItemStack getStackInSlot(int slot) {
-            // P-1 鍚庣画锛堢敤鎴峰疄娴?绠￠亾鏃犳硶浠庤矾鐢卞櫒鎶藉彇"锛夛細鎻愬彇渚ц仛鍚堝疄瑁呪€斺€?
-            // slot 璇箟 = 绗?slot 鍙?item 鏈哄櫒锛堜竴鍙版満鍣ㄤ竴涓仛鍚堟Ы锛夛紝杩斿洖鍏剁涓€涓潪绌烘Ы鐨勫彧璇昏鍥俱€?
+            // P-1 后续（用户实测"管道无法从路由器抽取"）：提取侧聚合实装——
+            // slot 语义 = 第 slot 台 item 机器（一台机器一个聚合槽），返回其第一个非空槽的只读视图。
             refreshIfNeeded();
             List<RouterNetwork.Machine> list = orderedMachines(RouterNetwork.CAP_ITEM, false);
             if (slot < 0 || slot >= list.size()) {
@@ -820,8 +836,8 @@ public class RouterTileEntity extends BlockEntity {
             if (h == null) {
                 return net.minecraft.world.item.ItemStack.EMPTY;
             }
-            // 鎬ц兘锛歡etSlots() 鍦?Mek 渚ф瘡娆¤皟鐢ㄩ兘 new ArrayList + addAll锛坖stack 瀹炴祴 32/60 閲囨牱钀界偣锛夛紝
-            // 寰幆鏉′欢閲屽弽澶嶈皟鐢ㄤ細鎶婂垎閰嶉噺鏀惧ぇ鍒?N 鍊嶁€斺€斿惊鐜鍙栦竴娆★紙tick 鍐呮Ы鏁扮ǔ瀹氾級銆?
+            // 性能：getSlots() 在Mek 侧每次调用都 new ArrayList + addAll（jstack 实测 32/60 采样落点），
+            // 循环条件里反复调用会把分配量放大分N 倍——循环外取一次（tick 内槽数稳定）。
             int slots = h.getSlots();
             for (int s = 0; s < slots; s++) {
                 net.minecraft.world.item.ItemStack st = h.getStackInSlot(s);
@@ -847,8 +863,8 @@ public class RouterTileEntity extends BlockEntity {
             refreshIfNeeded();
             List<RouterNetwork.Machine> list = bridgedMachines(RouterNetwork.CAP_ITEM);
             if (list.isEmpty()) return stack;
-            // [涓存椂璇婃柇] 纭鐩爣鏈哄櫒鏁伴噺涓庡綋鍓嶆ā寮忊€斺€旀帓鏌ャ€孉 鏀归€犱负浣曟湭鐢熸晥銆嶃€?
-            // 寰呭畾浣嶅悗绉婚櫎銆?
+            // [临时诊断] 确认目标机器数量与当前模式——排查「A 改造为何未生效」。
+            // 待定位后移除。
             if (simulate && !stack.isEmpty()
                     && com.tqls.starplan.generallogistics.logic.PipeTransferHandler.diagLogOn
                     && com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.isDebugEnabled()) {
@@ -870,33 +886,39 @@ public class RouterTileEntity extends BlockEntity {
 
         /** 模式 0：探测 + 容量比例分配（自 insertItem 拆出，逻辑原样）。 */
         private net.minecraft.world.item.ItemStack insertMode0(net.minecraft.world.item.ItemStack stack, boolean simulate, List<RouterNetwork.Machine> list) {
-            // 鐢ㄦ埛璇夋眰锛堝潎鍒嗭級锛氭寜銆岀洰鏍囩湡瀹炲閲忔瘮渚嬨€嶅垎閰嶏紙A 鏀归€狅級銆?
-            // 鏃у疄鐜?share = 浼犲叆閲?鏈哄櫒鏁扳€斺€斾唤棰濋殢浼犲叆閲忓彉鍖栵紝瀵艰嚧鎺㈡祴锛堜紶澶ф帰閽堬級涓?
-            // 鎵ц锛堜紶鍒嗛厤閲忥級绠楀嚭涓嶅悓浠介锛屾帰娴嬬粨璁轰笌瀹為檯鎻掑叆涓ラ噸鑴辫妭
-            //锛堝疄娴?extracted=640 浠?inserted=48锛岀櫧鎼?92%锛夈€?
-            // 鏂板疄鐜帮細鍏?SIMULATE 鎺㈡瘡鍙版満鍣ㄧ湡瀹炲彲鏀堕噺 cap_i锛屽啀鎸?cap_i/危cap 鍒嗛厤鈥斺€?
-            // 浠介鍙敱鐩爣瀹归噺鍐冲畾锛屼笌浼犲叆閲忔棤鍏筹紝鎺㈡祴涓庢墽琛岀粨鏋滃繀鐒朵竴鑷淬€?
+            // 用户诉求（均分）：按「目标真实容量比例」分配（A 改造）。
+            // 旧实现 share = 传入量×机器数——份额随传入量变化，导致探测（传大探针）与
+            // 执行（传分配量）算出不同份额，探测结论与实际插入严重脱节
+            //（实测 extracted=640 以 inserted=48，白搬 92%）。
+            // 新实现：先 SIMULATE 探每台机器真实可收量 cap_i，再按 cap_i/Σcap 分配——
+            // 份额只由目标容量决定，与传入量无关，探测与执行结果必然一致。
             net.minecraft.world.item.ItemStack remaining = stack.copy();
             int n = list.size();
             long[] caps = new long[n];
             IItemHandler[] handlers = new IItemHandler[n];
             long totalCap = 0L;
-            // 绗竴閬嶏細鎺㈡祴姣忓彴鐪熷疄鍙敹閲忋€?
-            // 鎺㈤拡閲?= 鏈浼犲叆閲忥紙stack.getCount()锛夆€斺€擲IMULATE 涓?EXECUTE 涓ゆ璋冪敤
-            // 浼犲叆閲忎笉鍚屾椂锛屽悇鑷寜銆岃嚜宸辩殑閲忋€嶆帰娴?鍒嗛厤锛屾瘮渚嬪熀鍑嗚嚜娲斤細
-            //   鎺㈡祴锛歝ap_i 鏄€屼紶鍏?640 鏃惰繖鍙拌兘鏀跺灏戙€?
-            //   鎵ц锛歴hare_i = 150 脳 cap_i / 危cap锛堟瘮渚嬩笉鍙橈級
-            // 杩欐牱浠介姣斾緥濮嬬粓鐢卞閲忓喅瀹氾紝涓庝紶鍏ラ噺瑙ｈ€︺€?
-            int probeAmount = stack.getCount();
-            // 鎺㈡祴缂撳瓨鍛戒腑锛氬悓 tick + 鍚岀墿鍝侊紙鍚粍浠讹級+ 鍚屾満鍣ㄥ垪琛ㄥ疄渚?鈫?鐩存帴澶嶇敤 caps/total銆?
-            // 澶嶇敤鏃惰烦杩囩涓€閬嶉€愬彴鎺㈡祴锛?6 鍙板伐鍘傚疄娴嬫瘡娆＄害 3.9ms锛宲ass 鍐呭婧愭Ы浼氶噸澶嶆帰娴嬶級銆?
-            // EXECUTE 鍚庢湁澧為噺淇锛屽悓 tick 鍐呯紦瀛樹繚鎸佺簿纭紱璺?tick 鑷姩澶辨晥锛堟満鍣ㄦ秷鑰楄吘绌洪棿锛夈€?
+            // 第一遍：探测每台真实可收量。
+            // 探针量= 本次传入量（stack.getCount()）——SIMULATE 与 EXECUTE 两次调用
+            // 传入量不同时，各自按「自己的量」探测+分配，比例基准自洽：
+            //   探测：cap_i 是「传入 640 时这台能收多少」。
+            //   执行：share_i = 150 × cap_i / 危cap（比例不变）
+            // 这样份额比例始终由容量决定，与传入量解耦。
+            // 探针口径（2026-11-21 修正）：恒用 probeCap 大探针——探针必须 ≥ 目标空位才能探出
+            // 真实空位（caps=探针被吃量=空位）。旧设计「探针=源槽 stack.getCount()」在源槽小/
+            // EXECUTE 残量小时探出假空位，且被 probeCache 缓存 40t——caps=[1,1,...] 的直接根源。
+            // 比例基准不受影响：share 由 caps 占比决定，与探针绝对值无关。
+            int probeAmount = com.tqls.starplan.generallogistics.logic.PipeTransferHandler.probeCap;
+            // 探测缓存命中（2026-11-21 跨 pass 升级）：同物品（含组件）+ 机器数量一致 + TTL 40t 内
+            // 直接复用 caps/total/handlers——42ms 全量重探从每 pass 一次降到每 40t 一次。
+            // EXECUTE 递减修正保持缓存跨 pass 精确；TTL 到期全量重探校正机器消耗漂移。
+            // 传入量不同时各自按「自己的量」分配，比例基准自洽（份额由容量决定，与传入量解耦）。
             long tickNow = level != null ? level.getGameTime() : Long.MIN_VALUE;
             boolean probeCacheHit = probeCacheCaps != null && probeCacheCaps.length == n
                     && probeCacheItem == stack.getItem()
                     && java.util.Objects.equals(probeCachePatch, stack.getComponentsPatch())
-                    && probeCacheTick == tickNow
-                    && probeCacheList == list;
+                    && probeCacheListSize == n
+                    && tickNow >= probeCacheTick
+                    && tickNow - probeCacheTick < ROUTER_CAP_TTL_TICKS;
             if (probeCacheHit) {
                 caps = probeCacheCaps;
                 totalCap = probeCacheTotal;
@@ -915,21 +937,21 @@ public class RouterTileEntity extends BlockEntity {
                         totalCap += cap;
                     }
                 }
-                // 鍐欑紦瀛橈紙鍏嬮殕鍓湰锛氭湰鍦?caps 涓庣紦瀛樺垎绂伙紝EXECUTE 淇鍙綔鐢ㄧ紦瀛橈級
-                // 鍐欑紦瀛橈紙鍏嬮殕鍓湰锛氭湰鍦?caps 涓庣紦瀛樺垎绂伙紝EXECUTE 淇鍙綔鐢ㄧ紦瀛橈級
+                // 写缓存（克隆副本：本在caps 与缓存分离，EXECUTE 修正只作用缓存）
+                // 写缓存（克隆副本：本在caps 与缓存分离，EXECUTE 修正只作用缓存）
                 probeCacheItem = stack.getItem();
                 probeCachePatch = stack.getComponentsPatch();
                 probeCacheTick = tickNow;
-                probeCacheList = list;
+                probeCacheListSize = list.size();
                 probeCacheCaps = caps.clone();
                 probeCacheHandlers = handlers.clone();   // P0-2：与 caps 同步缓存 handlers
                 probeCacheTotal = totalCap;
             }
             if (totalCap <= 0L) {
-                return remaining; // 鍏ㄦ弧锛氳儗鍘嬶紝涓嶆娊鍙?
+                return remaining; // 全满：背压，不抽台
             }
-            // [涓存椂璇婃柇] 鎵撳嵃姣忓彴 cap 涓庢€诲閲忊€斺€旈獙璇?A 鏀归€犵殑瀹归噺姣斾緥鏄惁鍚堢悊銆?
-            // 鎬婚椄锛歞ebug && pipeDiagLog锛圥ipeTransferHandler.diagLogOn锛夈€?
+            // [临时诊断] 打印每台 cap 与总容量——验该A 改造的容量比例是否合理。
+            // 总闸：debug && pipeDiagLog（PipeTransferHandler.diagLogOn）。
             if (simulate
                     && com.tqls.starplan.generallogistics.logic.PipeTransferHandler.diagLogOn
                     && com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.isDebugEnabled()) {
@@ -942,17 +964,25 @@ public class RouterTileEntity extends BlockEntity {
                         "[GL diag] mode0 caps=[{}] totalCap={} in={} pos={}",
                         sb, totalCap, stack.getCount(), RouterTileEntity.this.getBlockPos().toShortString());
             }
-            // 绗簩閬嶏細鎸夊閲忔瘮渚嬪垎閰嶅苟鎵ц
-            for (int i = 0; i < n && !remaining.isEmpty(); i++) {
+            // 第二遍：按容量比例分配并执行。
+            // 轮转起点（2026-11-21）：EXECUTE 每 pass 传入量=源槽堆叠（64）<机器数时，
+            // share=ceil(Q×cap_i/Σcap) 每台 ceil 后恒 1，固定序前 Q 台拿完 remaining
+            // 耗尽退出→后段永久饥饿（SIMULATE 传 1M 探针时每台 5461 份探测却「人人有份」，
+            // 两副面孔，returned=0 反而掩盖）。从上次收货台+1 扫一圈，Q 个按序喂
+            // 「接下来的空位机器」；SIMULATE 只探测不推进 cursor，两调用同起点保持一致。
+            int startIdx = rrMachineCursor % n;
+            int lastServed = -1;
+            for (int k = 0; k < n && !remaining.isEmpty(); k++) {
+                int i = (startIdx + k) % n;
                 IItemHandler h = handlers[i];
                 if (h == null || caps[i] <= 0L) continue;
                 RouterNetwork.Machine m = list.get(i);
-                // 浠介 = 浼犲叆閲?脳 cap_i / 危cap锛堟瘮渚嬬敱瀹归噺鍐冲畾锛屼笌浼犲叆閲忕粷瀵瑰€兼棤鍏筹級
+                // 份额 = 传入重× cap_i / 危cap（比例由容量决定，与传入量绝对值无关）
                 long share = (long) Math.ceil((double) stack.getCount() * caps[i] / totalCap);
                 int wantCount = (int) Math.min(Math.min(share, caps[i]), remaining.getCount());
                 if (wantCount <= 0) continue;
                 net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
-                // 鎬ц兘锛歡etSlots() 鎻愬埌寰幆澶栵紙Mek 姣忔璋冪敤閮?new ArrayList锛夈€?
+                 // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
                 // P2 (2026-11-15): insertable-slots cache (excludes output slots) + lastGoodSlot priority.
                 int[] insertSlots = insertableSlotsFor(m, h, remaining, tickNow);
                 if (lastGoodSlot.length <= i) {
@@ -971,20 +1001,24 @@ public class RouterTileEntity extends BlockEntity {
                     offer = h.insertItem(idx, offer, simulate);
                 }
                 remaining.shrink(wantCount - offer.getCount());
-                // 淇濊瘉鍚?tick 鍐呭悗缁?SIMULATE/EXECUTE 鐢ㄣ€屾彃鍏ュ悗鐨勫墿浣欏閲忋€嶏紝
-                // 閬垮厤銆岀紦瀛樿櫄楂?鈫?鎺㈡祴瓒呭彂 鈫?鎶戒簡閫€鍥炪€嶃€?
-                // cacheHit 鏃?caps 涓?probeCacheCaps 鍚屽紩鐢紝鏈湴 caps[i] 鍚屾鍑忓皬涔熸纭?
-                //锛堝弽鏄犺鏈哄櫒瀹為檯鍓╀綑瀹归噺锛夛紱miss 鏃?probeCacheCaps 鏄厠闅嗗壇鏈紝浜掍笉褰卞搷銆?
-                if (!simulate && probeCacheCaps != null && i < probeCacheCaps.length) {
-                    int delta = wantCount - offer.getCount();
-                    if (delta > 0) {
-                        probeCacheCaps[i] = Math.max(0L, probeCacheCaps[i] - delta);
-                        probeCacheTotal = Math.max(0L, probeCacheTotal - delta);
-                    }
+                 // 保证同 tick 内后续 SIMULATE/EXECUTE 用「插入后的剩余容量」，
+                 // 避免「缓存虚高→探测超发 →抽了退回」。
+                 // cacheHit 时 caps 与 probeCacheCaps 同引用，本地 caps[i] 同步减小也正确
+                 //（反映该机器实际剩余容量）；miss 时 probeCacheCaps 是克隆副本，互不影响。
+                int delta = wantCount - offer.getCount();
+                if (delta > 0 && !simulate) {
+                    lastServed = i;
+                }
+                if (!simulate && probeCacheCaps != null && i < probeCacheCaps.length && delta > 0) {
+                    probeCacheCaps[i] = Math.max(0L, probeCacheCaps[i] - delta);
+                    probeCacheTotal = Math.max(0L, probeCacheTotal - delta);
                 }
             }
-            // [涓存椂璇婃柇] 鎵撳嵃 A 鍒嗘敮杩斿洖鐨?remaining鈥斺€斿垽瀹氬け鐪熷嚭鍦?share 璁＄畻杩樻槸 probeItem 渚с€?
-            // 鎬婚椄锛歞ebug && pipeDiagLog锛圥ipeTransferHandler.diagLogOn锛夈€?
+            if (!simulate && lastServed >= 0) {
+                rrMachineCursor = (lastServed + 1) % n;
+            }
+             // [临时诊断] 打印 A 分支返回的 remaining——判定失真出在 share 计算还是 probeItem 侧。
+            // 总闸：debug && pipeDiagLog（PipeTransferHandler.diagLogOn）。
             if (simulate
                     && com.tqls.starplan.generallogistics.logic.PipeTransferHandler.diagLogOn
                     && com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.isDebugEnabled()) {
@@ -998,21 +1032,21 @@ public class RouterTileEntity extends BlockEntity {
 
         /** 模式 3：均分 + carry 顺延灌满（自 insertItem 拆出，逻辑原样）。 */
         private net.minecraft.world.item.ItemStack insertMode3(net.minecraft.world.item.ItemStack stack, boolean simulate, List<RouterNetwork.Machine> list) {
-            // 妯″紡 3锛堢帺瀹跺彲閫夛級锛氬潎鍒嗘剰鍥?+ 閫愬彴鐏屾弧鈥斺€?*鍗曡疆瀹炵幇**銆?
+            // 模式 3（玩家可选）：均分意图 + 逐台灌满——单轮实现。
             //
-            // 銆愪慨澶?2026-11-13銆戝師瀹炵幇鏄€岀涓€杞潎鍒?+ 绗簩杞亴婊°€嶄袱杞惊鐜紝瀵艰嚧
-            // SIMULATE 涓嬮噸澶嶈鏁帮細SIMULATE 涓嶆敼鐩爣鐘舵€侊紝涓よ疆閮戒細鐪嬪埌鍚屼竴鎵圭┖浣嶏紝
-            // 鎺㈡祴鍊艰櫄楂樺埌 2 鍊嶏紙瀹炴祴 extracted=344 = 鐪熷疄瀹归噺 172 脳 2锛夛紝
-            // 浜庢槸鎶?344 鍙彃 172銆侀€€ 172锛屾晥鐜?50%銆?
+             // 【修复 2026-11-13】原实现是「第一轮均分+ 第二轮灌满」两轮循环，导致
+            // SIMULATE 下重复计数：SIMULATE 不改目标状态，两轮都会看到同一批空位，
+            // 探测值虚高到 2 倍（实测 extracted=344 = 真实容量 172 × 2），
+             // 于是把 344 只插 172、退 172，效率 50%。
             //
-            // 鏂板疄鐜板崟杞亶鍘嗭細姣忓彴鍙敤棰濆害 = 鍧囧垎浠介 + 鍓嶉潰鏈哄櫒娌″悆瀹岀殑 carry锛?
-            // 濉炰笉瀹岀殑绔嬪嵆婊氱粰涓嬩竴鍙帮紙鑰屼笉鏄暀鍒扮浜岃疆鍐嶉亶鍘嗕竴閬嶏級銆?
-            // 璇箟涓庛€屽厛鍧囧垎銆佸墿浣欒ˉ婕忋€嶇瓑浠凤紝浣嗗彧鏈変竴杞亶鍘嗭紝鎺㈡祴涓嶄細閲嶅璁℃暟銆?
+             // 新实现单轮遍历：每台可用额度 = 均分份额 + 前面机器没吃完的 carry，
+            // 塞不完的立即滚给下一台（而不是留到第二轮再遍历一遍）。
+            // 语义与「先均分、剩余补漏」等价，但只有一轮遍历，探测不会重复计数。
             net.minecraft.world.item.ItemStack remaining = stack.copy();
             int n = list.size();
             int total = remaining.getCount();
             long shareTarget = Math.max(1, (long) Math.ceil((double) total / Math.max(1, n)));
-            long carry = 0L; // 鍓嶉潰鏈哄櫒娌″瀹岀殑棰濆害锛屾粴缁欎笅涓€鍙?
+            long carry = 0L; // 前面机器没塞完的额度，滚给下一台
             long tickNow = level != null ? level.getGameTime() : 0L;
             for (int i = 0; i < n; i++) {
                 RouterNetwork.Machine m = list.get(i);
@@ -1021,7 +1055,7 @@ public class RouterTileEntity extends BlockEntity {
                 if (w == null) continue;
                 IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
                 if (h == null) continue;
-                // 鏈彴棰濆害 = 鍧囧垎浠介 + 鍓嶉潰绉疮鐨勫墿浣欙紙鏈€鍚庝竴鍙拌嚜鐒舵壙鎷呭叏閮ㄤ綑閲忥級
+                // 本台额度 = 均分份额 + 前面积累的剩余（最后一台自然承担全部余量）
                 long quota = shareTarget + carry;
                 int wantCount = (int) Math.min(Math.min(quota, remaining.getCount()), Integer.MAX_VALUE);
                 if (wantCount <= 0) continue;
@@ -1044,22 +1078,22 @@ public class RouterTileEntity extends BlockEntity {
                 }
                 long inserted = wantCount - offer.getCount();
                 remaining.shrink((int) inserted);
-                carry = quota - inserted; // 娌″瀹岀殑棰濆害婊氬埌涓嬩竴鍙?
+                carry = quota - inserted; // 没塞完的额度滚到下一台
             }
             return remaining;
         }
 
         /** 模式 4：模式 3 语义 + 槽数缓存/全满预判/好槽优先（自 insertItem 拆出，逻辑原样）。 */
         private net.minecraft.world.item.ItemStack insertMode4(net.minecraft.world.item.ItemStack stack, boolean simulate, List<RouterNetwork.Machine> list) {
-            // 妯″紡 4锛堣瘯楠岋級锛氭ā寮?3 鐨勫潎鍒?閫愬彴鐏屾弧 + 姣忓彴鏈哄櫒妲芥暟缂撳瓨鈥斺€?
-            // 璇箟涓庢ā寮?3 瀹屽叏涓€鑷达紙shareTarget 鍧囧垎 + carry 婊氬姩 + handler 鑷嫆锛夛紝
-            // 鍞竴宸紓锛氥€屾瘡鍙版Ы鏁般€嶄粠缂撳瓨璇诲彇锛屾秷闄?Mek getSlots() 姣忔 new ArrayList 鐨勭儹鐐?
-            //锛坖stack 瀹炶瘉 32/60 閲囨牱钀界偣锛?56 鍙板崟娆¤皟鐢?15ms鈫掔害 2.5ms锛屽洖 4ms 棰勭畻鍐咃級銆?
-            // 纭绋冲畾鍚庢ā寮?3 鍙€€褰广€?
+            // 模式 4（试验）：模式 3 的均分+逐台灌满 + 每台机器槽数缓存——
+            // 语义与模开3 完全一致（shareTarget 均分 + carry 滚动 + handler 自拒），
+             // 唯一差异：「每台槽数」从缓存读取，消除 Mek getSlots() 每次 new ArrayList 的热点，
+             //（jstack 实证 32/60 采样落点，56 台单次调用 15ms→约 2.5ms，回 4ms 预算内）。
+             // 确认稳定后模式 3 可退役。
             net.minecraft.world.item.ItemStack remaining = stack.copy();
             int n = list.size();
             long tickNow = level != null ? level.getGameTime() : 0L;
-            // 妲芥暟缂撳瓨澶辨晥锛氭満鍣ㄥ垪琛ㄩ噸寤猴紙寮曠敤鍙樺寲锛? 鏈哄櫒鏁板彉鍖?/ TTL 200t
+             // 槽数缓存失效：机器列表重建（引用变化）/ 机器数变化 / TTL 200t
             if (mode4SlotCountsList != list || mode4SlotCounts.length != n
                     || tickNow - mode4SlotCountsTick > 200) {
                 mode4SlotCounts = new int[n];
@@ -1082,43 +1116,43 @@ public class RouterTileEntity extends BlockEntity {
                 if (w == null) continue;
                 IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
                 if (h == null) continue;
-                // Pipez 寮忓粔浠烽鍒わ細鍏ㄦ弧鏈哄櫒鐩存帴璺宠繃锛岀渷涓€娆¤法 mod insertItem 璋冪敤
+                // Pipez 式廉价预判：全满机器直接跳过，省一次跨 mod insertItem 调用
                 if (isHandlerFull(h, mode4SlotCounts[i])) continue;
                 long quota = shareTarget + carry;
                 int wantCount = (int) Math.min(Math.min(quota, remaining.getCount()), Integer.MAX_VALUE);
                 if (wantCount <= 0) continue;
                 net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
-                // 鍙彃鍏ユЫ浣嶏紙A 閫氱敤 + B Mek 涓撶敤 + C 浼樺厛涓婃鎴愬姛锛夛細
-                // 鍙亶鍘嗙湡姝ｆ帴鍙楄鐗╁搧鐨勬Ы鈥斺€旇緭鍑烘Ы锛? 涓級涓嶅啀浜х敓璺?mod 璋冪敤銆?
+                // 可插入槽位（A 通用 + B Mek 专用 + C 优先上次成功）：
+                 // 只遍历真正接受该物品的槽——输出槽（9 个）不再产生跨 mod 调用。
                 int[] insertSlots = insertableSlotsFor(m, h, remaining, tickNow);
-                // 纭繚 lastGoodSlot 鏈夋湰鍙扮殑妲戒綅锛?1 = 鏈煡锛?
+                 // 确保 lastGoodSlot 有本台的槽位（-1 = 未知）。
                 if (lastGoodSlot.length <= i) {
                     int[] grown = new int[Math.max(n, i + 1)];
                     java.util.Arrays.fill(grown, -1);
                     System.arraycopy(lastGoodSlot, 0, grown, 0, lastGoodSlot.length);
                     lastGoodSlot = grown;
                 }
-                // C锛氫紭鍏堣瘯涓婃鎴愬姛鐨勬Ы锛堥€氬父 1 娆¤皟鐢ㄥ懡涓級
+                // C：优先试上次成功的槽（通常 1 次调用命中）
                 int last = lastGoodSlot[i];
-                int goodSlot = -1;   // 鏈瀹為檯鎴愬姛鎻掑叆鐨勬Ы
+                int goodSlot = -1;   // 本次实际成功插入的槽
                 if (last >= 0 && !offer.isEmpty()) {
                     int before = offer.getCount();
                     offer = h.insertItem(last, offer, simulate);
                     if (offer.getCount() < before) {
-                        goodSlot = last;   // 鍛戒腑
+                        goodSlot = last;   // 命中
                     }
                 }
                 for (int idx : insertSlots) {
                     if (offer.isEmpty()) break;
-                    if (idx == last) continue;   // 宸茶瘯杩?
+                     if (idx == last) continue;   // 已试过
                     int before = offer.getCount();
                     offer = h.insertItem(idx, offer, simulate);
                     if (offer.getCount() < before && goodSlot < 0) {
-                        goodSlot = idx;          // 璁板綍棣栦釜瀹為檯鎴愬姛鐨勬Ы
+                        goodSlot = idx;          // 记录首个实际成功的槽
                     }
                 }
                 if (goodSlot >= 0) {
-                    lastGoodSlot[i] = goodSlot;   // 涓嬫浼樺厛璇曞畠
+                    lastGoodSlot[i] = goodSlot;   // 下次优先试它
                 }
                 long inserted = wantCount - offer.getCount();
                 remaining.shrink((int) inserted);
@@ -1136,9 +1170,9 @@ public class RouterTileEntity extends BlockEntity {
             if (w == null) continue;
             IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
             if (h == null) continue;
-            // 鎬ц兘锛歡etSlots() 鎻愬埌寰幆澶栵紙Mek 姣忔璋冪敤閮?new ArrayList锛夈€?
+             // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
             int seqSlots = h.getSlots();
-            // Pipez 寮忓粔浠烽鍒わ細鍏ㄦ弧鏈哄櫒鐩存帴璺宠繃
+            // Pipez 式廉价预判：全满机器直接跳过
             if (isHandlerFull(h, seqSlots)) continue;
             // P2 (2026-11-15): insertable-slots cache (excludes output slots).
             // No lastGoodSlot here: orderedMachines() may return a reshuffled list each call.
@@ -1153,15 +1187,15 @@ public class RouterTileEntity extends BlockEntity {
         }
 
         /**
-         * A 鏀归€犺緟鍔╋細鎺㈡祴鍗曚釜鐩爣 handler 鐨勭湡瀹炲彲鏀堕噺锛圫IMULATE 閫愭Ы鎻掑叆锛夈€?
+         * A 改造辅助：探测单个目标 handler 的真实可收量（SIMULATE 逐槽插入）。
          * <p>
-         * 涓?{@code PipeTransferHandler.probeItem} 鐨勫樊寮傦細杩欓噷鎺㈢殑鏄€岃繖鍙版満鍣ㄧ殑妲戒綅鑳藉澶氬皯銆嶏紝
-         * 渚涙ā寮?0 鐨勬寜瀹归噺姣斾緥鍒嗛厤浣跨敤锛涙帰閽堥噺鐢ㄥ緟鍒嗛厤鎬婚噺锛堜笉鏀惧ぇ涔熶笉鍙?budget 褰卞搷锛夛紝
-         * 淇濊瘉鎺㈡祴涓庢墽琛岀殑浠介璁＄畻鍩哄噯涓€鑷淬€?
+          * 与 {@code PipeTransferHandler.probeItem} 的差异：这里探的是「这台机器的槽位能塞多少」，
+         * 供模开0 的按容量比例分配使用；探针量用待分配总量（不放大也不台budget 影响），
+          * 保证探测与执行的份额计算基准一致。
          *
-         * @param template 鐗╁搧妯℃澘锛堝喅瀹氳兘濉炶繘鍝簺妲解€斺€斿彈 isItemValidForInsertion 绾︽潫锛?
-         * @param probe    鎺㈤拡閲忥紙閫氬父浼犲緟鍒嗛厤鎬婚噺锛?
-         * @return 璇ョ洰鏍囧疄闄呰兘鎺ユ敹鐨勬暟閲?
+          * @param template 物品模板（决定能塞进哪些槽——受 isItemValidForInsertion 约束）
+          * @param probe    探针量（通常传待分配总量）
+         * @return 该目标实际能接收的数重
          */
         private long probeCapacity(RouterNetwork.Machine m, IItemHandler handler,
                                    net.minecraft.world.item.ItemStack template, int probe, long tickNow) {
@@ -1180,47 +1214,47 @@ public class RouterTileEntity extends BlockEntity {
         }
 
         /**
-         * 寤変环鍏ㄦ弧棰勫垽锛堝€熼壌 Pipez 鐨?{@code isFull}锛夈€?
+         * 廉价全满预判（借鉴 Pipez 的{@code isFull}）。
          *
          * <p>
-         * 鍔ㄦ満锛氬線涓€鍙版満鍣?{@code insertItem} 鍓嶏紝鑻ュ畠宸茬粡鍏ㄦ弧锛岄偅娆¤法 mod 璋冪敤绾睘娴垂
-         * 锛圡ek 鍐呴儴浼氶亶鍘嗗鍣ㄥ啀鎷掓敹锛夈€傜敤 {@code getStackInSlot} + {@code getSlotLimit}
-         * 鍋氭湰鍦伴鍒も€斺€旇繖浜涙槸 GL 渚х殑寤変环璋冪敤锛屾瘮璺?mod 鐨?{@code insertItem} 渚垮疁寰楀銆?
+          * 动机：往一台机器 {@code insertItem} 前，若它已经全满，那次跨 mod 调用纯属浪费
+         * （Mek 内部会遍历容器再拒收）。用 {@code getStackInSlot} + {@code getSlotLimit}
+         * 做本地预判——这些是 GL 侧的廉价调用，比跨mod 的{@code insertItem} 便宜得多。
          *
          * <p>
-         * 鍒ゅ畾璇箟锛氭墍鏈夋Ы鐨?{@code getCount() >= getSlotLimit(slot)} 鎵嶇畻婊°€?
-         * 娉ㄦ剰杩欎笌銆岃繖涓Ы鑳戒笉鑳芥敹**杩欑鐗╁搧**銆嶆棤鍏筹紙閭ｆ槸 insertableSlots 鐨勮亴璐ｏ級鈥斺€?
-         * 杩欓噷鍙洖绛斻€岃繕鏈夋病鏈変换浣曠墿鐞嗙┖闂淬€嶃€?
+          * 判定语义：所有槽的 {@code getCount() >= getSlotLimit(slot)} 才算满。
+         * 注意这与「这个槽能不能收**这种物品**」无关（那是 insertableSlots 的职责）——
+          * 这里只回答「还有没有任何物理空间」。
          *
-         * @return true = 鍏ㄦ弧锛岃皟鐢ㄦ柟搴旇烦杩囪繖鍙版満鍣?
+          * @return true = 全满，调用方应跳过这台机器
          */
         private static boolean isHandlerFull(IItemHandler handler, int slots) {
             for (int s = 0; s < slots; s++) {
                 net.minecraft.world.item.ItemStack inSlot = handler.getStackInSlot(s);
                 if (inSlot.getCount() < handler.getSlotLimit(s)) {
-                    return false;   // 鏈夌┖浣?
+                     return false;   // 有空位
                 }
             }
             return true;
         }
 
         /**
-         * 鍙栥€岃繖鍙版満鍣ㄨ兘鎻掑叆璇ョ墿鍝佺殑妲界储寮曘€嶏紙A 閫氱敤 + B Mek 涓撶敤 + C 浼樺厛缂撳瓨锛夈€?
+         * 取「这台机器能插入该物品的槽索引」（A 通用 + B Mek 专用 + C 优先缓存）。
          *
          * <p>
-         * 涓夊眰绛栫暐锛堣瑙佸瓧娈垫敞閲婏級锛?
+          * 三层策略（详见字段注释）：
          * <ol>
-         *   <li><b>B锛圡ek 涓撶敤锛?/b>锛歿@code isMekanismInstalled()} 鏃惰蛋
-         *       {@code GLMekSlotAdapter}鈥斺€攞@code IInventorySlot.isItemValid} 绮惧噯绛涘嚭鍙彃鍏ユЫ锛岄浂璇曟帰銆?/li>
-         *   <li><b>A锛堥€氱敤锛?/b>锛氶潪 Mek handler 棣栨鍏ㄩ亶鍘嗚瘯鎺竴娆★紙{@code insertItem(SIMULATE, 1 涓?}锛夛紝
-         *       璁板綍鍝簺妲芥帴鍙椻€斺€旇緭鍑烘Ы浼氳鎷掞紝浠庢涓嶅啀璁块棶銆?/li>
-         *   <li><b>C</b>锛氱粨鏋滄寜銆屾満鍣?鈫?妲界储寮曟暟缁勩€嶇紦瀛橈紝鐑矾寰勭洿鎺ヨ銆?/li>
+          *   <li><b>B（Mek 专用）</b>：{@code isMekanismInstalled()} 时走
+         *       {@code GLMekSlotAdapter}——{@code IInventorySlot.isItemValid} 精准筛出可插入槽，零试探。/li>
+          *   <li><b>A（通用）</b>：非 Mek handler 首次全遍历试探一次（{@code insertItem(SIMULATE, 1 个)}），
+         *       记录哪些槽接受——输出槽会被拒，从此不再访问。/li>
+          *   <li><b>C</b>：结果按「机器→槽索引数组」缓存，热路径直接读。/li>
          * </ol>
          *
          * <p>
-         * 缂撳瓨澶辨晥锛氭満鍣ㄥ垪琛ㄥ紩鐢ㄥ彉鍖?/ 鐗╁搧 key 鍙樺寲 / TTL 200t銆?
+         * 缓存失效：机器列表引用变化/ 物品 key 变化 / TTL 200t。
          *
-         * @return 鍙彃鍏ユЫ绱㈠紩鏁扮粍锛堢┖鏁扮粍 = 璇ユ満鍣ㄥ杩欑被鐗╁搧瀹屽叏鎷掓敹锛?
+          * @return 可插入槽索引数组（空数组 = 该机器对这类物品完全拒收）
          */
         private int[] insertableSlotsFor(RouterNetwork.Machine m, IItemHandler handler,
                                          net.minecraft.world.item.ItemStack template, long tickNow) {
@@ -1249,10 +1283,10 @@ public class RouterTileEntity extends BlockEntity {
             return computed;
         }
 
-        /** 璁＄畻鍙彃鍏ユЫ绱㈠紩锛圔 Mek 浼樺厛 鈫?A 閫氱敤璇曟帰鍏滃簳锛夈€?*/
+        /** 计算可插入槽索引（B Mek 优先 →A 通用试探兜底）。*/
         private int[] computeInsertableSlots(RouterNetwork.Machine m, IItemHandler handler,
                                              net.minecraft.world.item.ItemStack template) {
-            // B锛歁ekanism 涓撶敤锛坕sItemValid 绮惧噯锛岄浂璇曟帰锛?
+             // B：Mekanism 专用（isItemValid 精准，零试探）
             if (com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled()) {
                 int[] mekSlots = com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
                         .insertableSlots(handler, m.side.getOpposite(), template);
@@ -1260,7 +1294,7 @@ public class RouterTileEntity extends BlockEntity {
                     return mekSlots;
                 }
             }
-            // A锛氶€氱敤璺緞鈥斺€斿叏閬嶅巻涓€娆★紝璁板綍鍝簺妲芥帴鍙楋紙杈撳嚭妲戒細琚嫆锛?
+             // A：通用路径——全遍历一次，记录哪些槽接受（输出槽会被拒）
             int slots = handler.getSlots();
             if (slots <= 0) {
                 return new int[0];
@@ -1327,10 +1361,10 @@ public class RouterTileEntity extends BlockEntity {
         }
     }
         /**
-         * 鎻愬彇渚ц仛鍚堬紙鐢ㄦ埛瀹炴祴缂洪櫡鍥炲～锛夛細浠庣 slot 鍙?item 鏈哄櫒鎻愬彇銆?
-         * 璇ユ満鍣ㄥ唴閮ㄩ€愭Ы鎵鹃涓潪绌烘Ы锛涘彈 {@code outputFilters[0]}锛堣緭鍑鸿繃婊わ級绾︽潫鈥斺€?
-         * 涓庤緭鍏ヤ晶 {@code inputFilters[0]} 瀵圭О锛圙UI 杈撳叆/杈撳嚭杩囨护璇箟鎴愮珛锛夈€?
-         * simulate 鍏ㄧ▼閫忎紶锛屽畧鎭掔敱鏈哄櫒 handler 淇濊瘉銆?
+         * 提取侧聚合（用户实测缺陷回填）：从第 slot 台item 机器提取。
+         * 该机器内部逐槽找首个非空槽；受 {@code outputFilters[0]}（输出过滤）约束——
+         * 与输入侧 {@code inputFilters[0]} 对称（GUI 输入/输出过滤语义成立）。
+         * simulate 全程透传，守恒由机器 handler 保证。
          */
         @Override
         public net.minecraft.world.item.@NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
@@ -1448,7 +1482,7 @@ public class RouterTileEntity extends BlockEntity {
         public int getTanks() { refreshIfNeeded(); return bridgedMachines(RouterNetwork.CAP_FLUID).size(); }
         @Override
         public @NotNull FluidStack getFluidInTank(int tank) {
-            // 鑱氬悎鍙瑙嗗浘锛氱 tank 鍙版祦浣撴満鍣ㄧ殑棣栦釜闈炵┖缃愬唴瀹广€?
+             // 聚合只读视图：第 tank 台流体机器的首个非空罐内容。
             refreshIfNeeded();
             List<RouterNetwork.Machine> list = orderedMachines(RouterNetwork.CAP_FLUID, false);
             if (tank < 0 || tank >= list.size()) {
@@ -1483,7 +1517,7 @@ public class RouterTileEntity extends BlockEntity {
             refreshIfNeeded();
             List<RouterNetwork.Machine> list = bridgedMachines(RouterNetwork.CAP_FLUID);
             if (list.isEmpty()) return 0;
-            // 妯″紡 1/2锛氭寜璺濈鎺掑簭椤哄簭鐏屾弧锛堟渶杩?鏈€杩滀紭鍏堬級銆?
+             // 模式 1/2：按距离排序顺序灌满（最近/最远优先）。
             if (inputTransferMode != 0) {
                 // A-1（第二轮审查）：模式 1/2 同样基于方向角色表——P2-10/P3-2 的过滤只覆盖
                 // 模式 0 属修复不完整；距离排序作用于过滤后子集：纯源机器不进送货遍历
@@ -1501,18 +1535,18 @@ public class RouterTileEntity extends BlockEntity {
                 }
                 return resource.getAmount() - rem.getAmount();
             }
-            // 鐢ㄦ埛璇夋眰锛堝潎鍒嗭級锛氭瘮渚嬭疆杞€斺€旀瘡杞瘡鍙版姇 remaining/鏈哄櫒鏁帮紙鑷冲皯 1mB锛夛紝
-            // 鏀舵暃鍒板悇瀹瑰櫒杩戜技绛夐噺锛堟棫瀹炵幇閫愬彴鐏屾弧锛夈€?
+            // 用户诉求（均分）：比例轮转——每轮每台投 remaining/机器数（至少 1mB），
+            // 收敛到各容器近似等量（旧实现逐台灌满）。
             FluidStack remaining = resource.copy();
-            // P2-10 鏂瑰悜杩囨护锛氬彧閫?鑳借繘涓嶈兘鍑?鐨勭函璐熻浇闈紙SIMULATE 鍒ゅ畾锛夆€斺€?
-            // 闃叉鎶婃祦浣撶櫧鐏屽洖鍒涢€犲偍缃?鍙戠數鏈虹被婧愶紙鎷掓敹鈫掓寕璐︹啋鐔旀柇鈫掑叏閾惧仠锛夈€?
+             // P2-10 方向过滤：只选「能进不能出」的纯负载面（SIMULATE 判定）——
+             // 防止把流体白灌回创造储罐/发电机类源（拒收→挂账→熔断→全链停）。
             // P3-2（2026-11-15）：用预计算的负载表，替代「现场遍历全部机器做 classifyFluid」。
             // 表只含 SINK_ONLY（真负载，在前）+ BIDIRECTIONAL/AMBIGUOUS（在后），
             // 纯源机器不再参与遍历。构建期间旧表服务（方向安全：只少处理，不漏料）。
             ensureRoleTables();
             List<RouterNetwork.Machine> sinks = fluidSinks;
             if (sinks.isEmpty()) return 0;
-            // 鍗曡疆鍧囧垎锛圤(N)锛夛細鏃?while 杞浆鍦ㄥ惈 0 瀹归噺鍋囨満鍣ㄦ椂閫€鍖栦负 O(N虏)锛屽疄娴嬪崱姝绘湇鍔＄绾跨▼銆?
+             // 单轮均分（O(N)）：旧 while 轮转在含 0 容量假机器时退化为 O(N²)，实测卡死服务端线程。
             int share = Math.max(1, remaining.getAmount() / Math.max(1, sinks.size()));
             for (RouterNetwork.Machine m : sinks) {
                 if (remaining.isEmpty()) break;
@@ -1532,7 +1566,7 @@ public class RouterTileEntity extends BlockEntity {
             return resource.getAmount() - remaining.getAmount();
         }
 
-        /** P2-10锛氭祦浣撴柟鍚戝垽瀹氾紙SIMULATE 鎺ヨЕ闈㈡帰娴嬶紝鍚?classifyChemical 璇箟锛夈€?*/
+        /** P2-10：流体方向判定（SIMULATE 接触面探测，同classifyChemical 语义）。*/
         private static RouterNetwork.Machine.EnergyRole classifyFluid(IFluidHandler h) {
             try {
                 FluidStack probe = h.getFluidInTank(0);
@@ -1543,7 +1577,7 @@ public class RouterTileEntity extends BlockEntity {
                 FluidStack out = h.drain(test, IFluidHandler.FluidAction.SIMULATE);
                 long give = out.getAmount();
                 if (give > 0 && recv > 0) {
-                    return RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL;  // 鍙屽悜锛氬弻鍚嶅崟锛岄€佽揣/鎻愬彇鍧囨帓鏈€鍚?
+                    return RouterNetwork.Machine.EnergyRole.BIDIRECTIONAL;  // 双向：双名单，送货/提取均排最同
                 }
                 if (give > 0) {
                     return RouterNetwork.Machine.EnergyRole.SOURCE_ONLY;
@@ -1557,9 +1591,9 @@ public class RouterTileEntity extends BlockEntity {
             }
         }
         /**
-         * 鎻愬彇渚ц仛鍚堬紙鐢ㄦ埛瀹炴祴缂洪櫡鍥炲～锛夛細閬嶅巻缁勫唴娴佷綋鏈哄櫒锛岄涓尮閰嶈姹傜殑鏈哄櫒 drain銆?
-         * 鍙?{@code outputFilters[1]}锛堣緭鍑鸿繃婊わ級绾︽潫鈥斺€斿尮閰嶈鏈哄櫒鍙彁渚涚殑鍐呭鎵嶆斁琛岋紱
-         * simulate 閫忎紶銆傜┖鏈哄櫒鍒楄〃/鏃犲尮閰?= EMPTY锛堝紩鎿庣户缁瘯鍏跺畠妲?婧愶級銆?
+         * 提取侧聚合（用户实测缺陷回填）：遍历组内流体机器，首个匹配请求的机器 drain。
+         * 台{@code outputFilters[1]}（输出过滤）约束——匹配该机器可提供的内容才放行；
+          * simulate 透传。空机器列表/无匹配= EMPTY（引擎继续试其它目标源）。
          */
         @Override
         public @NotNull FluidStack drain(@NotNull FluidStack resource, @NotNull FluidAction action) {
@@ -1590,7 +1624,7 @@ public class RouterTileEntity extends BlockEntity {
             }
             return FluidStack.EMPTY;
         }
-        /** 鎻愬彇渚ц仛鍚堬細瀵圭粍鍐呮満鍣ㄩ€愪釜鎸夊閲忚姹?drain锛堝悓 outputFilters[1] 绾︽潫锛夈€?*/
+         /** 提取侧聚合：对组内机器逐个按容量请求 drain（同 outputFilters[1] 约束）。*/
         @Override
         public @NotNull FluidStack drain(int maxDrain, @NotNull FluidAction action) {
             if (maxDrain <= 0) return FluidStack.EMPTY;
@@ -1626,7 +1660,7 @@ public class RouterTileEntity extends BlockEntity {
         public int getChemicalTanks() { refreshIfNeeded(); return chemicalAgg.size(); }
         @Override
         public @NotNull ChemicalStack getChemicalInTank(int tank) {
-            // 鎸夊寲瀛︾绫昏仛鍚堣鍥撅細绗?tank 绉嶅寲瀛︾殑鑱氬悎鎬婚噺锛堟瘡绉嶄竴鏉★紝閬垮厤琚€愭満鍣ㄦ覆鏌撳鏉★級銆?
+             // 按化学种类聚合视图：第 tank 种化学的聚合总量（每种一条，避免被逐机器渲染多条）。
             refreshIfNeeded();
             if (tank < 0 || tank >= chemicalAgg.size()) {
                 return ChemicalStack.EMPTY;
@@ -1648,8 +1682,8 @@ public class RouterTileEntity extends BlockEntity {
         public @NotNull ChemicalStack extractChemical(int tank, long amount, @NotNull Action action) {
             if (amount <= 0) return ChemicalStack.EMPTY;
             refreshIfNeeded();
-            // tank 绱㈠紩瀵瑰簲銆岀 tank 绉嶈仛鍚堝寲瀛︺€嶏紝閬嶅巻鏈哄櫒鎵惧埌鍚绉嶅寲瀛︾殑缃愭娊鍙栵紙淇濇寔涓?
-            // getChemicalTanks/getChemicalInTank 涓€鑷寸殑鎸夌绫昏涔夛級銆?
+             // tank 索引对应「第 tank 种聚合化学」，遍历机器找到含该种化学的罐抽取（保持一个
+            // getChemicalTanks/getChemicalInTank 一致的按种类语义）。
             if (tank < 0 || tank >= chemicalAgg.size()) {
                 return ChemicalStack.EMPTY;
             }
@@ -1694,7 +1728,7 @@ public class RouterTileEntity extends BlockEntity {
             refreshIfNeeded();
             List<RouterNetwork.Machine> list = bridgedMachines(RouterNetwork.CAP_CHEMICAL);
             if (list.isEmpty()) return stack;
-            // 妯″紡 1/2锛氭寜璺濈鎺掑簭椤哄簭鐏屾弧锛堟渶杩?鏈€杩滀紭鍏堬級銆?
+             // 模式 1/2：按距离排序顺序灌满（最近/最远优先）。
             if (inputTransferMode != 0) {
                 // A-1：同流体侧——模式 1/2 基于角色表子集 + 距离排序。
                 ensureRoleTables();
@@ -1711,17 +1745,17 @@ public class RouterTileEntity extends BlockEntity {
                 }
                 return rem;
             }
-            // t3 瀹堟亽淇锛圙3锛夛細鐪熻浆鍙戜笉闈欓粯鍚烇紱鐢ㄦ埛璇夋眰锛堝潎鍒嗭級锛氭瘮渚嬭疆杞€斺€?
-            // 姣忚疆姣忓彴鎶?remaining/鏈哄櫒鏁帮紙鑷冲皯 1 鍗曚綅锛夛紝鏀舵暃鍒板悇瀹瑰櫒杩戜技绛夐噺銆?
+             // t3 守恒修复（G3）：真转发不静默吞；用户诉求（均分）：比例轮转——
+            // 每轮每台把remaining/机器数（至少 1 单位），收敛到各容器近似等量。
             ChemicalStack remaining = stack.copy();
-            // P2-10锛堢敤鎴峰浘1/2 鍗℃鏍瑰洜锛夛細鏂瑰悜杩囨护鈥斺€擲OURCE_ONLY(鍙嚭涓嶈繘)涓?AMBIGUOUS(涓ゅ彲榛樿杈撳叆)
-            // 鐨勬満鍣ㄤ笉杩?閫佽揣鍚嶅崟"銆傚垱閫犳皵浣撳偍缃愭鍓嶈褰撻€佽揣鐩爣 鈫?姘х櫧鐏屽洖 鈫?鎷掓敹 鈫?鎸傝处 鈫?鐔旀柇 鈫?鍏ㄩ摼鍋溿€?
+             // P2-10（用户图1/2 卡死根因）：方向过滤——SOURCE_ONLY(只出不进)与 AMBIGUOUS(两可默认输入)
+             // 的机器不进送货名单。创造气体储罐此前被当送货目标 →氧白灌回 →拒收 →挂账 →熔断 →全链停。
             // P3-2 (2026-11-15): use precomputed sink table instead of per-call classifyChemical.
             ensureRoleTables();
             List<RouterNetwork.Machine> sinks = chemSinks;
             if (sinks.isEmpty()) return remaining;
-            // 鍗曡疆鍧囧垎锛圤(N)锛夛細鏃?while 杞浆鍦ㄦ満鍣ㄥ垪琛ㄥ惈澶ч噺 0 瀹归噺鍋囨満鍣紙姘斾綋绠￠亾琚?GAS_HANDLER
-            // 璇垽涓?CAP_CHEMICAL锛夋椂閫€鍖栦负 O(N虏) 杩唬鈥斺€攋stack 瀹炴祴 Server thread 鍗″湪姝ゅ惊鐜€?
+             // 单轮均分（O(N)）：旧 while 轮转在机器列表含大量 0 容量假机器（气体管道被 GAS_HANDLER
+             // 误判为 CAP_CHEMICAL）时退化为 O(N²) 迭代——jstack 实测 Server thread 卡在此循环。
             long share = Math.max(1, remaining.getAmount() / Math.max(1, sinks.size()));
             for (RouterNetwork.Machine m : sinks) {
                 if (remaining.isEmpty()) break;
@@ -1741,7 +1775,7 @@ public class RouterTileEntity extends BlockEntity {
             // so the single balanced pass above covers the old two-stage semantics.
             return remaining;
         }
-        /** 鎻愬彇渚ц仛鍚堬紙鐢ㄦ埛瀹炴祴缂洪櫡鍥炲～锛夛細閬嶅巻缁勫唴鍖栧鏈哄櫒锛屽彈 outputFilters[2] 绾︽潫銆?*/
+        /** 提取侧聚合（用户实测缺陷回填）：遍历组内化学机器，受 outputFilters[2] 约束。*/
         @Override
         public @NotNull ChemicalStack extractChemical(long amount, @NotNull Action action) {
             if (amount <= 0) return ChemicalStack.EMPTY;
@@ -1796,8 +1830,8 @@ public class RouterTileEntity extends BlockEntity {
     }
 
     /**
-     * Jade 鍏煎锛氭眹鎬汇€岀綉缁溿€嶏紙鏈粍 + 鍚岄閬撴棤绾挎ˉ鎺ワ紝鍗?bridgedMachines锛変腑鍚勬満鍣ㄥ叏閮ㄦ祦浣擄紝
-     * 鎸夋€婚噺闄嶅簭鍙栧墠 limit 绉嶈繑鍥烇紙amount=鍏ㄧ綉鍚堣锛夈€備粎鏈嶅姟绔皟鐢紙level 闈炵┖锛夈€?
+      * Jade 兼容：汇总「网络」（本组 + 同频道无线桥接，即 bridgedMachines）中各机器全部流体，
+     * 按总量降序取前 limit 种返回（amount=全网合计）。仅服务端调用（level 非空）。
      */
     public List<FluidStack> snapshotNetworkFluids(int limit) {
         refreshIfNeeded();
@@ -1835,8 +1869,8 @@ public class RouterTileEntity extends BlockEntity {
     }
 
     /**
-     * Jade 鍏煎锛氭眹鎬汇€岀綉缁溿€嶏紙鏈粍 + 鍚岄閬撴棤绾挎ˉ鎺ワ級涓悇鏈哄櫒鍏ㄩ儴鍖栧鍝侊紝鎸夋€婚噺闄嶅簭鍙栧墠 limit 绉嶃€?
-     * 浠呮湇鍔＄璋冪敤锛坙evel 闈炵┖锛夈€?
+      * Jade 兼容：汇总「网络」（本组 + 同频道无线桥接）中各机器全部化学品，按总量降序取前 limit 种。
+     * 仅服务端调用（level 非空）。
      */
     public List<ChemicalStack> snapshotNetworkChemicals(int limit) {
         refreshIfNeeded();
