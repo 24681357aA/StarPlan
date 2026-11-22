@@ -96,10 +96,11 @@ public class RouterBlock extends RouterBaseBlock {
         return super.useItemOn(stack, state, world, pos, player, hand, hit);
     }
 
-    /** 步骤 3.3（X11）：空手右键 → 打开路由器过滤 GUI（{@code RouterMenu} 已注册）。 */
+    /** 步骤 3.3（X11）：空手右键 → 打开路由器过滤 GUI（{@code RouterMenu} 已注册）。
+     *  2026-11-22：Shift 惯例——按住 Shift 不打开 GUI（主流模组惯例，Shift 为 modifier）。 */
     @Override
     protected @NotNull InteractionResult useWithoutItem(@NotNull BlockState state, @NotNull Level world, @NotNull BlockPos pos, @NotNull Player player, @NotNull BlockHitResult hit) {
-        if (player.getItemInHand(InteractionHand.MAIN_HAND).isEmpty()) {
+        if (!player.isShiftKeyDown() && player.getItemInHand(InteractionHand.MAIN_HAND).isEmpty()) {
             if (!world.isClientSide && player instanceof ServerPlayer serverPlayer) {
                 openRouterGui(serverPlayer, world, pos);
             }

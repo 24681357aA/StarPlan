@@ -500,6 +500,13 @@ public class BlockEvents {
                 side = event.getHitVec().getDirection();
             }
             ItemStack held = player.getItemInHand(event.getHand());
+            // 2026-11-22 [wrench-gui-diag]：定位「配置扳手改抽取面时 GUI 弹出」——三个入口指认日志
+            if (com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.isDebugEnabled()) {
+                com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
+                        "[GL wrench-diag] onPipeClick pos={} side={} held={} isWrench={} extracting={} shift={}",
+                        event.getPos().toShortString(), side, held.getItem(),
+                        WrenchItem.isWrench(held), pipe.isExtracting(level, event.getPos(), side), player.isShiftKeyDown());
+            }
             if (WrenchItem.isWrench(held)) {
                 if (player instanceof ServerPlayer serverPlayer && level instanceof ServerLevel serverLevel) {
                     // 用户实测：扳手操作气体管道后服务端疑卡死、随后所有方块 GUI 打不开——
@@ -523,13 +530,24 @@ public class BlockEvents {
                 event.setUseItem(TriState.FALSE);
                 event.setCancellationResult(InteractionResult.SUCCESS);
                 event.setCanceled(true);
-            } else if (pipe.isExtracting(level, event.getPos(), side) && player instanceof ServerPlayer serverPlayer) {
+            // 2026-11-22：GUI 开启双层限制——①任一手持扳手不开（修复：配置扳手主手改面时，
+            // 副手空手事件实例会在此刻看到刚改出的抽取态而误开 GUI，wrench-diag 日志实证
+            // hand=OFF_HAND canceled=false）②Shift 按下不开（主流模组惯例：Shift 是 modifier，
+            // 不弹任何 GUI）。
+            } else if (!player.isShiftKeyDown()
+                    && !WrenchItem.isHoldingWrench(player)
+                    && pipe.isExtracting(level, event.getPos(), side) && player instanceof ServerPlayer serverPlayer) {
                 openFilterGui(serverPlayer, event, side);
             }
         }
     }
 
     private void openFilterGui(ServerPlayer player, PlayerInteractEvent.RightClickBlock event, final Direction side) {
+        // 2026-11-22 [wrench-gui-diag]：GUI 打开入口指认——谁调到这里、事件是否已被取消
+        com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.info(
+                "[GL wrench-diag] openFilterGui CALLED pos={} side={} hand={} held={} canceled={}",
+                event.getPos().toShortString(), side, event.getHand(),
+                player.getMainHandItem().getItem(), event.isCanceled());
         final BlockPos pos = event.getPos();
         BlockEntity be = event.getLevel().getBlockEntity(pos);
         PipeTileEntity pipe = be instanceof PipeTileEntity ? (PipeTileEntity) be : null;

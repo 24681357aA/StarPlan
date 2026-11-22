@@ -56,10 +56,11 @@ public class WirelessManagerBlock extends Block implements EntityBlock {
         return RenderShape.MODEL;
     }
 
-    /** 步骤 3.3（X11）：原 {@code use} 非 1.21.1 重载不可达——改 {@code useWithoutItem}。 */
+    /** 步骤 3.3（X11）：原 {@code use} 非 1.21.1 重载不可达——改 {@code useWithoutItem}。
+     *  2026-11-22：Shift 惯例——按住 Shift 不打开 GUI（主流模组惯例，Shift 为 modifier）。 */
     @Override
     protected @NotNull InteractionResult useWithoutItem(@NotNull BlockState state, @NotNull Level level, @NotNull BlockPos pos, @NotNull Player player, @NotNull BlockHitResult hit) {
-        if (!player.getItemInHand(InteractionHand.MAIN_HAND).isEmpty()) return InteractionResult.PASS;
+        if (player.isShiftKeyDown() || !player.getItemInHand(InteractionHand.MAIN_HAND).isEmpty()) return InteractionResult.PASS;
         if (!level.isClientSide && player instanceof ServerPlayer serverPlayer) {
             openChannelGui(serverPlayer, pos, 1);
         }
