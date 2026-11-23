@@ -335,7 +335,7 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // AE2 浅灰紫：浅底深字 #2F2F3A（设计方案 §6-9，0xE8E8E8 全废弃）。
         gg.drawString(this.font, this.title, this.titleLabelX, 6, TEXT_MAIN, false);
-        gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN);
+        gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN, false);
         // Faces 展开行条目文字（renderBg 已画行底与状态点；盖板遮槽，槽物品不会覆盖文字）。
         if (this.showFaces) {
             List<FaceEntry> rows = faceEntries();

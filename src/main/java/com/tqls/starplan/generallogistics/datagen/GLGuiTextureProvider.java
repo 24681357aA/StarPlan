@@ -273,13 +273,10 @@ public class GLGuiTextureProvider implements DataProvider {
             // 状态行深带 @(7,55) 162×14
             g.setColor(AE_TOOL_BG);
             g.fillRect(7, 55, 162, 14);
-            // 图标条深带 @(7,74) 162×20 + 5 个按钮占位（与 GLIconStrip 排位一致；
-            // router 图标条 6 枚为控件态，占位只画 5 枚底，第 6 枚按钮自绘底色覆盖）
+            // 图标条深带 @(7,74) 162×20（只画深带背景）
+            // 2026-11-23：去掉原先的 5 个 18×18 按钮槽底（AE_BUTTON_BG）——按钮贴图自带底，
+            //   画了反而在 16×17 按钮四周露出深色边框（"黑框"）。
             g.fillRect(7, 74, 162, 20);
-            g.setColor(AE_BUTTON_BG);
-            for (int i = 0; i < 5; i++) {
-                g.fillRect(9 + i * 20, 75, 18, 18);
-            }
             // 背包区细分隔线（AE2 式留白分区，不画框）
             g.setColor(AE_DIVIDER);
             g.drawLine(4, dividerY, w - 5, dividerY);
@@ -302,14 +299,18 @@ public class GLGuiTextureProvider implements DataProvider {
 
     /** vanilla 浅槽样式槽位：#CBCCD4 底 + 上/左暗描边 + 下/右白高光。 */
     private static void drawLightSlot(Graphics2D g, int x0, int y0) {
+        // 2026-11-23：18×18 槽位框左上角改画在 (slot.x-1, slot.y-1)，使边框内区
+        // (slot.x .. slot.x+16) 与 vanilla 的 16×16 物品/悬停高亮精确对齐
+        // （原画在 slot.x 会使格子内容区比高亮右下偏 1px）。
+        int x = x0 - 1, y = y0 - 1;
         g.setColor(AE_CONTENT);
-        g.fillRect(x0, y0, 18, 18);
+        g.fillRect(x, y, 18, 18);
         g.setColor(AE_SLOT_DARK);
-        g.drawLine(x0, y0, x0 + 17, y0);
-        g.drawLine(x0, y0, x0, y0 + 17);
+        g.drawLine(x, y, x + 17, y);
+        g.drawLine(x, y, x, y + 17);
         g.setColor(AE_HIGHLIGHT);
-        g.drawLine(x0 + 1, y0 + 17, x0 + 17, y0 + 17);
-        g.drawLine(x0 + 17, y0 + 1, x0 + 17, y0 + 17);
+        g.drawLine(x + 1, y + 17, x + 17, y + 17);
+        g.drawLine(x + 17, y + 1, x + 17, y + 17);
     }
 
     // ==================== icons.png：13 枚 16×16 设置按钮图标 ====================

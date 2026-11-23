@@ -236,7 +236,7 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // AE2 浅灰紫：浅底深字（设计方案 §6-9）。
         gg.drawString(this.font, this.title, this.titleLabelX, 6, TEXT_MAIN, false);
-        gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN);
+        gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN, false);
         int from = this.scrollOffset;
         int to = Math.min(filtered.size(), from + VISIBLE_ROWS);
         int lmX = mouseX - this.leftPos, lmY = mouseY - this.topPos;

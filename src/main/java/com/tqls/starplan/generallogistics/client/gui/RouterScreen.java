@@ -406,7 +406,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // AE2 浅灰紫：浅底深字 #2F2F3A（设计方案 §6-9，0xE8E8E8 全废弃）。
         gg.drawString(this.font, this.title, this.titleLabelX, 6, TEXT_MAIN, false);
-        gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN);
+        gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN, false);
         // 页签 / 图标条按钮 tooltip：图标即状态，hover 即显（隐藏的按钮不画）。
         // 2026-11-22 修复 tooltip 错位：renderLabels 在 GUI 局部坐标系执行，
         // mouseX/mouseY 是屏幕绝对坐标——tooltip 渲染必须换算回局部（减 leftPos/topPos），

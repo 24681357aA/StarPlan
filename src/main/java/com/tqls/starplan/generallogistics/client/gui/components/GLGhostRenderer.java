@@ -50,8 +50,8 @@ public final class GLGhostRenderer {
     public static final int ICON_SIZE = 16;
     /** ghost 槽位步长（vanilla 槽 18px）。 */
     public static final int SLOT_STEP = 18;
-    /** 槽内首个像素偏移（槽 18px - 图标 16px 的一半）。 */
-    public static final int SLOT_INSET = 1;
+    /** 槽内首个像素偏移（2026-11-23：改为 0——背景格内区已对齐 slot.x，ghost 直接画在 slot 坐标）。 */
+    public static final int SLOT_INSET = 0;
 
     /**
      * 绘制单个 ghost（流体/化学）。返回 true 表示已自绘（调用方无需再做别的）；

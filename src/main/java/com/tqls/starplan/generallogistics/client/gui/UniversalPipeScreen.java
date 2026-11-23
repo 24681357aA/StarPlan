@@ -373,7 +373,7 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // AE2 浅灰紫：浅底深字 #2F2F3A（设计方案 §6-9，0xE8E8E8 全废弃）。
         gg.drawString(this.font, this.title, this.titleLabelX, 6, TEXT_MAIN, false);
-        gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN);
+        gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN, false);
         // 页签 / 图标条按钮 tooltip：图标即状态，hover 即显（未按下也显示）。
         // 2026-11-22 修复 tooltip 错位：renderLabels 在 GUI 局部坐标系，mouseX/mouseY
         // 是屏幕绝对坐标——渲染前换算回局部（同 RouterScreen/PipeScreen 二期验收修复）。
