@@ -103,7 +103,7 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
         this.disconnectBtn = this.addRenderableWidget(new GLFlatButton(
                 this.leftPos + 58, this.topPos + 114, 60, 14,
                 Component.translatable("gui.general_logistics.connector.disconnect"),
-                ACCENT,
+                ACCENT, "disconnect",
                 b -> connectTo("")));
 
         refilter();
@@ -297,26 +297,19 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
     private static final class CreateButton extends net.minecraft.client.gui.components.Button {
         private CreateButton(int x, int y, Component tooltip,
                              net.minecraft.client.gui.components.Button.OnPress onPress) {
-            super(x, y, 18, 18, tooltip, onPress, net.minecraft.client.gui.components.Button.DEFAULT_NARRATION);
+            super(x, y, GLSettingButton.BTN_W, GLSettingButton.BTN_H, tooltip, onPress, net.minecraft.client.gui.components.Button.DEFAULT_NARRATION);
         }
 
         @Override
         protected void renderWidget(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
             boolean hovered = mouseX >= this.getX() && mouseY >= this.getY()
                     && mouseX < this.getX() + this.width && mouseY < this.getY() + this.height;
-            int bg = hovered ? GLGuiColors.mix(GLGuiColors.BUTTON_BG, GLGuiColors.HIGHLIGHT, 0.22F)
-                    : GLGuiColors.BUTTON_BG;
-            gg.fill(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height,
-                    0xFF000000 | bg);
-            if (hovered) {
-                gg.renderOutline(this.getX(), this.getY(), this.width, this.height,
-                        0xFF000000 | GLGuiColors.HIGHLIGHT);
-            }
-            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-            gg.blit(GLSettingButton.ICONS, this.getX() + 1, this.getY() + 1,
-                    19 * GLSettingButton.ICON_SIZE, 0,
-                    GLSettingButton.ICON_SIZE, GLSettingButton.ICON_SIZE,
-                    GLSettingButton.TEX_W, GLSettingButton.TEX_H);
+            // 2026-11-23：加号按钮也走独立贴图 btn/channel_create.png（2 格：常态/hover）。
+            int u = (hovered ? 1 : 0) * GLSettingButton.BTN_W;
+            gg.blit(GLSettingButton.buttonTextureByName("channel_create"),
+                    this.getX(), this.getY(), u, 0,
+                    GLSettingButton.BTN_W, GLSettingButton.BTN_H,
+                    GLSettingButton.buttonTextureWidth("channel_create"), GLSettingButton.BTN_H);
         }
     }
 }

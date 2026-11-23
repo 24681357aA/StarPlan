@@ -423,11 +423,11 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                 gg.renderOutline(this.getX(), this.getY(), this.width, this.height,
                         0xFF000000 | GLGuiColors.HIGHLIGHT);
             }
-            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-            gg.blit(GLSettingButton.ICONS, this.getX() + 3, this.getY() + 1, 10, 10,
-                    this.spriteIndex * GLSettingButton.ICON_SIZE, 0,
-                    GLSettingButton.ICON_SIZE, GLSettingButton.ICON_SIZE,
-                    GLSettingButton.TEX_W, GLSettingButton.TEX_H);
+            // 2026-11-23：icons.png 已废弃，改用简单文字箭头（prev 传 10=左 "<"，next 传 11=右 ">"）。
+            String arrow = (this.spriteIndex == 10) ? "<" : ">";
+            gg.drawCenteredString(net.minecraft.client.Minecraft.getInstance().font, arrow,
+                    this.getX() + this.width / 2, this.getY() + (this.height - 8) / 2,
+                    0xFF000000 | GLGuiColors.HIGHLIGHT);
         }
 
         /** 宿主 renderLabels 画 tooltip 的便捷入口（局部坐标由宿主换算后传入）。 */

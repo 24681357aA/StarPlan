@@ -23,7 +23,8 @@ import java.util.List;
  */
 @OnlyIn(Dist.CLIENT)
 public final class GLIconTabs implements Renderable {
-    public static final int TAB_SIZE = 18;
+    public static final int TAB_W = 16;
+    public static final int TAB_H = 17;
     public static final int STEP = 20;
 
     /** 单个页签：稳定 id + icons.png sprite 索引 + tooltip（页签名）。 */
@@ -60,12 +61,12 @@ public final class GLIconTabs implements Renderable {
 
     /** 屏幕坐标命中测试：返回页签下标，未命中返回 -1（宿主接点击用）。 */
     public int tabAt(double mouseX, double mouseY) {
-        if (mouseY < this.y || mouseY >= this.y + TAB_SIZE) {
+        if (mouseY < this.y || mouseY >= this.y + TAB_H) {
             return -1;
         }
         for (int i = 0; i < this.tabs.size(); i++) {
             int tx = this.x + i * STEP;
-            if (mouseX >= tx && mouseX < tx + TAB_SIZE) {
+            if (mouseX >= tx && mouseX < tx + TAB_W) {
                 return i;
             }
         }
@@ -85,23 +86,22 @@ public final class GLIconTabs implements Renderable {
             int tx = this.x + i * STEP;
             boolean selected = tab.id().equals(this.selectedId);
             boolean hovered = mouseX >= tx && mouseY >= this.y
-                    && mouseX < tx + TAB_SIZE && mouseY < this.y + TAB_SIZE;
-            // 深色方块；选中提亮 + accent 描边（参考图实证的选中态）。
-            int bg = selected
-                    ? GLGuiColors.mix(GLGuiColors.BUTTON_BG, GLGuiColors.HIGHLIGHT, 0.22F)
-                    : GLGuiColors.BUTTON_BG;
-            gg.fill(tx, this.y, tx + TAB_SIZE, this.y + TAB_SIZE, 0xFF000000 | bg);
-            if (selected) {
-                gg.renderOutline(tx, this.y, TAB_SIZE, TAB_SIZE, 0xFF000000 | this.accent);
-            } else if (hovered) {
-                gg.renderOutline(tx, this.y, TAB_SIZE, TAB_SIZE, 0xFF000000 | GLGuiColors.HIGHLIGHT);
+                    && mouseX < tx + TAB_W && mouseY < this.y + TAB_H;
+            // 2026-11-23：页签复用「按钮贴图」——item/fluid/gas 复用 media.png 对应值，
+            // overview 用 tab_overview.png；u=(值序号*2 + (选中|hovered?1:0))*16。
+            // 选中态由贴图自带的选中格表现，不再额外画描边框（用户已确认）。
+            String tabTexName;
+            int tabValueIdx;
+            switch (tab.id()) {
+                case "item" -> { tabTexName = "media"; tabValueIdx = 0; }
+                case "fluid" -> { tabTexName = "media"; tabValueIdx = 1; }
+                case "gas" -> { tabTexName = "media"; tabValueIdx = 2; }
+                default -> { tabTexName = "tab_overview"; tabValueIdx = 0; }
             }
-            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-            // 9 参显式纹理尺寸（icons.png，GLSettingButton.TEX_W/H 同源）；每格 16×16。
-            gg.blit(GLSettingButton.ICONS, tx + 1, this.y + 1,
-                    tab.spriteIndex() * GLSettingButton.ICON_SIZE, 0,
-                    GLSettingButton.ICON_SIZE, GLSettingButton.ICON_SIZE,
-                    GLSettingButton.TEX_W, GLSettingButton.TEX_H);
+            int u = (tabValueIdx * 2 + ((selected || hovered) ? 1 : 0)) * GLSettingButton.BTN_W;
+            gg.blit(GLSettingButton.buttonTextureByName(tabTexName), tx, this.y, u, 0,
+                    GLSettingButton.BTN_W, GLSettingButton.BTN_H,
+                    GLSettingButton.buttonTextureWidth(tabTexName), GLSettingButton.BTN_H);
         }
     }
 

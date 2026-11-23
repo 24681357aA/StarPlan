@@ -135,14 +135,7 @@ public class GLGuiTextureProvider implements DataProvider {
                     Files.write(wireless, renderConnector());
                     written.add("wireless.png");
                 }
-                // icons.png：13 枚 16×16 设置按钮图标 sprite 集
-                Path icons = outputDir.resolve("icons.png");
-                if (Files.exists(icons) && isExactSize(icons, ICONS_W, ICONS_H)) {
-                    skipped.add("icons.png");
-                } else {
-                    Files.write(icons, renderIcons());
-                    written.add("icons.png");
-                }
+                // 2026-11-23：icons.png 合图已废弃（按钮改用 btn/<name>.png 独立贴图），停止生成。
                 GLDataGen.LOG.info("[GL] GUI textures: written {}, skipped(size-ok) {}", written, skipped);
             } catch (Exception e) {
                 throw new IllegalStateException("[GL] GUI texture generation failed", e);

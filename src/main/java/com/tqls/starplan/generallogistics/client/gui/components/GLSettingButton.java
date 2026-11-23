@@ -43,6 +43,10 @@ public class GLSettingButton extends Button {
     public static final int ICON_SIZE = 16;
     public static final int TEX_W = 352;
     public static final int TEX_H = 16;
+    /** 2026-11-23 拆分贴图：单按钮 16×17；每按钮一张独立图，图内 4 状态横排（整图 64×17）。 */
+    public static final int BTN_W = 16;
+    public static final int BTN_H = 17;
+    public static final int BTN_STATES = 4;
 
     /** 模式外观：sprite 集图标索引 + tooltip 行（AE2 ButtonAppearance 蓝本）。 */
     public record GLModeAppearance(int spriteIndex, List<Component> tooltipLines) {
@@ -63,6 +67,57 @@ public class GLSettingButton extends Button {
                 .put(value, new GLModeAppearance(spriteIndex, List.of(tooltipLines)));
     }
 
+    // ---- 2026-11-23：每「按钮」一张独立贴图（同一按钮的多个值共用一张，值内 2 格：常态/hover）----
+    // 路径 assets/starplan/textures/gui/btn/<name>.png，单格 16×17，横排：
+    // [值0常态][值0hover][值1常态][值1hover]… 图宽 = 值数 × 2 × 16。缺图回退旧 icons.png 合图。
+    /** 各按钮贴图的整图宽度（值数×2×16）——blit 的 texWidth 必须精确等于真实宽。 */
+    public static final Map<String, Integer> BTN_TEX_WIDTHS = Map.of(
+            "filter_mode", 64, "list_type", 64, "nbt", 64, "durability", 64,
+            "transfer_mode", 160, "direction", 64, "faces", 64, "media", 96,
+            "tab_overview", 32, "channel_create", 32);
+    private static final Map<String, ResourceLocation> BTN_TEX_BY_NAME = new HashMap<>();
+    private static final Map<ResourceLocation, Boolean> BTN_TEX_PRESENT = new HashMap<>();
+
+    /** setting 字符串（如 router.filter_mode）→ 贴图语义名（取 '.' 后段归一）；未知返回 null。 */
+    public static String textureNameOf(String setting) {
+        String suffix = setting == null ? "" : (setting.contains(".")
+                ? setting.substring(setting.indexOf('.') + 1) : setting);
+        return switch (suffix) {
+            case "filter_mode" -> "filter_mode";
+            case "list_type" -> "list_type";
+            case "ignore_nbt" -> "nbt";
+            case "ignore_durability" -> "durability";
+            case "transfer_mode" -> "transfer_mode";
+            case "direction" -> "direction";
+            case "faces" -> "faces";
+            case "media" -> "media";
+            default -> null;
+        };
+    }
+
+    /** setting → 独立按钮贴图（未知返回 null，调用方回退合图）。 */
+    public static ResourceLocation buttonTexture(String setting) {
+        String name = textureNameOf(setting);
+        return name == null ? null : buttonTextureByName(name);
+    }
+
+    /** 语义名 → 贴图位置。 */
+    public static ResourceLocation buttonTextureByName(String name) {
+        return BTN_TEX_BY_NAME.computeIfAbsent(name, n -> ResourceLocation.fromNamespaceAndPath(
+                StarPlan.MODID, "textures/gui/btn/" + n + ".png"));
+    }
+
+    /** 语义名 → 整图宽（值数×2×16；未知按 2 格）。 */
+    public static int buttonTextureWidth(String name) {
+        return BTN_TEX_WIDTHS.getOrDefault(name, BTN_W * 2);
+    }
+
+    /** 该贴图是否存在（结果缓存）。 */
+    public static boolean buttonTexturePresent(ResourceLocation loc) {
+        return loc != null && BTN_TEX_PRESENT.computeIfAbsent(loc, l ->
+                net.minecraft.client.Minecraft.getInstance().getResourceManager().getResource(l).isPresent());
+    }
+
     private final String setting;
     private final List<Integer> validValues;
     private final Handler handler;
@@ -73,7 +128,7 @@ public class GLSettingButton extends Button {
      * @param validValues 有序有效值集合（参与循环；集合外的值不参与，AE2 isValidValue 过滤）
      */
     public GLSettingButton(String setting, int initialValue, int[] validValues, Handler handler) {
-        super(0, 0, SIZE, SIZE, Component.empty(),
+        super(0, 0, BTN_W, BTN_H, Component.empty(),
                 b -> ((GLSettingButton) b).triggerPress(false),
                 Button.DEFAULT_NARRATION);
         this.setting = setting;
@@ -148,21 +203,15 @@ public class GLSettingButton extends Button {
     protected void renderWidget(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         boolean hovered = mouseX >= this.getX() && mouseY >= this.getY()
                 && mouseX < this.getX() + this.width && mouseY < this.getY() + this.height;
-        // AE2 设置按钮：#413F54 深色小方块，hover 提亮 + 亮色描边（低存在感）。
-        int bg = hovered ? GLGuiColors.mix(GLGuiColors.BUTTON_BG, GLGuiColors.HIGHLIGHT, 0.22F)
-                : GLGuiColors.BUTTON_BG;
-        gg.fill(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height,
-                0xFF000000 | bg);
-        if (hovered) {
-            gg.renderOutline(this.getX(), this.getY(), this.width, this.height,
-                    0xFF000000 | GLGuiColors.HIGHLIGHT);
+        // 按「按钮」取图：值序号 ×2 + (hovered?1:0) 定位状态格。
+        // 2026-11-23：旧 icons.png 合图兜底已移除（贴图由用户自绘，缺图即不渲染）。
+        String texName = textureNameOf(this.setting);
+        if (texName == null) {
+            return;
         }
-        GLModeAppearance app = appearance();
-        if (app != null && app.spriteIndex() >= 0) {
-            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-            // 9 参显式纹理尺寸（icons.png 256×16）；每格 16×16，按索引取 u。
-            gg.blit(ICONS, this.getX() + 1, this.getY() + 1,
-                    app.spriteIndex() * ICON_SIZE, 0, ICON_SIZE, ICON_SIZE, TEX_W, TEX_H);
-        }
+        int valueIdx = Math.max(0, this.validValues.indexOf(this.currentValue));
+        int u = (valueIdx * 2 + (hovered ? 1 : 0)) * BTN_W;
+        gg.blit(buttonTextureByName(texName), this.getX(), this.getY(), u, 0,
+                BTN_W, BTN_H, buttonTextureWidth(texName), BTN_H);
     }
 }

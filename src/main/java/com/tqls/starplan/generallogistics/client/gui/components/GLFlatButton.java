@@ -21,11 +21,14 @@ import net.neoforged.api.distmarker.OnlyIn;
 public class GLFlatButton extends AbstractButton {
     private final int accent;
     private final OnPress onPress;
+    /** 独立贴图语义名（btn/<textureName>.png，值×2 格：常态/hover 横排）。 */
+    private final String textureName;
 
     public GLFlatButton(int x, int y, int width, int height, Component message,
-                        int accent, OnPress onPress) {
+                        int accent, String textureName, OnPress onPress) {
         super(x, y, width, height, message);
         this.accent = accent;
+        this.textureName = textureName;
         this.onPress = onPress;
     }
 
@@ -36,23 +39,21 @@ public class GLFlatButton extends AbstractButton {
 
     @Override
     protected void renderWidget(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        // 底色：hover/focus 提亮（BUTTON_BG 混 HIGHLIGHT 18%，GLIconTabs 选中态同参数）。
-        int bg = isHoveredOrFocused()
-                ? GLGuiColors.mix(GLGuiColors.BUTTON_BG, GLGuiColors.HIGHLIGHT, 0.18F)
-                : GLGuiColors.BUTTON_BG;
+        // 2026-11-23：宽按钮也走独立贴图（btn/<name>.png，值×2 格：常态/hover 横排，
+        // 单格 = 本按钮宽×高，整图 2W×H）。旧 btn.png/btn_hover.png 与纯色兜底已移除。
+        boolean hovered = isHoveredOrFocused();
+        int w = this.width;
+        int h = this.height;
+        gg.blit(GLSettingButton.buttonTextureByName(this.textureName), this.getX(), this.getY(),
+                hovered ? w : 0, 0, w, h, w * 2, h);
         if (!this.active) {
-            bg = GLGuiColors.mix(GLGuiColors.BUTTON_BG, GLGuiColors.CONTENT, 0.35F);
-        }
-        gg.fill(this.getX(), this.getY(),
-                this.getX() + this.width, this.getY() + this.height, 0xFF000000 | bg);
-        if (isHoveredOrFocused()) {
-            gg.renderOutline(this.getX(), this.getY(), this.width, this.height,
-                    0xFF000000 | this.accent);
+            gg.fill(this.getX(), this.getY(),
+                    this.getX() + w, this.getY() + h, 0x66000000);
         }
         int textColor = this.active ? GLGuiColors.TEXT_LIGHT : GLGuiColors.TEXT_SECONDARY;
         gg.drawCenteredString(Minecraft.getInstance().font, this.getMessage(),
-                this.getX() + this.width / 2,
-                this.getY() + (this.height - 8) / 2, textColor);
+                this.getX() + w / 2,
+                this.getY() + (h - 8) / 2, textColor);
     }
 
     @Override

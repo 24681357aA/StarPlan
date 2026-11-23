@@ -52,16 +52,9 @@ public final class GLStatusLine implements Renderable {
         }
         gg.fill(this.x, this.y, this.x + this.width, this.y + HEIGHT,
                 0xFF000000 | GLGuiColors.TOOL_BG);
+        // 2026-11-23：状态行前置图标（icons.png sprite）已移除——文字已含「介质·连接·模式」
+        // 全部信息，图标冗余；且 icons.png 已废弃（残留会读出品红）。只保留文字。
         int textX = this.x + 3;
-        if (this.iconIndex >= 0) {
-            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-            // 11 参 blit：16×16 图标采样缩画为 12×12（14 高带内垂直居中）。
-            gg.blit(GLSettingButton.ICONS, this.x + 2, this.y + 1, ICON_DRAW, ICON_DRAW,
-                    this.iconIndex * GLSettingButton.ICON_SIZE, 0,
-                    GLSettingButton.ICON_SIZE, GLSettingButton.ICON_SIZE,
-                    GLSettingButton.TEX_W, GLSettingButton.TEX_H);
-            textX = this.x + 2 + ICON_DRAW + 3;
-        }
         gg.drawString(net.minecraft.client.Minecraft.getInstance().font, this.text, textX,
                 this.y + 3, 0xFF000000 | GLGuiColors.HIGHLIGHT, false);
     }
