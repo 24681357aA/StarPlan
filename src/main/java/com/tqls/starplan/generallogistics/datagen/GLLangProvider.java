@@ -164,5 +164,24 @@ public final class GLLangProvider {
         provider.add("tooltip.general_logistics.ghost_wrench", "Right-click a router to hide it as a projection. The position becomes air and accepts any block except General Logistics blocks (those are destroyed and dropped). At least one physical router must remain per group. Right-click the projection again to restore.");
         provider.add("tooltip.general_logistics.logistics_core", "Universal core component for pipes and routers");
         provider.add("tooltip.general_logistics.wrench", "Shift-click a pipe side to toggle extract mode");
+        // 2026-11-23：配置界面（ConfigurationScreen）本地化——显示名 + tooltip
+        // （NeoForge 取值规则：名称用 valueSpec 的 translation 键，说明优先 <键>.tooltip，
+        //  缺失才回退 comment；这里与 zh_cn.json 保持同键）。
+        provider.add("starplan.configuration.title", "StarPlan Configuration");
+        provider.add("starplan.configuration.section.starplan.common.toml.title", "StarPlan Common Configuration");
+        provider.add("starplan.config.pipeBidirectional", "Bidirectional Extract Faces");
+        provider.add("starplan.config.pipeBidirectional.tooltip", "Whether extract faces may push into other extract faces. ON = legacy bidirectional (tug-of-war allowed); OFF = strict one-way (extract faces only output).");
+        provider.add("starplan.config.pipePassSources", "Extraction Sources per Pass");
+        provider.add("starplan.config.pipePassSources.tooltip", "Max extraction sources processed per pipe engine pass; unfinished sources resume next pass.");
+        provider.add("starplan.config.pipeDiagLog", "Pipe Diagnostic Logs");
+        provider.add("starplan.config.pipeDiagLog.tooltip", "Verbose pipe-engine diagnostic logs ([GL diag]). Only effective when Debug Mode is also enabled.");
+        provider.add("starplan.config.pipeProbeCap", "Probe Amount Cap (Throughput Limit)");
+        provider.add("starplan.config.pipeProbeCap.tooltip", "Max items probed and moved per pass. Throughput = min(probeCap, sourceSupply, targetSpace) / interval. 1024=conservative, 4096=recommended, 16384=aggressive.");
+        provider.add("starplan.config.pipeActiveInterval", "Engine Interval (ticks)");
+        provider.add("starplan.config.pipeActiveInterval.tooltip", "Pipe engine pass interval; throughput is inversely proportional. 4=conservative (200ms), 2=recommended (100ms), 1=aggressive (50ms).");
+        provider.add("starplan.config.pipeRoleTableBatchN", "Role-Table Machines per Tick");
+        provider.add("starplan.config.pipeRoleTableBatchN.tooltip", "Max machines processed per tick while building role tables. Larger = faster build but heavier per tick; smaller = smoother but slower. Non-professionals should NOT modify.");
+        provider.add("starplan.config.debug", "Debug Mode");
+        provider.add("starplan.config.debug.tooltip", "Forces the self-rendered energy bar (side-by-side with Mekanism's) and unlocks experimental transfer modes and diagnostic logs.");
     }
 }

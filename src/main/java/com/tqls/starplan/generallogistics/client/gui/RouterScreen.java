@@ -126,9 +126,20 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                             this.menu.setDirection(b.getCurrentValue());
                             syncPageUi();
                         })));
+        // 2026-11-23：传输模式 3(均分+逐台灌满)/4(槽缓存试验变体) 属实验档位，
+        // 仅 debug 开关打开时进循环；正式环境只暴露稳定档 0/1/2。
+        final int[] transferModes = com.tqls.starplan.StarPlanConfig.DEBUG_FORCE_SELF_BAR.get()
+                ? new int[]{0, 1, 2, 3, 4}
+                : new int[]{0, 1, 2};
+        int initialMode = this.menu.getTransferMode();
+        if (!containsMode(transferModes, initialMode)) {
+            // 存档里残留实验档（debug 关闭时）：规整回稳定档 0，避免按钮初始值落在循环外。
+            initialMode = 0;
+            this.menu.setTransferMode(0);
+        }
         this.transferBtn = this.addRenderableWidget(this.iconStrip.addButton(
-                new GLSettingButton(SETTING_TRANSFER_MODE, this.menu.getTransferMode(),
-                        new int[]{0, 1, 2, 3, 4},
+                new GLSettingButton(SETTING_TRANSFER_MODE, initialMode,
+                        transferModes,
                         b -> {
                             this.menu.setTransferMode(b.getCurrentValue());
                             syncPageUi();
@@ -282,8 +293,17 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                 Component.literal(String.valueOf(this.menu.getRouterCount())));
     }
 
-    private static String transferModeLabel(int mode) {
-        return switch (mode) {
+    /** 值是否在允许档位数组内（debug 门控用）。 */
+    private static boolean containsMode(int[] modes, int v) {
+        for (int m : modes) {
+            if (m == v) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String transferModeLabel(int mode) {        return switch (mode) {
             case 1 -> "gui.general_logistics.mode.nearest";
             case 2 -> "gui.general_logistics.mode.farthest";
             case 3 -> "gui.general_logistics.mode.balanced_fill";

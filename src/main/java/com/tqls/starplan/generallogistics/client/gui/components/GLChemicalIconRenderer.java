@@ -36,14 +36,12 @@ final class GLChemicalIconRenderer {
         return true;
     }
 
-    /** 化学 hover tooltip：名称 + 量（Mek ChemicalStack 的显示名组件）。 */
+    /** 化学 hover tooltip：只显示介质名（过滤是条件标记，不关心量）。 */
     static void tooltip(GuiGraphics gg, net.minecraft.client.gui.Font font, Object chemicalStack,
                         int x, int y) {
         if (!(chemicalStack instanceof mekanism.api.chemical.ChemicalStack chem) || chem.isEmpty()) {
             return;
         }
-        String name = chem.getChemicalHolder().value().getTextComponent().getString();
-        gg.renderTooltip(font, net.minecraft.network.chat.Component.literal(
-                name + " " + chem.getAmount()), x, y);
+        gg.renderTooltip(font, chem.getChemicalHolder().value().getTextComponent(), x, y);
     }
 }

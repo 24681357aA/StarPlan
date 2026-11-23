@@ -91,14 +91,14 @@ public final class GLGhostRenderer {
     }
 
     /**
-     * ghost 的 hover tooltip（AE2 终端的资源提示同款）：流体显示名称+容量(mB)，化学显示名称+量。
+     * ghost 的 hover tooltip：只显示介质名（过滤是「条件标记」，不关心量——
+     * 与 AE2 终端显示库存量不同，勿混淆）。
      * 坐标用 GUI 局部系（renderLabels 已 translate）。
      */
     public static void drawTooltip(GuiGraphics gg, net.minecraft.client.gui.Font font,
                                    Object ghost, int localX, int localY) {
         if (ghost instanceof FluidStack fluid && !fluid.isEmpty()) {
-            gg.renderTooltip(font, net.minecraft.network.chat.Component.literal(
-                    fluid.getHoverName().getString() + " " + fluid.getAmount() + " mB"), localX, localY);
+            gg.renderTooltip(font, fluid.getHoverName(), localX, localY);
             return;
         }
         if (ghost != null && !(ghost instanceof ItemStack) && MekanismUtils.isMekanismInstalled()) {

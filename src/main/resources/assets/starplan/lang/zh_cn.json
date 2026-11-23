@@ -241,5 +241,21 @@
   "gui.general_logistics.channel_next": "下一频道",
   "gui.general_logistics.faces.collapsed": "点击展开绑定面列表",
   "gui.general_logistics.faces.expanded": "点击收起绑定面列表",
-  "gui.general_logistics.faces.more": "…另有 %s 个绑定面"
+  "gui.general_logistics.faces.more": "…另有 %s 个绑定面",
+  "starplan.configuration.title": "StarPlan 配置",
+  "starplan.configuration.section.starplan.common.toml.title": "StarPlan 通用配置",
+  "starplan.config.pipeBidirectional": "管道双向对抽",
+  "starplan.config.pipeBidirectional.tooltip": "抽取面是否允许向其他抽取面推送内容。开启 = 旧版双向对抽（允许拉扯）；关闭 = 严格单向（抽取面只出不进）。",
+  "starplan.config.pipePassSources": "每 pass 抽取源上限",
+  "starplan.config.pipePassSources.tooltip": "管道引擎每轮最多处理的抽取源数量，未跑完的源顺延到下一轮。",
+  "starplan.config.pipeDiagLog": "管道诊断日志",
+  "starplan.config.pipeDiagLog.tooltip": "输出详细的管道引擎诊断日志（[GL diag]）。需与「调试模式」同时开启才生效。",
+  "starplan.config.pipeProbeCap": "探针量上限（吞吐上限）",
+  "starplan.config.pipeProbeCap.tooltip": "单次探测与单 pass 最大搬运量。吞吐 = min(探针量, 源供给, 目标空位) ÷ 间隔。1024=保守，4096=推荐，16384=激进。",
+  "starplan.config.pipeActiveInterval": "引擎间隔（tick）",
+  "starplan.config.pipeActiveInterval.tooltip": "管道引擎每轮间隔，吞吐与间隔成反比。4=保守(200ms)，2=推荐(100ms)，1=激进(50ms)。",
+  "starplan.config.pipeRoleTableBatchN": "角色分表每 tick 上限",
+  "starplan.config.pipeRoleTableBatchN.tooltip": "角色分表构建时每 tick 最多处理的机器数。调大建表更快但单 tick 更重；调小更平滑但更慢。非专业人士请勿修改。",
+  "starplan.config.debug": "调试模式",
+  "starplan.config.debug.tooltip": "开启后强制显示自研能量条（与 Mekanism 条并存对比），并开放实验性传输模式与诊断日志。"
 }

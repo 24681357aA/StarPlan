@@ -14,13 +14,18 @@ public class StarPlanConfig {
     // 注意：Toml 文件里的 generallogistics.enabled 旧键由 NeoForge 静默忽略，无需迁移。
 
     // ---- 问题4（P-4 / 决策 B）：GL 管道引擎配置（COMMON 段，config/starplan-common.toml）----
+    // 2026-11-23：`.translation(...)` 指定游戏内配置界面（ConfigurationScreen）的显示名；
+    // 中文/英文说明由 lang 的 `<translationKey>.tooltip` 提供（NeoForge 优先取 tooltip 键，
+    // 缺失时回退到 comment 原文——所以 comment 保留英文作为兜底）。
     /** 对抽语义：true=旧玩法双向对抽（默认，主选）；false=strict 单向（抽取面只出不进，X24 原裁决）。 */
     public static final ModConfigSpec.BooleanValue PIPE_BIDIRECTIONAL = BUILDER
+            .translation("starplan.config.pipeBidirectional")
             .comment("Pipe extract-face directionality. true = legacy bidirectional (extract faces may push into other extract faces, tug-of-war allowed, v1.0.3 behavior); false = strict one-way (extract faces only output).")
             .define("pipeBidirectional", true);
 
     /** 每 pass 最多处理的抽取源数量（round-robin 未跑完的源顺延下一 pass）。 */
     public static final ModConfigSpec.IntValue PIPE_PASS_SOURCES = BUILDER
+            .translation("starplan.config.pipePassSources")
             .comment("Max extraction sources processed per pipe engine pass (round-robin resumes next pass). Legacy no-budget setup: 256.")
             .defineInRange("pipePassSources", 8, 1, 256);
 
@@ -32,6 +37,7 @@ public class StarPlanConfig {
      * debug=false 时无论本项如何都不输出（诊断日志曾占 debug.log 98%，每小时 113MB）。
      */
     public static final ModConfigSpec.BooleanValue PIPE_DIAG_LOG = BUILDER
+            .translation("starplan.config.pipeDiagLog")
             .comment("Verbose pipe-engine diagnostic logs ([GL diag] ...). Takes effect only when 'debug' is also true. Default true so enabling 'debug' alone turns diagnostics on.")
             .define("pipeDiagLog", true);
 
@@ -58,6 +64,7 @@ public class StarPlanConfig {
      * 可能成为截断瓶颈——必要时同步放宽。
      */
     public static final ModConfigSpec.IntValue PIPE_PROBE_CAP = BUILDER
+            .translation("starplan.config.pipeProbeCap")
             .comment("Probe amount cap = max items moved per pipe pass. Throughput = min(probeCap, sourceSupply, targetSpace) / activeInterval. 1024=conservative, 4096=recommended, 16384=aggressive.")
             .defineInRange("pipeProbeCap", 1024, 64, 1048576);
 
@@ -71,6 +78,7 @@ public class StarPlanConfig {
      * 间隔 1t 的每 tick 开销 = 3.42ms（TPS 仍满，但遇其他 mod 峰值时余量变小）。
      */
     public static final ModConfigSpec.IntValue PIPE_ACTIVE_INTERVAL = BUILDER
+            .translation("starplan.config.pipeActiveInterval")
             .comment("Pipe engine pass interval in ticks. Throughput is inversely proportional. 4=conservative (200ms), 2=recommended (100ms), 1=aggressive (50ms).")
             .defineInRange("pipeActiveInterval", 4, 1, 20);
 
@@ -84,6 +92,7 @@ public class StarPlanConfig {
      * 构建期间旧表继续服务，不影响正确性。
      */
     public static final ModConfigSpec.IntValue PIPE_ROLE_TABLE_BATCH_N = BUILDER
+            .translation("starplan.config.pipeRoleTableBatchN")
             .comment("Role-table incremental build: max machines processed per tick (base N).",
                     "Actual limit = item N / fluid 1.5N / chemical 1.5N / energy 3N (inverse of slot cost).",
                     "Larger = builds faster but heavier per tick; smaller = smoother but slower.",
@@ -93,6 +102,7 @@ public class StarPlanConfig {
     // ---- 调试开关（COMMON 段）：控制自研能量条强制显示 ----
     /** true = 自研能量条恒显示（与 Mekanism 条并存，对比调试）；false = 正常策略（有 Mekanism 时仅显示 Mekanism 条，无 Mekanism 才用自研条）。 */
     public static final ModConfigSpec.BooleanValue DEBUG_FORCE_SELF_BAR = BUILDER
+            .translation("starplan.config.debug")
             .comment("Debug mode: true = always show the self-rendered energy bar (side-by-side with Mekanism's bar for comparison); false = normal policy (only Mekanism's bar when Mekanism is installed).")
             .define("debug", false);
 
