@@ -1,4 +1,7 @@
 package com.tqls.starplan.generallogistics.client.gui;
+import com.tqls.starplan.generallogistics.blocks.FluidPipeBlock;
+import com.tqls.starplan.generallogistics.blocks.GasPipeBlock;
+import com.tqls.starplan.generallogistics.client.gui.components.GLGhostRenderer;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGuiColors;
 import com.tqls.starplan.generallogistics.client.gui.components.GLIconStrip;
 import com.tqls.starplan.generallogistics.client.gui.components.GLSettingButton;
@@ -13,6 +16,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.level.block.state.BlockState;
 import com.tqls.starplan.generallogistics.network.SyncFilterPacket;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.api.distmarker.Dist;
@@ -67,6 +71,8 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
     private static final String SETTING_TRANSFER_MODE = "pipe.transfer_mode";
 
     private EditBox tagInput;
+    /** 问题1：状态行介质名（init 按管道方块类型解析；流体/气体管道共用本屏）。 */
+    private Component mediaLabel = Component.translatable("gui.general_logistics.type.item");
     private GLIconStrip iconStrip;
     private GLStatusLine statusLine;
     private GLSettingButton filterModeBtn, listTypeBtn, nbtBtn, durabilityBtn, transferBtn;
@@ -92,6 +98,8 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
     @Override
     protected void init() {
         super.init();
+        // 问题1：先解析介质名再刷新状态行（updateStatusLine 依赖本字段）。
+        this.mediaLabel = resolveMediaLabel();
         // 步骤 1.7e（X30）：tagInput 从未 init → 现在初始化；模式开关写菜单，
         // 关 GUI 时随 buildConfig 整包回传（协议不变）。
         this.titleLabelX = (this.imageWidth - this.font.width(this.title)) / 2;
@@ -191,15 +199,29 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         return Component.translatable(key);
     }
 
-    /** 状态行："物品 · 已连接 · 当前传输模式"，图标随传输模式状态。 */
+    /** 状态行："[介质] · 已连接 · 当前传输模式"，介质名按管道方块类型（问题1），图标随传输模式状态。 */
     private void updateStatusLine() {
         this.statusLine.setText(Component.empty()
-                .append(Component.translatable("gui.general_logistics.type.item"))
+                .append(this.mediaLabel)
                 .append(Component.literal(" · "))
                 .append(Component.translatable("gui.general_logistics.connected"))
                 .append(Component.literal(" · "))
                 .append(transferModeLabel(this.transferMode)));
         this.statusLine.setIconIndex(this.transferBtn == null ? -1 : this.transferBtn.getSpriteIndex());
+    }
+
+    /** 问题1：按 menu.pos 的 BlockState 解析介质名（流体/气体管道共用本屏，物品管道兜底）。 */
+    private Component resolveMediaLabel() {
+        if (this.minecraft != null && this.minecraft.level != null) {
+            BlockState state = this.minecraft.level.getBlockState(this.menu.getPos());
+            if (state.getBlock() instanceof FluidPipeBlock) {
+                return Component.translatable("gui.general_logistics.type.fluid");
+            }
+            if (state.getBlock() instanceof GasPipeBlock) {
+                return Component.translatable("gui.general_logistics.type.gas");
+            }
+        }
+        return Component.translatable("gui.general_logistics.type.item");
     }
 
     private void syncPipeMode() {
@@ -224,6 +246,12 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
     }
 
     protected boolean onGuiClick(double mouseX, double mouseY, int button) {
+        // 问题2：手持流体/化学容器左键 ghost 槽 → 录介质（右键清除与物品 ghost 仍走 GLTagEditor）。
+        if (this.filterMode == 0 && GhostContainerResolver.handleGhostSlotClick(mouseX, mouseY, button,
+                this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
+                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS)) {
+            return true;
+        }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的主录入通道）。
         if (this.filterMode == 0 && GLTagEditor.handleGhostSlotClick(mouseX, mouseY, button,
                 this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), FILTER_Y,
@@ -272,6 +300,12 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
                     0xFF000000 | GLGuiColors.PANEL);
         }
         // 槽内物品由 AbstractContainerScreen.render 统一渲染；此处切勿再手动画 slot。
+        // 2026-11-23：流体/化学 ghost 无 ItemStack 镜像（装不下），补自绘层
+        // （流体=AE2 FluidBlitter 同款、化学=Mek 官方纹理；物品 ghost 仍交给 vanilla 槽位）。
+        if (this.filterMode == 0) {
+            GLGhostRenderer.drawGrid(gg, this.menu::getGhost,
+                    this.leftPos, this.topPos, FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS);
+        }
     }
 
     @Override
@@ -298,6 +332,14 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
                 gg.renderTooltip(this.font,
                         Component.translatable("gui.general_logistics.tip.tag_row", this.menu.getTags().get(hit)),
                         lmX, lmY);
+            }
+        }
+        // ghost hover tooltip：流体/化学自绘条目需自补提示（物品 ghost 走 vanilla 槽位 tooltip）。
+        if (this.filterMode == 0) {
+            int hs = GLTagEditor.ghostSlotAt(mouseX, mouseY, this.leftPos, this.topPos, FILTER_Y,
+                    GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS);
+            if (hs >= 0) {
+                GLGhostRenderer.drawTooltip(gg, this.font, this.menu.getGhost(hs), lmX, lmY);
             }
         }
     }

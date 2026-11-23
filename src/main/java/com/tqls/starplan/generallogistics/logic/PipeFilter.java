@@ -299,6 +299,16 @@ public class PipeFilter {
         if (ghost instanceof FluidStack fluid && !fluid.isEmpty()) {
             out.putString("T", "f");
             out.put("S", fluid.save(lookupProvider));
+            return;
+        }
+        if (ghost instanceof ChemicalStack chem && !chem.isEmpty()) {
+            // 化学分支（Mekanism，PipeFilter 既有 mek 引用状态）：save 经 CODEC
+            // 产物实际是 CompoundTag（签名 Tag，instanceof 防御非 map 形态）。
+            out.putString("T", "c");
+            Tag saved = chem.save(lookupProvider);
+            if (saved instanceof CompoundTag ct) {
+                out.put("S", ct);
+            }
         }
     }
 
@@ -309,6 +319,20 @@ public class PipeFilter {
         }
         if ("f".equals(type)) {
             return FluidStack.parseOptional(lookupProvider, in.getCompound("S"));
+        }
+        if ("c".equals(type)) {
+            return ChemicalStack.parseOptional(lookupProvider, in.getCompound("S"));
+        }
+        return null;
+    }
+
+    /**
+     * 软依赖助手（供 menu 包在<b>不 import mekanism 类型</b>的前提下载入化学 ghost）：
+     * 仅当 {@code ghost} 为非空 Mek ChemicalStack 时返回其副本，否则 null。
+     */
+    public static Object copyChemicalGhost(Object ghost) {
+        if (ghost instanceof ChemicalStack chem && !chem.isEmpty()) {
+            return chem.copy();
         }
         return null;
     }

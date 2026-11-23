@@ -1,6 +1,7 @@
 package com.tqls.starplan.generallogistics.client.gui;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.tqls.starplan.generallogistics.client.gui.components.GLGhostRenderer;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGuiColors;
 import com.tqls.starplan.generallogistics.client.gui.components.GLIconStrip;
 import com.tqls.starplan.generallogistics.client.gui.components.GLIconTabs;
@@ -292,6 +293,20 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
             switchTab(tabIdOf(tab));
             return true;
         }
+        // 问题2：手持流体/化学容器左键 ghost 槽 → 录介质（流体页走 setGhostFluid、
+        // 气体页走 setGhostChem；右键清除与物品 ghost 仍走 GLTagEditor）。
+        if (this.filterMode == 0 && GhostContainerResolver.handleGhostSlotClick(mouseX, mouseY, button,
+                this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
+                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS)) {
+            return true;
+        }
+        // 问题2：手持流体/化学容器左键 ghost 槽 → 录介质（右键清除与物品 ghost 仍走 GLTagEditor）。
+        // 三介质页共享同一过滤槽，容器探测按介质自动分流（流体→FluidStack，气体→ChemicalStack）。
+        if (this.filterMode == 0 && GhostContainerResolver.handleGhostSlotClick(mouseX, mouseY, button,
+                this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
+                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS)) {
+            return true;
+        }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的主录入通道）。
         if (this.filterMode == 0 && GLTagEditor.handleGhostSlotClick(mouseX, mouseY, button,
                 this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), FILTER_Y,
@@ -347,6 +362,11 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
                     0xFF000000 | GLGuiColors.PANEL);
         }
         // 槽内物品由 AbstractContainerScreen.render 统一渲染；此处切勿再手动画 slot。
+        // 2026-11-23：流体/化学 ghost 补自绘层（三介质页共享同一过滤槽，按 ghost 类型自动分派）。
+        if (this.filterMode == 0) {
+            GLGhostRenderer.drawGrid(gg, this.menu::getGhost,
+                    this.leftPos, this.topPos, FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS);
+        }
     }
 
     @Override
@@ -378,6 +398,14 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
                 gg.renderTooltip(this.font,
                         Component.translatable("gui.general_logistics.tip.tag_row", this.menu.getTags().get(hit)),
                         lmX, lmY);
+            }
+        }
+        // ghost hover tooltip：流体/化学自绘条目需自补提示（物品 ghost 走 vanilla 槽位 tooltip）。
+        if (this.filterMode == 0) {
+            int hs = GLTagEditor.ghostSlotAt(mouseX, mouseY, this.leftPos, this.topPos, FILTER_Y,
+                    GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS);
+            if (hs >= 0) {
+                GLGhostRenderer.drawTooltip(gg, this.font, this.menu.getGhost(hs), lmX, lmY);
             }
         }
     }

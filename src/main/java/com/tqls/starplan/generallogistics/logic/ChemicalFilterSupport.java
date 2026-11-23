@@ -7,8 +7,9 @@ import net.minecraft.tags.TagKey;
 /**
  * 化学（Mekanism）过滤支持，供 {@link PipeFilter#matchesChemical} 委托。
  *
- * <p>仅在 Tag 模式（{@code mode == MODE_TAG}）下按 tag 匹配；List 模式下
- * 沿用黑白名单兜底。Mekanism 相关方法（{@code getChemicalHolder().getRegisteredName()}、
+ * <p>Tag 模式（{@code mode == MODE_TAG}）按 tag 匹配；List 模式按 ghost 槽里的
+ * 化学条目匹配（同 {@code PipeFilter.matchesFluidList} 语义：介质种类相同即命中，
+ * 不比数量）。Mekanism 相关方法（{@code getChemicalHolder().getRegisteredName()}、
  * {@code getTags()}）与旧 NeoForge 基座一致，仅在存在 Mekanism 时被调用
  * （由 {@link PipeFilter#matchesChemical} 前的守卫链保证）。</p>
  */
@@ -21,7 +22,7 @@ public final class ChemicalFilterSupport {
             return false;
         }
         if (filter.getMode() != PipeFilter.MODE_TAG) {
-            return filter.isBlacklist();
+            return matchesList(filter, stack);
         }
         List<String> tags = filter.getTags();
         if (tags.isEmpty()) {
@@ -37,6 +38,17 @@ public final class ChemicalFilterSupport {
                 return false;
             });
             if (hit) {
+                return !filter.isBlacklist();
+            }
+        }
+        return filter.isBlacklist();
+    }
+
+    /** List 模式：ghost 槽里的化学条目按介质种类匹配（getGhost 经 PipeFilter 公开访问，不引 ghost 数组本体）。 */
+    private static boolean matchesList(PipeFilter filter, ChemicalStack stack) {
+        for (int i = 0; i < PipeFilter.MAX_SLOTS; i++) {
+            Object ghost = filter.getGhost(i);
+            if (ghost instanceof ChemicalStack g && !g.isEmpty() && g.getChemical() == stack.getChemical()) {
                 return !filter.isBlacklist();
             }
         }

@@ -133,6 +133,13 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
                 filter.setItem(i, copy);
             } else if (ghost instanceof net.neoforged.neoforge.fluids.FluidStack fluid && !fluid.isEmpty()) {
                 this.ghosts[i] = fluid.copy();
+            } else {
+                // 化学 ghost（Mek ChemicalStack 经 Object 承载，Menu 不 import mekanism 类型）——
+                // 不镜像物品槽；缺此分支则切页/重开时会把化学页 ghost 清掉。
+                Object chem = PipeFilter.copyChemicalGhost(ghost);
+                if (chem != null) {
+                    this.ghosts[i] = chem;
+                }
             }
         }
     }
@@ -162,7 +169,10 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
         filterTag.putBoolean("IgnoreDurability", ignoreDurability);
         tags.saveTo(filterTag);
 
-        if (media == TYPE_ITEM || media == TYPE_FLUID) {
+        if (media == TYPE_ITEM || media == TYPE_FLUID || media == TYPE_GAS) {
+            // 三页全走真相源 ghosts[] 序列化（writeGhost 支持 i/f/c）——化学页原走
+            // "保留旧值"分支，是因为 writeGhost 当时无化学分支；问题2 修复后化学 ghost
+            // 必须随切页/关窗落 config，否则录入即丢。
             var ghosts = new net.minecraft.nbt.ListTag();
             for (int i = 0; i < SLOT_COUNT; i++) {
                 CompoundTag entry = new CompoundTag();
@@ -253,6 +263,26 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
         this.ghosts[index] = fluid.copy();
         filter.setItem(index, ItemStack.EMPTY);
         storeCurrentTo(this.config, TYPE_FLUID);
+    }
+
+    /**
+     * 手持化学容器 ghost 录入口（问题2，气体页，经 {@code GhostContainerResolver} 调用）：
+     * {@code chemicalStack} 以 Object 承载 Mek ChemicalStack（软依赖隔离，本类与
+     * client 屏均不 import mekanism 类型）；真相源写入后同步 config 气体页 ghost 列表，
+     * 保证切页/关窗不丢。
+     */
+    public void setGhostChem(int index, Object chemicalStack) {
+        if (index < 0 || index >= SLOT_COUNT) {
+            return;
+        }
+        this.ghosts[index] = chemicalStack;
+        filter.setItem(index, ItemStack.EMPTY);
+        storeCurrentTo(this.config, TYPE_GAS);
+    }
+
+    /** ghost 读取（渲染自绘用：fluid/chem 无 ItemStack 镜像，Screen 需要真相源）。 */
+    public Object getGhost(int index) {
+        return (index >= 0 && index < SLOT_COUNT) ? ghosts[index] : null;
     }
 
     /**

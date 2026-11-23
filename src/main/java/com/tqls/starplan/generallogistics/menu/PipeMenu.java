@@ -122,6 +122,12 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
                 filter.setItem(i, (ItemStack) this.ghosts[i]);
             } else if (ghost instanceof net.neoforged.neoforge.fluids.FluidStack fluid && !fluid.isEmpty()) {
                 this.ghosts[i] = fluid.copy();
+            } else {
+                // 化学 ghost（Mek ChemicalStack 经 Object 承载，Menu 不 import mekanism 类型）
+                Object chem = PipeFilter.copyChemicalGhost(ghost);
+                if (chem != null) {
+                    this.ghosts[i] = chem;
+                }
             }
         }
     }
@@ -142,6 +148,20 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
             return;
         }
         this.ghosts[index] = fluid.copy();
+        filter.setItem(index, ItemStack.EMPTY);
+    }
+
+    /**
+     * 手持化学容器 ghost 录入口（问题2，经 {@code GhostContainerResolver} 调用）：
+     * {@code chemicalStack} 以 Object 承载 Mek ChemicalStack（软依赖隔离，本类与
+     * client 屏均不 import mekanism 类型）；真相源 {@link #ghosts} 由
+     * {@code PipeFilter.writeGhost} 的 "c" 分支序列化，镜像物品槽置空。
+     */
+    public void setGhostChem(int index, Object chemicalStack) {
+        if (index < 0 || index >= SLOT_COUNT) {
+            return;
+        }
+        this.ghosts[index] = chemicalStack;
         filter.setItem(index, ItemStack.EMPTY);
     }
 
