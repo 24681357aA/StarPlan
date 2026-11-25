@@ -292,7 +292,7 @@ public final class WirelessManagerTransferHandler {
 
     private static long probeItem(IItemHandler handler, ItemStack stack) {
         // 共享化：委托管道侧实现，探针口径统一在 PipeTransferHandler 一处维护（P1-9）。
-        return PipeTransferHandler.Pass.probeItem(handler, stack, handler.getSlots(), stack.getCount());
+        return PipeTransferHandler.Pass.probeItem(null, null, handler, null, stack, handler.getSlots(), stack.getCount());
     }
 
     private static long probeFluid(IFluidHandler handler, FluidStack stack) {
@@ -304,7 +304,7 @@ public final class WirelessManagerTransferHandler {
     private static ItemStack insertInto(IItemHandler handler, ItemStack stack, boolean simulate) {
         // 共享化：委托管道侧实现（聚合 handler 特判 + 逐槽遍历同一处维护）；
         // 无线侧无槽缓存，传 handler.getSlots() 与原副本自取等价。
-        return PipeTransferHandler.Pass.insertInto(handler, stack, simulate, handler.getSlots());
+        return PipeTransferHandler.Pass.insertInto(null, null, handler, null, stack, simulate, handler.getSlots());
     }
 
     static int rrOffset(int size, WirelessManagerTileEntity.ChannelConfig cfg) {

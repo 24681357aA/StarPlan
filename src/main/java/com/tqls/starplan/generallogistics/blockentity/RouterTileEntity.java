@@ -984,28 +984,37 @@ public class RouterTileEntity extends BlockEntity {
                 net.minecraft.world.item.ItemStack offer = remaining.copyWithCount(wantCount);
                  // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
                 // P2 (2026-11-15): insertable-slots cache (excludes output slots) + lastGoodSlot priority.
-                int[] insertSlots = insertableSlotsFor(m, h, remaining, tickNow);
-                if (lastGoodSlot.length <= i) {
-                    int[] grown = new int[Math.max(n, i + 1)];
-                    java.util.Arrays.fill(grown, -1);
-                    System.arraycopy(lastGoodSlot, 0, grown, 0, lastGoodSlot.length);
-                    lastGoodSlot = grown;
+                int delta;
+                long mekIns = -1L;
+                if (com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled()) {
+                    mekIns = com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
+                            .insert(machineLevel(m), m.pos, m.side, remaining, wantCount, simulate);
                 }
-                int last = lastGoodSlot[i];
-                if (last >= 0 && !offer.isEmpty()) {
-                    offer = h.insertItem(last, offer, simulate);
+                if (mekIns >= 0L) {
+                    // 2026-11-23：Mek 大数插入（IInventorySlot getLimit 上限，Bin/大容量目标一次塞大数）。
+                    // 与 probeCapacity 的 Mek 大数探测成对，避免「探测大数/插入 64」的白搬。
+                    delta = (int) mekIns;
+                    remaining.shrink(delta);
+                } else {
+                    int[] insertSlots = insertableSlotsFor(m, h, remaining, tickNow);
+                    if (lastGoodSlot.length <= i) {
+                        int[] grown = new int[Math.max(n, i + 1)];
+                        java.util.Arrays.fill(grown, -1);
+                        System.arraycopy(lastGoodSlot, 0, grown, 0, lastGoodSlot.length);
+                        lastGoodSlot = grown;
+                    }
+                    int last = lastGoodSlot[i];
+                    if (last >= 0 && !offer.isEmpty()) {
+                        offer = h.insertItem(last, offer, simulate);
+                    }
+                    for (int idx : insertSlots) {
+                        if (offer.isEmpty()) break;
+                        if (idx == last) continue;
+                        offer = h.insertItem(idx, offer, simulate);
+                    }
+                    remaining.shrink(wantCount - offer.getCount());
+                    delta = wantCount - offer.getCount();
                 }
-                for (int idx : insertSlots) {
-                    if (offer.isEmpty()) break;
-                    if (idx == last) continue;
-                    offer = h.insertItem(idx, offer, simulate);
-                }
-                remaining.shrink(wantCount - offer.getCount());
-                 // 保证同 tick 内后续 SIMULATE/EXECUTE 用「插入后的剩余容量」，
-                 // 避免「缓存虚高→探测超发 →抽了退回」。
-                 // cacheHit 时 caps 与 probeCacheCaps 同引用，本地 caps[i] 同步减小也正确
-                 //（反映该机器实际剩余容量）；miss 时 probeCacheCaps 是克隆副本，互不影响。
-                int delta = wantCount - offer.getCount();
                 if (delta > 0 && !simulate) {
                     lastServed = i;
                 }
@@ -1202,6 +1211,15 @@ public class RouterTileEntity extends BlockEntity {
             if (probe <= 0) {
                 return 0L;
             }
+            // 2026-11-23：Mek 目标走 IInventorySlot 大数探测（内部 insertItem 用 getLimit 上限，不钳 64），
+            // 一次就能测出真实可收量（含 Bin 类大容量目标），且省逐槽调用。
+            if (com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled()) {
+                long mekCap = com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
+                        .probeCapacity(machineLevel(m), m.pos, m.side, template, probe);
+                if (mekCap >= 0L) {
+                    return mekCap;
+                }
+            }
             net.minecraft.world.item.ItemStack full = template.copyWithCount(probe);
             // P2-4：用「可插入槽集」（insertableSlotsFor，已排除输出槽）探测，不再全槽遍历——
             // 输出槽占比可达 ~50%，全槽探测等于白付一倍跨 mod 调用。
@@ -1289,7 +1307,7 @@ public class RouterTileEntity extends BlockEntity {
              // B：Mekanism 专用（isItemValid 精准，零试探）
             if (com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled()) {
                 int[] mekSlots = com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
-                        .insertableSlots(handler, m.side.getOpposite(), template);
+                        .insertableSlots(machineLevel(m), m.pos, m.side.getOpposite(), template);
                 if (mekSlots != null) {
                     return mekSlots;
                 }

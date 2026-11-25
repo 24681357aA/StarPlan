@@ -957,6 +957,11 @@ public final class PipeTransferHandler {
             return h == NO_HANDLER ? null : (IItemHandler) h;
         }
 
+        /** 目标容器访问面（Mek 大数接口 getInventorySlots(side) 用）。2026-11-23。 */
+        Direction itemSide(int ci) {
+            return graph.conns.get(ci).side().getOpposite();
+        }
+
         IFluidHandler fluidHandler(int ci) {
             if (fluidHandlers == null) {
                 fluidHandlers = new Object[graph.conns.size()];
@@ -1052,7 +1057,7 @@ public final class PipeTransferHandler {
             if (itemSrc != null) {
                 segIdx++;
                 this.deadline = this.startedAt + seg * segIdx;
-                moved |= transferItems(itemSrc, plan.conn().containerPos(), srcTe.filterFor(PipeTileEntity.MEDIA_ITEM), mode, dests, srcTe);
+                moved |= transferItems(itemSrc, plan.conn().containerPos(), srcTe.filterFor(PipeTileEntity.MEDIA_ITEM), mode, dests, plan.conn().side().getOpposite(), srcTe);
             }
             if (fluidSrc != null) {
                 segIdx++;
@@ -1067,7 +1072,7 @@ public final class PipeTransferHandler {
             return moved;
         }
 
-        boolean transferItems(IItemHandler src, BlockPos srcContainerPos, PipeFilter filter, int mode, int[] dests, PipeTileEntity srcTe) {
+        boolean transferItems(IItemHandler src, BlockPos srcContainerPos, PipeFilter filter, int mode, int[] dests, Direction srcSide, PipeTileEntity srcTe) {
             // 运行日志熔断：挂账超阈值的源暂停抽取，等补投消化（同化学）。
             if (parkedItemTotal(level.dimension(), srcContainerPos) > PARKED_CIRCUIT_BREAKER) {
                 parkedItemRetry(level, level.dimension(), srcContainerPos, -1);
@@ -1125,7 +1130,7 @@ public final class PipeTransferHandler {
                     long probeNow = probeCap;
                     long totalAccepted = probeAndAccept(stack, caps, capTicks, tickNow, probeNow, n, offset);
                     if (totalAccepted > 0L) {
-                        moved |= executeItemTransfer(src, srcContainerPos, slot, dim, stack, caps, totalAccepted, n, offset);
+                        moved |= executeItemTransfer(src, srcContainerPos, slot, dim, stack, caps, totalAccepted, n, offset, srcSide);
                     }
                 }
             }
@@ -1176,7 +1181,7 @@ public final class PipeTransferHandler {
                                  // P2（2026-11-15 架构修正）：移除双值自适应——路由器 SIMULATE
                                  // 已改为 O(1) 容量缓存，探针量大小不再影响成本，无需猜测。
                                 long probeT0 = System.nanoTime();
-                                cap = probeItem(handler, stack, cachedSlots(ci, handler), probeNow);
+                                cap = probeItem(level, graph.conns.get(ci).containerPos(), handler, itemSide(ci), stack, cachedSlots(ci, handler), probeNow);
                                 probeNanos += System.nanoTime() - probeT0;
                                 caps[ci] = cap > 0L ? cap : CAP_BLOCKED;
                                 capTicks[ci] = tickNow;
@@ -1210,7 +1215,7 @@ public final class PipeTransferHandler {
         }
 
         /** 抽取并按 accept 分发；不足回源、再挂账（自 transferItems 拆出，逻辑原样）。返回本槽是否净移动。*/
-        private boolean executeItemTransfer(IItemHandler src, BlockPos srcContainerPos, int slot, ResourceKey<Level> dim, ItemStack stack, long[] caps, long totalAccepted, int n, int offset) {
+        private boolean executeItemTransfer(IItemHandler src, BlockPos srcContainerPos, int slot, ResourceKey<Level> dim, ItemStack stack, long[] caps, long totalAccepted, int n, int offset, Direction srcSide) {
                         // 2026-11-21：分批提取——Mek Bin 类容器在 IItemHandler 层面单次提取被钳在一叠
                         // （BasicInventorySlot.extractItem:184 currentAmount=min(存量, maxStackSize)，
                         // IItemHandler 规范要求返回 stack ≤ maxStackSize），创造柜 21.4 亿存量每次
@@ -1219,19 +1224,32 @@ public final class PipeTransferHandler {
                         // 与能量跨体系换算的分批注入同构（循环终止三重：拒收/给不满/批数上限）。
                         long extractT0 = System.nanoTime();
                         ItemStack extracted = ItemStack.EMPTY;
-                        long wantTotal = totalAccepted;
-                        int batches = 0;
-                        while (wantTotal > 0L && batches++ < EXTRACT_BATCH_LIMIT) {
-                            ItemStack got = src.extractItem(slot, (int) Math.min(wantTotal, Integer.MAX_VALUE), false);
-                            if (got.isEmpty()) {
-                                break;
+                        long mekExtracted = -1L;
+                        if (com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled()) {
+                            // 2026-11-23：Mek 源走 IInventorySlot 大数抽取（shrinkStack 不钳 64），一次可抽大数，
+                            // 免去分批循环；返回 <0 表示非 Mek，回退下方通用分批。
+                            mekExtracted = com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
+                                    .extract(level, srcContainerPos, srcSide, stack, totalAccepted, false);
+                        }
+                        if (mekExtracted >= 0L) {
+                            if (mekExtracted > 0L) {
+                                extracted = stack.copyWithCount((int) Math.min(mekExtracted, Integer.MAX_VALUE));
                             }
-                            if (extracted.isEmpty()) {
-                                extracted = got;
-                            } else {
-                                extracted.grow(got.getCount());
+                        } else {
+                            long wantTotal = totalAccepted;
+                            int batches = 0;
+                            while (wantTotal > 0L && batches++ < EXTRACT_BATCH_LIMIT) {
+                                ItemStack got = src.extractItem(slot, (int) Math.min(wantTotal, Integer.MAX_VALUE), false);
+                                if (got.isEmpty()) {
+                                    break;
+                                }
+                                if (extracted.isEmpty()) {
+                                    extracted = got;
+                                } else {
+                                    extracted.grow(got.getCount());
+                                }
+                                wantTotal -= got.getCount();
                             }
-                            wantTotal -= got.getCount();
                         }
                         extractNanos += System.nanoTime() - extractT0;
                         if (!extracted.isEmpty()) {
@@ -1249,7 +1267,7 @@ public final class PipeTransferHandler {
                                         ItemStack part = moving.copy();
                                         part.setCount((int) Math.min(moving.getCount(), want));
                                         long insertT0 = System.nanoTime();
-                                        ItemStack rest = insertInto(handler, part, false, cachedSlots(ci, handler));
+                                        ItemStack rest = insertInto(level, graph.conns.get(ci).containerPos(), handler, itemSide(ci), part, false, cachedSlots(ci, handler));
                                         insertNanos += System.nanoTime() - insertT0;
                                         int inserted = part.getCount() - rest.getCount();
                                         if (inserted > 0) {
@@ -1266,7 +1284,7 @@ public final class PipeTransferHandler {
                                     if (inserted < want) {
                                              // 真实重探（插入不足= 目标容量估计偏大）：用满额探针量
                                              // 拿到真实值。P2：双值自适应已移除（路由器 O(1) 缓存）。
-                                            long reProbe = probeItem(handler, stack, cachedSlots(ci, handler), probeCap);
+                                            long reProbe = probeItem(level, graph.conns.get(ci).containerPos(), handler, itemSide(ci), stack, cachedSlots(ci, handler), probeCap);
                                             caps[ci] = reProbe > 0 ? reProbe : CAP_BLOCKED;
                                         }
                                      // 空转休眠（2026-11-15）：本次塞入结果决定该目标退避状态。
@@ -1285,7 +1303,7 @@ public final class PipeTransferHandler {
                                     IItemHandler handler = itemHandler(ci);
                                     if (handler != null) {
                                         long insertT0b = System.nanoTime();
-                                        ItemStack rest = insertInto(handler, back, false, cachedSlots(ci, handler));
+                                        ItemStack rest = insertInto(level, graph.conns.get(ci).containerPos(), handler, itemSide(ci), back, false, cachedSlots(ci, handler));
                                         insertNanos += System.nanoTime() - insertT0b;
                                         int inserted = back.getCount() - rest.getCount();
                                         if (inserted > 0) {
@@ -1760,16 +1778,23 @@ public final class PipeTransferHandler {
          *
           * @param slots 目标 handler 的槽数（由 {@link Pass#cachedSlots} 缓存，避免重复 getSlots）
          */
-        static long probeItem(IItemHandler handler, ItemStack stack, int slots, long probeAmount) {
-            // 2026-11-21：探针不再受 stack.getCount() 钳制——Bin 类源对外是「单叠视图」
-            // （见 transferItems 注释），探针恒 = min(配置上限 probeCap, probeAmount)。
+        static long probeItem(Level level, BlockPos destPos, IItemHandler handler, Direction destSide, ItemStack stack, int slots, long probeAmount) {
+            // 2026-11-21：探针不再受 stack.getCount() 钳制——探针恒 = min(probeCap, probeAmount)。
             long probe = Math.min(probeCap, probeAmount);
             if (probe <= 0L) {
                 return 0L;
             }
+            // 2026-11-23：Mek 目标走 IInventorySlot 大数探测（getLimit 上限，不钳 64），一次测出真实容量。
+            if (com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled()) {
+                long mek = com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
+                        .probeCapacity(level, destPos, destSide, stack, probe);
+                if (mek >= 0L) {
+                    return mek;
+                }
+            }
             ItemStack full = stack.copy();
             full.setCount((int) probe);
-            ItemStack rest = insertInto(handler, full, true, slots);
+            ItemStack rest = insertInto(level, destPos, handler, destSide, full, true, slots);
             return probe - rest.getCount();
         }
 
@@ -1788,7 +1813,17 @@ public final class PipeTransferHandler {
           *              性能动机：Mek 的{@code getSlots()} 每次调用都 new ArrayList + addAll，
           *              单源 27 槽 × 69 目标 × 2 次 = 3726 次重建；缓存后每 pass 每目标只取一次。
          */
-        static ItemStack insertInto(IItemHandler handler, ItemStack stack, boolean simulate, int slots) {
+        static ItemStack insertInto(Level level, BlockPos destPos, IItemHandler handler, Direction destSide, ItemStack stack, boolean simulate, int slots) {
+            // 2026-11-23：Mek 目标走 IInventorySlot 大数插入（getLimit 上限，不钳 64）。
+            // 与 probeItem 的 Mek 大数探测成对，避免「探测大数 / 插入 64」白搬。
+            if (com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled()) {
+                long mekIns = com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
+                        .insert(level, destPos, destSide, stack, stack.getCount(), simulate);
+                if (mekIns >= 0L) {
+                    int remain = stack.getCount() - (int) Math.min(mekIns, stack.getCount());
+                    return remain <= 0 ? ItemStack.EMPTY : stack.copyWithCount(remain);
+                }
+            }
             ItemStack s = stack.copy();
              // 聚合 handler（如 RouterItemHandler）：insertItem 忽略 slot、每次都对全部下游机器
              // 做完整探测+分配。若按 IItemHandler 惯例遍历 slot，会对同一目标重复执行 N 次
@@ -1843,7 +1878,7 @@ public final class PipeTransferHandler {
                     continue;
                 }
                 // 补投频率低（仅挂账存在时），槽数直接现取即可，不过 pass 缓存。
-                ItemStack left = insertInto(dst, parked, false, dst.getSlots());
+                ItemStack left = insertInto(lvl, srcContainerPos, dst, null, parked, false, dst.getSlots());
                 int settled = parked.getCount() - left.getCount();
                 if (settled > 0) {
                     statItemParked -= settled;

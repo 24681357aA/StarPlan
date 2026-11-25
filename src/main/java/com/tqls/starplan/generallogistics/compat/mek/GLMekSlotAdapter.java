@@ -54,8 +54,10 @@ public final class GLMekSlotAdapter {
      * @param stack   待插入物品（判定依赖物品类型——粉碎工厂只收矿石）
      * @return 可插入槽的索引数组；非 {@link IMekanismInventory} 返回 {@code null}
      */
-    public static int[] insertableSlots(Object handler, Direction side, ItemStack stack) {
-        if (!(handler instanceof IMekanismInventory mek)) {
+    public static int[] insertableSlots(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos, Direction side, ItemStack stack) {
+        // 2026-11-24：必须从方块 BE 取 IMekanismInventory——CapabilityCache 拿到的是 ISidedItemHandler 的
+        // capability proxy，它不是 IMekanismInventory（后者是其子接口、由 TileEntityMekanism 实现）。
+        if (level == null || pos == null || !(level.getBlockEntity(pos) instanceof IMekanismInventory mek)) {
             return null;
         }
         List<IInventorySlot> slots = mek.getInventorySlots(side);
@@ -82,5 +84,95 @@ public final class GLMekSlotAdapter {
         int[] out = new int[count];
         System.arraycopy(buf, 0, out, 0, count);
         return out;
+    }
+
+    // ==================== Mek 大数接口（growStack/shrinkStack/setStackSize 语义）====================
+    // 2026-11-23：IItemHandler.insertItem/extractItem 每次钳 maxStackSize(64)，导致 Mek Bin 类源/目标
+    // 单槽一次只能搬 64、需 GL 分批。而 Mek 自己的 IInventorySlot 有 getLimit 上限的大数方法：
+    //   insertItem(stack, action, automation) 内部用 getLimit(stack)（Bin 4096~262144、Creative 无限）
+    //   shrinkStack(int, action) 走 setStackSize(getLimit)（不钳 64）
+    // 用它可一次搬大数据、不构造非法大 ItemStack（大 count 只当"数量"参数用）。
+
+    /** 非 Mek handler 的哨兵返回值：调用方据此回退通用 IItemHandler 路径。 */
+    public static final long NOT_MEK = -1L;
+
+    /**
+     * Mek 大数探测：目标 handler 对 {@code stack} 一次能收多少（SIMULATE，getLimit 上限，不钳 64）。
+     *
+     * @return 可接收数量；非 Mek 实现返回 {@link #NOT_MEK}（调用方回退逐槽探测）
+     */
+    public static long probeCapacity(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos, net.minecraft.core.Direction side, ItemStack stack, long amount) {
+        return insertInternal(level, pos, side, stack, amount, true);
+    }
+
+    /**
+     * Mek 大数插入：一次把 {@code amount} 个 {@code stack} 塞进目标（getLimit 上限，不钳 64）。
+     *
+     * @return 实际插入数量；非 Mek 实现返回 {@link #NOT_MEK}
+     */
+    public static long insert(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos, net.minecraft.core.Direction side, ItemStack stack, long amount, boolean simulate) {
+        return insertInternal(level, pos, side, stack, amount, simulate);
+    }
+
+    private static long insertInternal(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos, net.minecraft.core.Direction side, ItemStack stack, long amount, boolean simulate) {
+        if (level == null || pos == null || !(level.getBlockEntity(pos) instanceof IMekanismInventory mek)) {
+            return NOT_MEK;
+        }
+        List<IInventorySlot> slots = mek.getInventorySlots(side);
+        AutomationType automation = AutomationType.handler(side);
+        Action action = simulate ? Action.SIMULATE : Action.EXECUTE;
+        int probeCount = (int) Math.min(amount, Integer.MAX_VALUE);
+        ItemStack probe = stack.copyWithCount(probeCount);
+        long total = 0L;
+        for (IInventorySlot slot : slots) {
+            if (total >= amount) {
+                break;
+            }
+            // insertItem 内部：getLimit 上限 + isItemValidForInsertion(canInsert) 面配置判定
+            ItemStack rest = slot.insertItem(probe.copy(), action, automation);
+            long added = (long) probeCount - rest.getCount();
+            if (added > 0L) {
+                total += added;
+            }
+        }
+        return total;
+    }
+
+    /**
+     * Mek 大数抽取：从源 handler 一次抽出 {@code amount} 个匹配 {@code template} 的物品。
+     * 先用 {@code extractItem(1, SIMULATE)} 判可抽出（含面 canExtract），再用 {@code shrinkStack} 大数扣减。
+     *
+     * @return 实际抽出数量；非 Mek 实现返回 {@link #NOT_MEK}
+     */
+    public static long extract(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos, net.minecraft.core.Direction side, ItemStack template, long amount, boolean simulate) {
+        if (level == null || pos == null || !(level.getBlockEntity(pos) instanceof IMekanismInventory mek)) {
+            return NOT_MEK;
+        }
+        List<IInventorySlot> slots = mek.getInventorySlots(side);
+        AutomationType automation = AutomationType.handler(side);
+        Action action = simulate ? Action.SIMULATE : Action.EXECUTE;
+        long total = 0L;
+        for (IInventorySlot slot : slots) {
+            if (total >= amount) {
+                break;
+            }
+            ItemStack cur = slot.getStack();
+            if (cur.isEmpty() || !ItemStack.isSameItemSameComponents(cur, template)) {
+                continue;
+            }
+            // 尊重面配置：先 SIMULATE 抽 1 个判 canExtract（extractItem 含面判定），再 shrinkStack 大数抽取
+            if (slot.extractItem(1, Action.SIMULATE, automation).isEmpty()) {
+                continue;
+            }
+            // 2026-11-24：不钳 cur.getCount()——Mek 创造箱的 IInventorySlot.getStack().getCount() 返回有限
+            // 显示值（如 32768）而非 Integer.MAX_VALUE，用它钳请求量会把抽取锁在 32768。改为直接用待抽量：
+            // 普通容器由 shrinkStack 自身返回实际减量（不足即空），创造箱走 SIMULATE 返回大数模拟减量（不实际扣）。
+            long want = Math.max(0L, amount - total);
+            int shrunk = slot.shrinkStack((int) Math.min(want, Integer.MAX_VALUE), action);
+            if (shrunk > 0) {
+                total += shrunk;
+            }
+        }
+        return total;
     }
 }
