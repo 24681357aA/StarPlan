@@ -151,7 +151,7 @@ public final class PipeTransferHandler {
     /** 分批提取批数上限：Mek Bin 单次提取被 IItemHandler 规范钳在一叠（64），
      *  循环凑满 totalAccepted 需要的批数 ≈ totalCap/64；上限 512 覆盖 32k 空位场景，
      *  防第三方 handler 恒返非空死循环。*/
-    private static final int EXTRACT_BATCH_LIMIT = 512;
+    private static final int EXTRACT_BATCH_LIMIT = 128;
     private static final long PARK_BREAKER_L3 = 4_000_000L;
 
     /** 该源容器当前挂账总量（熔断判定用）。*/
@@ -1236,19 +1236,35 @@ public final class PipeTransferHandler {
                                 extracted = stack.copyWithCount((int) Math.min(mekExtracted, Integer.MAX_VALUE));
                             }
                         } else {
-                            long wantTotal = totalAccepted;
-                            int batches = 0;
-                            while (wantTotal > 0L && batches++ < EXTRACT_BATCH_LIMIT) {
-                                ItemStack got = src.extractItem(slot, (int) Math.min(wantTotal, Integer.MAX_VALUE), false);
-                                if (got.isEmpty()) {
-                                    break;
+                            // 2026-11-25：优先「读-改-写」大数抽取——对槽容量 > 单叠(getMaxStackSize) 的容器
+                            // （如 Sophisticated Storage 精妙/限定木桶，getSlotLimit 可 >64）用 IItemHandler 的
+                            // getStackInSlot/setStackInSlot 直接读写全量，绕过 extractItem 的 maxStackSize 钳制。
+                            // 普通箱子 getSlotLimit==maxStackSize(64)，仍走下方分批；Mek 走上方 IInventorySlot 分支。
+                            ItemStack cur = src.getStackInSlot(slot);
+                            int slotLimit = cur.isEmpty() ? 0 : src.getSlotLimit(slot);
+                            if (!cur.isEmpty() && slotLimit > cur.getMaxStackSize()
+                                    && ItemStack.isSameItemSameComponents(cur, stack)
+                                    && src instanceof net.neoforged.neoforge.items.IItemHandlerModifiable modifiable) {
+                                long take = Math.min(totalAccepted, (long) cur.getCount());
+                                if (take > 0L) {
+                                    modifiable.setStackInSlot(slot, cur.copyWithCount(cur.getCount() - (int) take));
+                                    extracted = cur.copyWithCount((int) take);
                                 }
-                                if (extracted.isEmpty()) {
-                                    extracted = got;
-                                } else {
-                                    extracted.grow(got.getCount());
+                            } else {
+                                long wantTotal = totalAccepted;
+                                int batches = 0;
+                                while (wantTotal > 0L && batches++ < EXTRACT_BATCH_LIMIT) {
+                                    ItemStack got = src.extractItem(slot, (int) Math.min(wantTotal, Integer.MAX_VALUE), false);
+                                    if (got.isEmpty()) {
+                                        break;
+                                    }
+                                    if (extracted.isEmpty()) {
+                                        extracted = got;
+                                    } else {
+                                        extracted.grow(got.getCount());
+                                    }
+                                    wantTotal -= got.getCount();
                                 }
-                                wantTotal -= got.getCount();
                             }
                         }
                         extractNanos += System.nanoTime() - extractT0;

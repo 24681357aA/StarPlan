@@ -66,7 +66,7 @@ public class StarPlanConfig {
     public static final ModConfigSpec.IntValue PIPE_PROBE_CAP = BUILDER
             .translation("starplan.config.pipeProbeCap")
             .comment("Probe amount cap = max items moved per pipe pass. Throughput = min(probeCap, sourceSupply, targetSpace) / activeInterval. 1024=conservative, 4096=recommended, 16384=aggressive.")
-            .defineInRange("pipeProbeCap", 1024, 64, 1048576);
+            .defineInRange("pipeProbeCap", 1024, 64, 67108864);
 
     /**
      * pass 间隔（tick）。吞吐与间隔成反比。

@@ -188,6 +188,7 @@ dependencies {
     implementation "curse.maven:applied-flux-965012:8970797" // AppFlux
     implementation "curse.maven:pattern-checker-1653507:8688599" //Pattern Checker
     implementation "curse.maven:ae2-batchcraft-1637278:8661856" //AE2Batchcraft
+    //implementation "curse.maven:ultra-cell-1708221:8990398" //UltraCell
     implementation "curse.maven:fantasy-pattern-1637179:8631947" //Fantasy Pattern
     implementation "curse.maven:mekanism-268560:7904058" //Mekanism
     implementation "curse.maven:applied-mekanistics-574300:7096962" //Applied Mekanistics
@@ -195,6 +196,8 @@ dependencies {
     //implementation "curse.maven:some-useless-things-1401600:8933606" //UseLess
     implementation "curse.maven:neoecoprototype-1695260:9208770" //NeoECO Prototype
     implementation "curse.maven:jade-324717:8591319" //Jade
+    implementation "curse.maven:sophisticated-core-618298:9806995"
+    implementation "curse.maven:sophisticated-storage-619320:9806975"
 
     // 使用 JEI 的可选模组依赖示例
     // JEI API 声明为编译时使用，而完整的 JEI 工件在运行时使用
