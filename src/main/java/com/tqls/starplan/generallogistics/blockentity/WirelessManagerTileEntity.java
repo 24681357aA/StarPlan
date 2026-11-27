@@ -23,6 +23,9 @@ import java.util.List;
 import java.util.Map;
 
 public class WirelessManagerTileEntity extends BlockEntity {
+    /** B1：每频道每 pass 时间预算（毫秒）——防大规模单 tick 卡 TPS。 */
+    private static final long PASS_TIME_BUDGET_MS = 4L;
+
     public enum FaceResult { ADDED, FACE_LIMIT, CHANNEL_LIMIT, REMOVED }
 
     private final Map<Integer, ChannelConfig> channels = new LinkedHashMap<>();
@@ -265,7 +268,9 @@ public class WirelessManagerTileEntity extends BlockEntity {
                 continue;
             }
             try {
-                boolean moved = WirelessManagerTransferHandler.runChannel(level, pos, te, entry.getKey(), cfg);
+                // B1：本频道本 pass 时间预算（per-频道；多频道同 tick 叠加靠 idleWait 错峰）。
+                long deadline = System.nanoTime() + PASS_TIME_BUDGET_MS * 1_000_000L;
+                boolean moved = WirelessManagerTransferHandler.runChannel(level, pos, te, entry.getKey(), cfg, deadline);
                 if (moved) {
                     cfg.idleWait = 4;
                 } else {
@@ -325,5 +330,18 @@ public class WirelessManagerTileEntity extends BlockEntity {
         /** 审计 P1#7：serverTick 退避（对齐参考版 idleWait 4↔40）。 */
         public long nextRun = 0L;
         public int idleWait = 4;
+        /** B1：物品断点续跑游标——当前源在 extracts 的索引 + 源内槽（超时后下 pass 从此续）。 */
+        public int itemResumeSrcIdx = 0;
+        public int itemResumeSlot = 0;
+        /** B1：流体/化学断点续跑游标（源索引 + 罐索引，超时后下 pass 续）。 */
+        public int fluidResumeSrcIdx = 0;
+        public int fluidResumeTank = 0;
+        public int chemResumeSrcIdx = 0;
+        public int chemResumeTank = 0;
+        /** B4：每目标空转退避状态（按 FaceRef），及 pass 计数（对齐管道 idleLevel/idleFailCount/idleRetryPass）。 */
+        public final java.util.Map<FaceRef, Integer> destIdleFail = new java.util.LinkedHashMap<>();
+        public final java.util.Map<FaceRef, Integer> destIdleLevel = new java.util.LinkedHashMap<>();
+        public final java.util.Map<FaceRef, Long> destIdleRetryPass = new java.util.LinkedHashMap<>();
+        public long passCounter = 0L;
     }
 }

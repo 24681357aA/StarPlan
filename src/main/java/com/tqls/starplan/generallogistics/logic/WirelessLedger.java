@@ -103,7 +103,7 @@ public final class WirelessLedger {
                 sub.remove(key);
                 continue;
             }
-            ItemStack rest = insertIntoAll(dst, parked);
+            ItemStack rest = insertIntoAll(lvl, pos, dst, parked);
             int settled = parked.getCount() - rest.getCount();
             if (rest.isEmpty()) {
                 sub.remove(key, parked);
@@ -113,8 +113,17 @@ public final class WirelessLedger {
         }
     }
 
-    private static ItemStack insertIntoAll(IItemHandler dst, ItemStack stack) {
+    private static ItemStack insertIntoAll(Level lvl, BlockPos pos, IItemHandler dst, ItemStack stack) {
         ItemStack rest = stack.copy();
+        // N2：挂账补投大数化——Mek 容器走 IInventorySlot 大数插入（不钳 64），否则大数挂账永远补不进、会堆到熔断。
+        if (com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled()) {
+            long mek = com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
+                    .insert(lvl, pos, null, rest, rest.getCount(), false);
+            if (mek >= 0L) {
+                int ins = (int) Math.min(mek, rest.getCount());
+                return ins >= rest.getCount() ? ItemStack.EMPTY : rest.copyWithCount(rest.getCount() - ins);
+            }
+        }
         // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
         int slots = dst.getSlots();
         for (int slot = 0; slot < slots && !rest.isEmpty(); slot++) {

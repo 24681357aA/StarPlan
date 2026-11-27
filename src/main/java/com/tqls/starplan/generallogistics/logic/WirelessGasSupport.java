@@ -18,117 +18,156 @@ public final class WirelessGasSupport {
         int n = pass.activateDestHandlers(2);
         if (n <= 0) {
             return false;
-        } else {
-            boolean moved = false;
-            Iterator var6 = extracts.iterator();
-            while (true) {
-                WirelessManagerTileEntity.FaceRef src;
-                Object srcObj;
-                do {
-                    if (!var6.hasNext()) {
-                        return moved;
-                    }
-                    src = (WirelessManagerTileEntity.FaceRef) var6.next();
-                    srcObj = CapabilityCache.chemical(level, src.pos, src.side);
-                } while (!(srcObj instanceof IChemicalHandler));
-
-                IChemicalHandler srcHandler = (IChemicalHandler) srcObj;
-                int[] order = pass.order(n, src.pos, cfg.transferMode);
-                // P0-1 熔断：该源挂账超阈值 → 本轮只补投不抽取。
-                if (WirelessLedger.chemicalOverLimit(level.dimension(), src.pos)) {
-                    WirelessLedger.retryChemicals(level, level.dimension(), src.pos);
+        }
+        boolean moved = false;
+        int srcCount = extracts.size();
+        int startSi = srcCount > 0 ? Math.min(cfg.chemResumeSrcIdx, srcCount - 1) : 0;
+        boolean timedOutHere = false;
+        for (int si = startSi; si < srcCount; ++si) {
+            if (pass.timedOut()) {
+                cfg.chemResumeSrcIdx = si;
+                cfg.chemResumeTank = 0;
+                timedOutHere = true;
+                break;
+            }
+            WirelessManagerTileEntity.FaceRef src = (WirelessManagerTileEntity.FaceRef) extracts.get(si);
+            Object srcObj = CapabilityCache.chemical(level, src.pos, src.side);
+            if (!(srcObj instanceof IChemicalHandler srcHandler)) {
+                if (si == cfg.chemResumeSrcIdx) {
+                    cfg.chemResumeSrcIdx = si + 1;
+                    cfg.chemResumeTank = 0;
+                }
+                continue;
+            }
+            int[] order = pass.order(n, src.pos, cfg.transferMode);
+            // P0-1 熔断：该源挂账超阈值 → 本轮只补投不抽取。
+            if (WirelessLedger.chemicalOverLimit(level.dimension(), src.pos)) {
+                WirelessLedger.retryChemicals(level, level.dimension(), src.pos);
+                continue;
+            }
+            // B5：探测前先补投本源历史挂账（对齐管道前移）。
+            WirelessLedger.retryChemicals(level, level.dimension(), src.pos);
+            int chemTankCount = srcHandler.getChemicalTanks();
+            // B1：断点续跑——若游标正指向本源，从记录的罐起环形跑。
+            int startTank = (si == cfg.chemResumeSrcIdx && chemTankCount > 0) ? Math.floorMod(cfg.chemResumeTank, chemTankCount) : 0;
+            for (int ti = 0; ti < chemTankCount; ++ti) {
+                int tank = (startTank + ti) % chemTankCount;
+                if (pass.timedOut()) {
+                    cfg.chemResumeSrcIdx = si;
+                    cfg.chemResumeTank = tank;
+                    timedOutHere = true;
+                    break;
+                }
+                ChemicalStack stack = srcHandler.getChemicalInTank(tank);
+                if (stack.isEmpty() || !cfg.filters[2].matchesChemical(stack)) {
                     continue;
                 }
-                // P1-8：罐数改用 getChemicalTanks()，不再硬编码 4（否则第 5 罐起永久搬不动）。
-                int chemTankCount = srcHandler.getChemicalTanks();
-                for (int tank = 0; tank < chemTankCount; ++tank) {
-                    ChemicalStack stack = srcHandler.getChemicalInTank(tank);
-                    if (!stack.isEmpty() && cfg.filters[2].matchesChemical(stack)) {
-                        int offset = cfg.transferMode == 0 ? WirelessManagerTransferHandler.rrOffset(n, cfg) : 0;
-                        long[] caps = pass.chemCaps(stack.getChemical());
-                        long remaining = stack.getAmount();
-                        long totalAccepted = 0L;
-                        pass.clearAccept(n);
-                        for (int k = 0; k < n && remaining > 0L; ++k) {
-                            int di = order[(k + offset) % n];
-                            long cap = caps[di];
-                            if (cap == 0L) {
-                                Object handlerObj = pass.chemHandler(di);
-                                if (!(handlerObj instanceof IChemicalHandler)) {
-                                    continue;
-                                }
-                                IChemicalHandler handler = (IChemicalHandler) handlerObj;
-                                cap = probeGas(handler, stack);
-                                caps[di] = cap > 0L ? cap : -1L;
-                                if (cap <= 0L) {
-                                    continue;
-                                }
-                            } else if (cap < 0L) {
-                                continue;
+                int offset = cfg.transferMode == 0 ? WirelessManagerTransferHandler.rrOffset(n, cfg) : 0;
+                long[] caps = pass.chemCaps(stack.getChemical());
+                long remaining = stack.getAmount();
+                long totalAccepted = 0L;
+                pass.clearAccept(n);
+                for (int k = 0; k < n && remaining > 0L; ++k) {
+                    int di = order[(k + offset) % n];
+                    long cap = caps[di];
+                    if (cap == 0L) {
+                        Object handlerObj = pass.chemHandler(di);
+                        if (!(handlerObj instanceof IChemicalHandler handler)) {
+                            continue;
+                        }
+                        cap = probeGas(handler, stack);
+                        caps[di] = cap > 0L ? cap : -1L;
+                        if (cap <= 0L) {
+                            continue;
+                        }
+                    } else if (cap < 0L) {
+                        continue;
+                    }
+                    long share = (remaining + (long) (n - k) - 1L) / (long) (n - k);
+                    long offer = Math.min(share, Math.min(remaining, cap));
+                    if (offer > 0L) {
+                        pass.accept[k] = offer;
+                        remaining -= offer;
+                        totalAccepted += offer;
+                    }
+                }
+                if (totalAccepted <= 0L) {
+                    continue;
+                }
+                // P0-3：用「带介质约束」的 extractChemical(ChemicalStack, Action) 重载，避免逐 tank 循环串味。
+                ChemicalStack drained = srcHandler.extractChemical(stack.copyWithAmount(totalAccepted), Action.EXECUTE);
+                if (drained.isEmpty()) {
+                    continue;
+                }
+                ChemicalStack moving = drained;
+                long insertedTotal = 0L;
+                for (int k = 0; k < n && !moving.isEmpty(); ++k) {
+                    long want = pass.accept[k];
+                    if (want > 0L) {
+                        pass.accept[k] = 0L;
+                        int di = order[(k + offset) % n];
+                        Object handlerObj = pass.chemHandler(di);
+                        if (handlerObj instanceof IChemicalHandler handler) {
+                            ChemicalStack part = moving.copy();
+                            part.setAmount(Math.min(moving.getAmount(), want));
+                            ChemicalStack left = handler.insertChemical(part, Action.EXECUTE);
+                            long inserted = part.getAmount() - left.getAmount();
+                            if (inserted > 0L) {
+                                moving.shrink(inserted);
+                                insertedTotal += inserted;
+                                // B3：精确递减（而非全失效）。
+                                caps[di] = Math.max(0L, caps[di] - inserted);
                             }
-                            long share = (remaining + (long) (n - k) - 1L) / (long) (n - k);
-                            long offer = Math.min(share, Math.min(remaining, cap));
-                            if (offer > 0L) {
-                                pass.accept[k] = offer;
-                                remaining -= offer;
-                                totalAccepted += offer;
+                            if (inserted < want) {
+                                long reProbe = probeGas(handler, stack);
+                                caps[di] = reProbe > 0L ? reProbe : -1L;
                             }
                         }
-                        if (totalAccepted > 0L) {
-                            // P0-3：用「带介质约束」的 extractChemical(ChemicalStack, Action) 重载——
-                            // 无参 extractChemical(long) 由 handler 自行跨全部 tank 分配，逐 tank 循环里会串味。
-                            ChemicalStack drained = srcHandler.extractChemical(stack.copyWithAmount(totalAccepted), Action.EXECUTE);
-                            if (!drained.isEmpty()) {
-                                // t3/P0-1：先补投本源历史挂账，再发本轮货。
-                                WirelessLedger.retryChemicals(level, level.dimension(), src.pos);
-                                ChemicalStack moving = drained;
-                                long insertedTotal = 0L;
-                                for (int k = 0; k < n && !moving.isEmpty(); ++k) {
-                                    long want = pass.accept[k];
-                                    if (want > 0L) {
-                                        pass.accept[k] = 0L;
-                                        int di = order[(k + offset) % n];
-                                        Object handlerObj = pass.chemHandler(di);
-                                        if (handlerObj instanceof IChemicalHandler handler) {
-                                            ChemicalStack part = moving.copy();
-                                            part.setAmount(Math.min(moving.getAmount(), want));
-                                            ChemicalStack left = handler.insertChemical(part, Action.EXECUTE);
-                                            long inserted = part.getAmount() - left.getAmount();
-                                            if (inserted > 0L) {
-                                                moving.shrink(inserted);
-                                                insertedTotal += inserted;
-                                                // T-F2 无线侧同款：缓存失效，下轮重探真实空余。
-                                                caps[di] = 0L;
-                                            }
-                                            if (inserted < want) {
-                                                long reProbe = probeGas(handler, stack);
-                                                caps[di] = reProbe > 0L ? reProbe : -1L;
-                                            }
-                                        }
-                                    }
-                                }
-                                if (insertedTotal > 0L) {
-                                    moved = true;
-                                }
-                                if (!moving.isEmpty()) {
-                                    ChemicalStack back = srcHandler.insertChemical(moving, Action.EXECUTE);
-                                    long returned = moving.getAmount() - back.getAmount();
-                                    if (returned > 0L) {
-                                        ModLog.LOGGER.debug("[GL wireless] chemical return-to-source at {} tank {}: {} of {}",
-                                                src.pos.toShortString(), tank, returned, stack.getChemical());
-                                    }
-                                    if (!back.isEmpty()) {
-                                        // t3/P0-1 守恒闭环：extractChemical 已扣离源，回源被拒的余量
-                                        // 挂账待补投（此前 warn 谎称 "left in source"，实际已销毁）。
-                                        WirelessLedger.parkChemical(level.dimension(), src.pos, back);
-                                    }
-                                }
-                            }
+                    }
+                }
+                // B6：回源前对未竟目标再试一次（对齐管道 back 循环）。
+                for (int k = 0; k < n && !moving.isEmpty(); ++k) {
+                    int di2 = order[(k + offset) % n];
+                    Object h2obj = pass.chemHandler(di2);
+                    if (h2obj instanceof IChemicalHandler h2) {
+                        ChemicalStack rest2 = moving.copy();
+                        ChemicalStack l2 = h2.insertChemical(rest2, Action.EXECUTE);
+                        long ins2 = rest2.getAmount() - l2.getAmount();
+                        if (ins2 > 0L) {
+                            moving.shrink(ins2);
+                            insertedTotal += ins2;
+                            caps[di2] = Math.max(0L, caps[di2] - ins2);
                         }
+                    }
+                }
+                if (insertedTotal > 0L) {
+                    moved = true;
+                }
+                if (!moving.isEmpty()) {
+                    ChemicalStack back = srcHandler.insertChemical(moving, Action.EXECUTE);
+                    long returned = moving.getAmount() - back.getAmount();
+                    if (returned > 0L) {
+                        ModLog.LOGGER.debug("[GL wireless] chemical return-to-source at {} tank {}: {} of {}",
+                                src.pos.toShortString(), tank, returned, stack.getChemical());
+                    }
+                    if (!back.isEmpty()) {
+                        WirelessLedger.parkChemical(level.dimension(), src.pos, back);
                     }
                 }
             }
+            if (timedOutHere) {
+                break;
+            }
+            if (si == cfg.chemResumeSrcIdx) {
+                cfg.chemResumeSrcIdx = si + 1;
+                cfg.chemResumeTank = 0;
+            }
         }
+        if (!timedOutHere) {
+            cfg.chemResumeSrcIdx = 0;
+            cfg.chemResumeTank = 0;
+        }
+        return moved;
     }
 
     private static long probeGas(IChemicalHandler handler, ChemicalStack stack) {
