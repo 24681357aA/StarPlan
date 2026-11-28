@@ -5,6 +5,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
@@ -20,11 +21,50 @@ import java.util.function.BooleanSupplier;
  */
 @OnlyIn(Dist.CLIENT)
 public final class GLTagEditor {
-    public static final int LIST_X = 8;
-    /** 一期新布局：tag 列表占过滤槽区（8×2 槽隐藏后空出，5 行 MAX_TAGS 完整显示）。 */
-    public static final int LIST_Y = 16;
-    public static final int LIST_W = 118;
-    public static final int ROW_H = 10;
+    /**
+     * 行条目几何（2026-11-28 按 pipe_tag.png 实测重设）。
+     *
+     * <p>贴图素材区（x=176..479）实测：普通行底 (180,23,152,17)、选中行底 (180,44,152,17)、
+     * 图标行 (180,4) 起 4 枚（宽 7/7/9/9，高 15）。相对面板原点换算后：
+     * 行 x=4（180-176）、首行 y=23、行宽 152、行高 17、行间间隙 4（23+17=40，下一行 44 起）。</p>
+     */
+    public static final int LIST_X = 4;
+    /** 首行 y（贴图行底上沿 23）。 */
+    public static final int LIST_Y = 23;
+    /** 行底宽度（贴图 152，覆盖面板可用区 4..156）。 */
+    public static final int LIST_W = 152;
+    /** 行高（贴图 17，含顶/底各 1px 描边）。 */
+    public static final int ROW_H = 17;
+    /** 行间距（贴图相邻行底 23→44，间隙 4）。行步进 = ROW_H + ROW_GAP = 21。 */
+    public static final int ROW_GAP = 4;
+    /** 行步进（渲染下一行时的 y 增量）。 */
+    public static final int ROW_STEP = ROW_H + ROW_GAP;
+
+    /**
+     * 行底贴图（pipe_tag.png，2026-11-28）。该图 480×208：左 176 是面板本体，
+     * 右侧 x=180 起是标签列表素材区。源矩形实测：
+     * <ul>
+     *   <li>普通行底 (180, 23, 152, 17)</li>
+     *   <li>选中/编辑行底 (180, 44, 152, 17)</li>
+     *   <li>拖拽手柄 (180, 4, 7, 15) / hover (189, 4, 7, 15)</li>
+     *   <li>删除按钮 (200, 4, 9, 15) / hover (211, 4, 9, 15)</li>
+     * </ul>
+     */
+    public static final ResourceLocation TEX_TAG =
+            ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/pipe_tag.png");
+    public static final int TEX_W = 480;
+    public static final int TEX_H = 208;
+    public static final int TEX_ROW_X = 180;
+    public static final int TEX_ROW_Y = 23;
+    public static final int TEX_ROW_SEL_Y = 44;
+    public static final int TEX_HANDLE_X = 180;
+    public static final int TEX_HANDLE_HOVER_X = 189;
+    public static final int TEX_DELETE_X = 200;
+    public static final int TEX_DELETE_HOVER_X = 211;
+    public static final int TEX_ICON_Y = 4;
+    public static final int TEX_HANDLE_W = 7;
+    public static final int TEX_DELETE_W = 9;
+    public static final int TEX_ICON_H = 15;
     /** 一期新布局：tag 输入框置于标签模式下隐藏的状态行区（y=57，IconStrip 上方）。 */
     public static final int INPUT_Y = 57;
 
@@ -118,15 +158,39 @@ public final class GLTagEditor {
         renderList(gg, font, tags, leftPos, topPos, editingIndex, listY, textColor, PipeFilter.MAX_TAGS);
     }
 
-    /** 显式坐标+文字色+可见行数上限版（空间受限屏防越界渲染，如一期 PipeScreen 限 4 行）。 */
+    /** 显式坐标+文字色+可见行数上限版（空间受限屏防越界渲染，如一期 PipeScreen 限 3 行）。 */
     public static void renderList(GuiGraphics gg, Font font, List<String> tags, int leftPos, int topPos,
                                   @Nullable Integer editingIndex, int listY, int textColor, int maxRows) {
-        for (int i = 0; i < tags.size() && i < PipeFilter.MAX_TAGS && i < maxRows; i++) {
+        renderList(gg, font, tags, leftPos, topPos, editingIndex, listY, textColor, maxRows, null);
+    }
+
+    /**
+     * 带贴图行底的完整版（2026-11-28）。
+     *
+     * <p>{@code rowTexture} 为 null 时退化为「只画文字」（旧屏行为不变）；非 null 时
+     * 每行先 blit 行底贴图，再画文字。行底源矩形取自 pipe_tag.png 素材区实测：
+     * 普通行底 (180,23,152,17)、选中行底 (180,44,152,17)。</p>
+     *
+     * @param rowTexture 行底贴图；null = 纯文字（兼容旧屏）
+     */
+    public static void renderList(GuiGraphics gg, Font font, List<String> tags, int leftPos, int topPos,
+                                  @Nullable Integer editingIndex, int listY, int textColor, int maxRows,
+                                  @Nullable ResourceLocation rowTexture) {
+        int rows = Math.min(Math.min(tags.size(), PipeFilter.MAX_TAGS), maxRows);
+        for (int i = 0; i < rows; i++) {
             String tag = tags.get(i);
             int x = leftPos + LIST_X;
-            int y = topPos + listY + i * ROW_H;
+            int y = topPos + listY + i * ROW_STEP;
             boolean editing = editingIndex != null && editingIndex == i;
-            gg.drawString(font, tag, x, y, editing ? 0xFFD966 : textColor, false);
+            if (rowTexture != null) {
+                // 行底：编辑中的行用选中态（浅蓝），其余用普通态。
+                int srcY = editing ? TEX_ROW_SEL_Y : TEX_ROW_Y;
+                gg.blit(rowTexture, x, y, TEX_ROW_X, srcY, LIST_W, ROW_H, TEX_W, TEX_H);
+            }
+            // 文字垂直居中：MC 字体高 9，行高 17 → 偏移 (17-9)/2 = 4。
+            int textY = y + (ROW_H - 9) / 2;
+            // 左侧留出图标位（拖拽手柄 7px + 间隙），文字从 x+12 起。
+            gg.drawString(font, tag, x + 12, textY, editing ? 0xFFD966 : textColor, false);
         }
     }
 
@@ -138,7 +202,7 @@ public final class GLTagEditor {
         int rows = Math.min(tagCount, PipeFilter.MAX_TAGS);
         for (int i = 0; i < rows; i++) {
             int x = leftPos + LIST_X;
-            int y = topPos + listY + i * ROW_H;
+            int y = topPos + listY + i * ROW_STEP;
             if (mouseX >= x && mouseX < x + LIST_W && mouseY >= y && mouseY < y + ROW_H) {
                 return i;
             }

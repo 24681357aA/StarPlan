@@ -21,15 +21,23 @@ public final class GLStatusLine implements Renderable {
     private final int x;
     private final int y;
     private final int width;
+    /** 实际绘制高度（2026-11-28：不同屏的深带高度不同，如 pipe.png 是 13、wireless 是 14）。 */
+    private final int height;
     private int iconIndex = -1;
     private Component text = Component.empty();
     private boolean visible = true;
 
     /** @param x/y GUI 本地坐标。 */
     public GLStatusLine(int x, int y, int width) {
+        this(x, y, width, HEIGHT);
+    }
+
+    /** 显式高度版（深带高度与默认 14 不符的屏用，如 pipe.png 深带高 13）。 */
+    public GLStatusLine(int x, int y, int width, int height) {
         this.x = x;
         this.y = y;
         this.width = width;
+        this.height = height;
     }
 
     public void setText(Component text) {
@@ -50,12 +58,14 @@ public final class GLStatusLine implements Renderable {
         if (!this.visible) {
             return;
         }
-        gg.fill(this.x, this.y, this.x + this.width, this.y + HEIGHT,
+        gg.fill(this.x, this.y, this.x + this.width, this.y + this.height,
                 0xFF000000 | GLGuiColors.TOOL_BG);
         // 2026-11-23：状态行前置图标（icons.png sprite）已移除——文字已含「介质·连接·模式」
         // 全部信息，图标冗余；且 icons.png 已废弃（残留会读出品红）。只保留文字。
         int textX = this.x + 3;
+        // 文字垂直居中：字体高 9，行高 height → 偏移 (height-9)/2（height=14 时得 2，原硬编码 3 略偏下）。
+        int textY = this.y + Math.max(1, (this.height - 9) / 2);
         gg.drawString(net.minecraft.client.Minecraft.getInstance().font, this.text, textX,
-                this.y + 3, 0xFF000000 | GLGuiColors.HIGHLIGHT, false);
+                textY, 0xFF000000 | GLGuiColors.HIGHLIGHT, false);
     }
 }

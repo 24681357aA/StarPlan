@@ -30,11 +30,16 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
      * 旧存档 Ghosts 数组按本值截断读入（{@link #loadGhosts}），协议格式不变。
      */
     public static final int SLOT_COUNT = 16;
-    /** 过滤槽区顶 y（与 PipeScreen/PNG 布局三处同步）。 */
-    public static final int FILTER_Y = 16;
-    /** 玩家背包首行 / hotbar y（176×196 新布局）。 */
-    public static final int PLAYER_INV_Y = 120;
-    public static final int HOTBAR_Y = 172;
+    /**
+     * 过滤槽区顶 y（与 PipeScreen/pipe.png 三处同步）。
+     * 2026-11-28 新版贴图实测：槽位 16×16 @(8,18) 起、列距 18、行距 18。
+     * 注意：贴图预留了 8×3 槽位格，但本菜单只挂 16 格（8×2）——第 3 行是贴图留白，
+     * 供将来扩容；当前不挂槽，视觉上空着。
+     */
+    public static final int FILTER_Y = 18;
+    /** 玩家背包首行 / hotbar y（2026-11-28 pipe.png 176×208 实测：125/143/161 + 183）。 */
+    public static final int PLAYER_INV_Y = 125;
+    public static final int HOTBAR_Y = 183;
     public static final MenuType<PipeMenu> TYPE = IMenuTypeExtension.create(PipeMenu::new);
 
     private final BlockPos pos;

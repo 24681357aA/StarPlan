@@ -43,23 +43,32 @@ import net.neoforged.api.distmarker.OnlyIn;
 public class PipeScreen extends FitContainerScreen<PipeMenu> {
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/pipe.png");
     private static final int GUI_WIDTH = 176;
-    private static final int GUI_HEIGHT = 196;
-    /** 布局常量（与 PipeMenu 槽位 / pipe.png 三处同步，改一处必改三处）。 */
-    private static final int FILTER_Y = PipeMenu.FILTER_Y;
-    private static final int STATUS_Y = 55;
-    private static final int STRIP_Y = 74;
-    private static final int STRIP_W = 162;
-    private static final int INVENTORY_LABEL_Y = GUI_HEIGHT - 94; // vanilla 相对几何 = 102
-    /** 标签模式：tag 列表占过滤槽区（槽隐藏；MAX_TAGS=5 但空间只容 4 行，第 5 个
-     *  暂不可见——旧屏此处本就与背包槽重叠，新屏至少不重叠）；输入框置于隐藏的
-     *  状态行区（IconStrip 上方 1px）。 */
-    private static final int TAG_LIST_Y = 16;
-    private static final int TAG_LIST_MAX_ROWS = 4;
-    private static final int TAG_INPUT_Y = 57;
-    private static final int TAG_INPUT_W = 160;
-    /** 标签模式盖板：遮住 PNG 静态过滤槽槽底（槽区 16..52 + 1px 描边缓冲）。 */
+    /** 2026-11-28：pipe.png 已更新为 176×208（原 196）。尺寸必须与贴图一致，否则 blit 拉伸/裁切。 */
+    private static final int GUI_HEIGHT = 208;
+    /**
+     * 布局常量（与 PipeMenu 槽位 / pipe.png 三处同步，改一处必改三处）。
+     * 新版 pipe.png 实测：过滤槽 8列×3行，槽 16×16 @(8,18) 起、列距 18、行距 18；
+     * 右侧滚动条轨道 x=160..163 (4px 宽) y=16..69；状态行深带 y=74..86。
+     */
+    private static final int FILTER_Y = PipeMenu.FILTER_Y;      // 18
+    private static final int STATUS_Y = 74;                     // 状态行深带（原 55）
+    private static final int STRIP_Y = 90;                      // 图标条（原 74）
+    private static final int STRIP_W = 152;                     // 与过滤槽总宽一致（8..149 + 余量）
+    /** 大片空白区 y=88..122（高 35）——按钮/状态行的可用空间。 */
+    private static final int BLANK_Y = 88;
+    private static final int BLANK_H = 35;
+    private static final int INVENTORY_LABEL_Y = GUI_HEIGHT - 94; // 208-94 = 114
+    /**
+     * 标签模式：tag 列表占过滤槽区（槽隐藏）。几何按 pipe_tag.png 实测：
+     * 行底 152×17、首行 y=23、行间 4px → 步进 21。3 行占 23..86（正好落在空白区上方）。
+     */
+    private static final int TAG_LIST_Y = GLTagEditor.LIST_Y;      // 23
+    private static final int TAG_LIST_MAX_ROWS = 3;                // 3 行 × 21 = 63 → 23..86
+    private static final int TAG_INPUT_Y = 90;                     // 空白区内（88..122），列表下方
+    private static final int TAG_INPUT_W = 152;
+    /** 标签模式盖板：遮住过滤槽区 + 状态行深带（15..87）。 */
     private static final int TAG_COVER_Y0 = 15;
-    private static final int TAG_COVER_Y1 = 56;
+    private static final int TAG_COVER_Y1 = 87;
     /** 浅底深字（0xE8E8E8 全废弃）。 */
     private static final int TEXT_MAIN = GLGuiColors.TEXT_MAIN;
 
@@ -109,7 +118,8 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         this.addRenderableWidget(this.tagInput);
 
         registerAppearances();
-        this.iconStrip = new GLIconStrip(this.leftPos + 7, this.topPos + STRIP_Y, STRIP_W);
+        // 2026-11-28 新布局：图标条放进空白区 y=88..122（高 35）中部，按钮 18×18 居中。
+        this.iconStrip = new GLIconStrip(this.leftPos + 8, this.topPos + BLANK_Y + 8, STRIP_W);
         this.filterModeBtn = this.addRenderableWidget(this.iconStrip.addButton(
                 new GLSettingButton(SETTING_FILTER_MODE, this.filterMode, new int[]{0, 1},
                         b -> {
@@ -143,7 +153,8 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
                             updateStatusLine();
                         })));
 
-        this.statusLine = new GLStatusLine(this.leftPos + 7, this.topPos + STATUS_Y, STRIP_W);
+        // 状态行：对齐 pipe.png 深带 y=74..86（x=8..167 宽 160，高 13）。
+        this.statusLine = new GLStatusLine(this.leftPos + 8, this.topPos + STATUS_Y, 160, 13);
         updateStatusLine();
         syncPipeMode();
     }
@@ -322,10 +333,10 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
                 gg.renderComponentTooltip(this.font, b.getTooltipMessage(), lmX, lmY);
             }
         }
-        // P-10：tag 列表（深字、4 行上限，编辑中行高亮）+ 悬停行提示（点击编辑 · 右键删除）。
+        // P-10：tag 列表（带 pipe_tag.png 行底贴图，编辑中行用选中态）+ 悬停行提示。
         if (this.filterMode == 1) {
             GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos,
-                    this.editingIndex, TAG_LIST_Y, TEXT_MAIN, TAG_LIST_MAX_ROWS);
+                    this.editingIndex, TAG_LIST_Y, TEXT_MAIN, TAG_LIST_MAX_ROWS, GLTagEditor.TEX_TAG);
             int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos,
                     Math.min(this.menu.getTags().size(), TAG_LIST_MAX_ROWS), TAG_LIST_Y);
             if (hit >= 0) {
