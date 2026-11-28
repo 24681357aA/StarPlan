@@ -26,6 +26,12 @@ public final class GLStatusLine implements Renderable {
     private int iconIndex = -1;
     private Component text = Component.empty();
     private boolean visible = true;
+    /** 是否绘制底色（2026-11-28 默认 false：贴图已手绘深带，代码不再叠画）。 */
+    private boolean background = false;
+
+    public void setBackground(boolean draw) {
+        this.background = draw;
+    }
 
     /** @param x/y GUI 本地坐标。 */
     public GLStatusLine(int x, int y, int width) {
@@ -58,12 +64,16 @@ public final class GLStatusLine implements Renderable {
         if (!this.visible) {
             return;
         }
-        gg.fill(this.x, this.y, this.x + this.width, this.y + this.height,
-                0xFF000000 | GLGuiColors.TOOL_BG);
+        // 2026-11-28：默认不画底色——贴图（pipe.png 等）已手绘深带，代码再叠一层
+        // TOOL_BG 是重复绘制。需要底色的旧屏可 setBackground(true)。
+        if (this.background) {
+            gg.fill(this.x, this.y, this.x + this.width, this.y + this.height,
+                    0xFF000000 | GLGuiColors.TOOL_BG);
+        }
         // 2026-11-23：状态行前置图标（icons.png sprite）已移除——文字已含「介质·连接·模式」
         // 全部信息，图标冗余；且 icons.png 已废弃（残留会读出品红）。只保留文字。
         int textX = this.x + 3;
-        // 文字垂直居中：字体高 9，行高 height → 偏移 (height-9)/2（height=14 时得 2，原硬编码 3 略偏下）。
+        // 文字垂直居中：字体高 9，行高 height → 偏移 (height-9)/2。
         int textY = this.y + Math.max(1, (this.height - 9) / 2);
         gg.drawString(net.minecraft.client.Minecraft.getInstance().font, this.text, textX,
                 textY, 0xFF000000 | GLGuiColors.HIGHLIGHT, false);

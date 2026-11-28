@@ -118,8 +118,9 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         this.addRenderableWidget(this.tagInput);
 
         registerAppearances();
-        // 2026-11-28 新布局：图标条放进空白区 y=88..122（高 35）中部，按钮 18×18 居中。
-        this.iconStrip = new GLIconStrip(this.leftPos + 8, this.topPos + BLANK_Y + 8, STRIP_W);
+        // 2026-11-28 新布局：图标条放进空白区 y=88..122（高 35）。
+        // 按钮垂直位置：原 +8 偏下，按用户反馈上移 4px → +4。
+        this.iconStrip = new GLIconStrip(this.leftPos + 8, this.topPos + BLANK_Y + 4, STRIP_W);
         this.filterModeBtn = this.addRenderableWidget(this.iconStrip.addButton(
                 new GLSettingButton(SETTING_FILTER_MODE, this.filterMode, new int[]{0, 1},
                         b -> {
