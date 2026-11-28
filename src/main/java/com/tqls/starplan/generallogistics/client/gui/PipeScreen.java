@@ -335,9 +335,12 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
             return true;
         }
         // 问题2：手持流体/化学容器左键 ghost 槽 → 录介质（右键清除与物品 ghost 仍走 GLTagEditor）。
-        if (this.filterMode == 0 && GhostContainerResolver.handleGhostSlotClick(mouseX, mouseY, button,
+        // 2026-11-28：改用 Scrolled 版本——与物品路径同口径加滚动偏移，
+        // 否则滚到第 2 页后介质会全写进第 1 页（症状：除前 24 格外标记不显示在对应格子）。
+        if (this.filterMode == 0 && GhostContainerResolver.handleGhostSlotClickScrolled(mouseX, mouseY, button,
                 this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
-                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GHOST_ROWS)) {
+                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GHOST_ROWS,
+                this.menu.getFilterScroll())) {
             return true;
         }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的主录入通道）。

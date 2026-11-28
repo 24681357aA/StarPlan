@@ -43,29 +43,53 @@ public final class GhostContainerResolver {
      * ghost 槽上的容器介质注入（仅左键）：命中槽位且 {@code carried} 承载介质时
      * 分发到对应 sink 并吞事件；右键/未命中/容器无内容 → false，
      * 调用方继续走 {@link GLTagEditor#handleGhostSlotClick}（物品 ghost 与清除不变）。
+     *
+     * <p>无滚动版：{@code scrollOffset} 按 0 处理（16 格固定屏用）。</p>
      */
     public static boolean handleGhostSlotClick(double mouseX, double mouseY, int button,
                                                int leftPos, int topPos,
                                                FluidSink fluidSink, ChemSink chemSink,
                                                ItemStack carried,
                                                int ghostY, int cols, int rows) {
+        return handleGhostSlotClickScrolled(mouseX, mouseY, button, leftPos, topPos,
+                fluidSink, chemSink, carried, ghostY, cols, rows, 0);
+    }
+
+    /**
+     * 带滚动偏移版（2026-11-28）。
+     *
+     * <p>{@link GLTagEditor#ghostSlotAt} 返回的是<b>可视网格的局部序号</b>（0..cols*rows-1），
+     * 不随滚动变化。数据索引必须换算成 {@code scrollOffset * cols + local}，
+     * 否则滚到第 2 页之后，介质会全部写进第 1 页的前 cols*rows 格
+     * （症状：除前 24 格外，其余格子标记后不显示在对应位置）。</p>
+     *
+     * @param scrollOffset 当前滚动偏移（首行索引）
+     */
+    public static boolean handleGhostSlotClickScrolled(double mouseX, double mouseY, int button,
+                                                       int leftPos, int topPos,
+                                                       FluidSink fluidSink, ChemSink chemSink,
+                                                       ItemStack carried,
+                                                       int ghostY, int cols, int rows,
+                                                       int scrollOffset) {
         if (button != 0) {
             // 右键 = 清除 ghost，仍走物品 ghost 逻辑。
             return false;
         }
-        int slot = GLTagEditor.ghostSlotAt(mouseX, mouseY, leftPos, topPos, ghostY, cols, rows);
-        if (slot < 0) {
+        int local = GLTagEditor.ghostSlotAt(mouseX, mouseY, leftPos, topPos, ghostY, cols, rows);
+        if (local < 0) {
             return false;
         }
         Object resolved = resolve(carried);
         if (resolved == null) {
             return false;
         }
+        // 局部序号 → 真实数据索引（与物品路径 handleGhostSlotClickScrolled 同一口径）。
+        int real = scrollOffset * cols + local;
         if (resolved instanceof FluidStack fluid) {
-            fluidSink.accept(slot, fluid);
+            fluidSink.accept(real, fluid);
         } else {
             // 化学栈经 Object 承载（本类不 import mekanism 类型）。
-            chemSink.accept(slot, resolved);
+            chemSink.accept(real, resolved);
         }
         return true;
     }
