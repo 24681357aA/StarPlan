@@ -1,17 +1,16 @@
-package com.tqls.starplan.generallogistics.client.gui.components;
+package com.tqls.starplan.generallogistics.menu;
 
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.api.distmarker.OnlyIn;
 
 import java.util.function.IntFunction;
+import java.util.function.IntSupplier;
 
 /**
- * GL 幽灵过滤槽（2026-11-28 重写，对齐 AE2 {@code appeng.client.gui.me.common.RepoSlot}）。
+ * GL 幽灵过滤槽（2026-11-28，对齐 AE2 {@code appeng.client.gui.me.common.RepoSlot}）。
  *
  * <p><b>为什么需要这个类</b>：过滤槽是「标记」而非真实存储——真相源是
  * {@code PipeMenu.ghosts[]}，原版槽位只负责<b>显示</b>。用普通 {@code Slot} 时，
@@ -20,15 +19,18 @@ import java.util.function.IntFunction;
  * 表现就是「拖了滑块但槽里物品不变」。</p>
  *
  * <p><b>AE2 的解法</b>：槽位用<b>空容器</b>占位（防止其他 mod 基于 slot 的 inventory/index
- * 做交互），所有写操作封死，{@link #getItem()} 直接从客户端真相源按
+ * 做交互），所有写操作封死，{@link #getItem()} 直接从真相源按
  * {@code scrollOffset * cols + offset} 取——滚动只改偏移，槽位对象与坐标永远不动。</p>
+ *
+ * <p><b>⚠ 必须两端都创建</b>：本类<b>不能</b>加 {@code @OnlyIn(Dist.CLIENT)}。
+ * 若只在客户端创建，客户端 slots 会比服务端多出这些槽，导致
+ * {@code ServerboundContainerClickPacket} 的 slotId 在两端指向不同东西——
+ * 轻则物品乱跑（手持物品点格子 → 物品落进背包），重则背包错位断连。</p>
  *
  * <p><b>点击路径</b>：本类不接受原版点击（{@link #mayPlace}/{@link #mayPickup} 恒 false、
  * {@link #set}/{@link #remove} 空实现）。录入走 Screen 里的自定义逻辑
- * （{@code GLTagEditor.handleGhostSlotClickScrolled} → {@code PipeMenu.setGhostItem}），
- * 与 AE2 终端完全一致。</p>
+ * （{@code GLTagEditor.handleGhostSlotClickScrolled} → {@code PipeMenu.setGhostItem}）。</p>
  */
-@OnlyIn(Dist.CLIENT)
 public final class GLGhostSlot extends Slot {
     /**
      * 空容器占位：AE2 {@code ClientReadOnlySlot} 同款做法——
@@ -36,14 +38,14 @@ public final class GLGhostSlot extends Slot {
      */
     private static final Container EMPTY_INVENTORY = new SimpleContainer(0);
 
-    /** 取 ghost 真相源的函数（通常传 {@code menu::getGhost}），入参为真实数据索引。 */
+    /** 取 ghost 真相源的函数（通常传 {@code ghosts::get} 或 {@code menu::getGhost}）。 */
     private final IntFunction<Object> ghostAt;
     /** 本槽在可视网格中的局部序号（0..cols*rows-1），屏幕位置固定不变。 */
     private final int offset;
     /** 每行格数（换算滚动偏移用）。 */
     private final int cols;
     /** 当前滚动偏移（首行索引）提供者，每次取用现算。 */
-    private final java.util.function.IntSupplier scrollSupplier;
+    private final IntSupplier scrollSupplier;
 
     /**
      * @param ghostAt        真相源取值函数（入参=真实数据索引）
@@ -54,7 +56,7 @@ public final class GLGhostSlot extends Slot {
      * @param scrollSupplier 当前滚动偏移（首行索引）
      */
     public GLGhostSlot(IntFunction<Object> ghostAt, int offset, int x, int y, int cols,
-                       java.util.function.IntSupplier scrollSupplier) {
+                       IntSupplier scrollSupplier) {
         super(EMPTY_INVENTORY, 0, x, y);
         this.ghostAt = ghostAt;
         this.offset = offset;

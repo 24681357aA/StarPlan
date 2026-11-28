@@ -3,9 +3,6 @@ import com.tqls.starplan.generallogistics.blocks.FluidPipeBlock;
 import com.tqls.starplan.generallogistics.blocks.GasPipeBlock;
 import com.tqls.starplan.StarPlanConfig;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGhostRenderer;
-import com.tqls.starplan.generallogistics.client.gui.components.GLGhostSlot;
-
-import java.util.List;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGuiColors;
 import com.tqls.starplan.generallogistics.client.gui.components.GLIconStrip;
 import com.tqls.starplan.generallogistics.client.gui.components.GLScrollbar;
@@ -227,37 +224,10 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
                 ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller.png"),
                 ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller_disabled.png"));
         this.filterScrollbar.setRange(0, PipeMenu.maxFilterScroll(), 1);
-        // 幽灵过滤槽（2026-11-28 重写，AE2 RepoSlot 模式）：Screen 创建并塞进 menu.slots，
-        // 纯客户端、空容器占位、getItem() 按滚动偏移读 ghosts[]。
-        // 滚动只改 menu.filterScroll，槽位对象与坐标永不重建。
-        rebuildGhostSlots();
+        // 2026-11-28：幽灵过滤槽由 PipeMenu 构造器创建（两端都建，槽数一致）。
+        // 此处不再往 slots 里塞——那会让客户端多出 24 个槽，slotId 两端错位。
         updateStatusLine();
         syncPipeMode();
-    }
-
-    /**
-     * 重建幽灵过滤槽（2026-11-28）。
-     *
-     * <p>先移除旧的 {@link GLGhostSlot}（init 可能被多次调用），再按 3 行 × 8 列创建。
-     * 与 AE2 {@code MEStorageScreen.init()} 的做法一致：
-     * {@code slots.removeIf(s -> s instanceof RepoSlot)} 然后重新 add。</p>
-     */
-    private void rebuildGhostSlots() {
-        List<net.minecraft.world.inventory.Slot> slots = this.menu.slots;
-        slots.removeIf(s -> s instanceof GLGhostSlot);
-        int local = 0;
-        for (int row = 0; row < PipeMenu.VISIBLE_ROWS; row++) {
-            for (int col = 0; col < PipeMenu.COLS; col++) {
-                slots.add(new GLGhostSlot(
-                        this.menu::getGhost,
-                        local,
-                        8 + col * 18,
-                        FILTER_Y + row * 18,
-                        PipeMenu.COLS,
-                        this.menu::getFilterScroll));
-                local++;
-            }
-        }
     }
 
     /**

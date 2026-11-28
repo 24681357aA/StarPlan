@@ -105,12 +105,17 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
         }
         this.transferMode = clampTransferMode(config != null ? config.getInt(PipeConfigSchema.KEY_TRANSFER_MODE) : 0);
 
-        // Filter slots（2026-11-28 重写，对齐 AE2 RepoSlot 模式）
+        // Filter slots（2026-11-28，对齐 AE2 RepoSlot 模式）
         //
-        // 过滤槽是「标记」不是真实存储：真相源是 ghosts[]，原版槽位只负责显示。
-        // 因此这里**不建槽**——由 PipeScreen.init() 往 slots 里塞 GLGhostSlot
-        // （纯客户端、空容器占位、getItem() 按滚动偏移读真相源）。
-        // 好处：滚动只改偏移字段，槽位对象/坐标永不重建，也不存在两端索引不一致。
+        // 过滤槽是「标记」不是真实存储：真相源是 ghosts[]，GLGhostSlot 只负责显示。
+        // ⚠ 必须在这里（Menu 构造器）建，两端都执行——若只在客户端 Screen 里建，
+        // 客户端 slots 会比服务端多，ServerboundContainerClickPacket 的 slotId
+        // 在两端指向不同槽位 → 手持物品点格子时物品会错位落进背包。
+        for (int i = 0; i < VISIBLE_ROWS * COLS; i++) {
+            addSlot(new GLGhostSlot(this::getGhost, i,
+                    8 + i % COLS * 18, FILTER_Y + i / COLS * 18,
+                    COLS, this::getFilterScroll));
+        }
 
         // Player inventory (3 rows of 9)：vanilla 相对几何（hotbar = imageHeight-24）
         for (int row = 0; row < 3; row++) {
