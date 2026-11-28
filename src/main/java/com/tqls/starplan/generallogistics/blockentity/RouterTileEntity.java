@@ -1536,7 +1536,15 @@ public class RouterTileEntity extends BlockEntity {
             return sum;
         }
         @Override
-        public boolean isItemValid(int slot, net.minecraft.world.item.@NotNull ItemStack stack) { return true; }
+        public boolean isItemValid(int slot, net.minecraft.world.item.@NotNull ItemStack stack) {
+            // 聚合 handler 契约一致性（2026-11-28）：只有 slot 0（聚合入口）承载真实写路径，
+            // 与 insertItem 开头的 `if (slot != 0) return stack;` 守卫对齐。
+            // 原先恒 true 会让第三方误以为 getSlots() 个槽（=下游机器数）都能塞，与 insertItem
+            // 实际行为自相矛盾。影响面已核实：AE2 的 ExternalStorageFacade.insertExternal 只调
+            // getSlots + insertItem、不调本方法（零影响）；Pipez 走 ItemHandlerHelper.insertItem
+            // 会逐槽预检，改后直接跳过 slot>0 的空转（正向）；GL 内部零调用。
+            return slot == 0;
+        }
     }
 
     private final class RouterFluidHandler implements IFluidHandler {
