@@ -217,6 +217,36 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         return true;
     }
 
+    /**
+     * 手持化学容器 ghost 录入口（2026-11-28 补，气体页）。
+     *
+     * <p>{@code chemicalStack} 以 Object 承载 Mek ChemicalStack（软依赖隔离，本类与
+     * client 屏均不 import mekanism 类型）；真相源由 {@code PipeFilter.writeGhost}
+     * 的 "c" 分支序列化，镜像物品槽置空。</p>
+     *
+     * <p>介质页门禁：只有停在气体页（type==2）才允许写入。null（清除）恒允许。</p>
+     */
+    public void setGhostChem(int index, Object chemicalStack) {
+        if (index < 0 || index >= SLOT_COUNT) {
+            return;
+        }
+        if (chemicalStack != null && this.type != 2) {
+            return;
+        }
+        this.ghosts[index] = chemicalStack;
+        filter.setItem(index, ItemStack.EMPTY);
+    }
+
+    /**
+     * 当前介质页（0=物品 / 1=流体 / 2=化学）（2026-11-28）。
+     *
+     * <p>Screen 需要它来判断该走哪条标记路径：物品页用物品路径、
+     * 流体页用介质路径（手持罐→流体 ghost）。</p>
+     */
+    public int getMediaType() {
+        return this.type;
+    }
+
     private void loadGhosts(CompoundTag filterTag) {
         var ghostsTag = filterTag.getList("Ghosts", net.minecraft.nbt.Tag.TAG_COMPOUND);
         for (int i = 0; i < ghostsTag.size() && i < SLOT_COUNT; i++) {

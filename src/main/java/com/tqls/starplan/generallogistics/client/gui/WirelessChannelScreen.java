@@ -1,6 +1,7 @@
 package com.tqls.starplan.generallogistics.client.gui;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.tqls.starplan.generallogistics.client.gui.components.GLGhostRenderer;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGuiColors;
 import com.tqls.starplan.generallogistics.client.gui.components.GLIconStrip;
 import com.tqls.starplan.generallogistics.client.gui.components.GLScrollbar;
@@ -315,9 +316,35 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                 && this.facesScrollbar.onMouseDown(mouseX, mouseY, button)) {
             return true;
         }
+        // 2026-11-28 介质标记路径：流体/气体页手持罐 → 录介质。
+        // 此前本屏只有物品路径，导致流体/气体页无论拿什么都标不进去（用户实测）。
+        // 与 PipeScreen 同构：先走介质路径（已标记则清除），未命中再落物品路径。
+        // 路径分流：只有流体/气体页才走介质路径——物品页若也走，手持「装流体的桶」
+        // 会被 resolve 成 FluidStack 并吞掉事件（setGhostFluid 被页门禁拒），桶就标不进去。
+        int mediaType = this.menu.getMediaType();
+        boolean mediaPage = mediaType == 1 || mediaType == 2;
+        boolean itemPage = mediaType == 0;
+        if (mediaPage && this.menu.getFilterMode() == 0 && !this.showFaces
+                && GhostContainerResolver.handleGhostSlotClickScrolled(mouseX, mouseY, button,
+                        this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
+                        new GhostContainerResolver.ToggleSink() {
+                            @Override
+                            public boolean hasGhost(int realIndex) {
+                                return WirelessChannelScreen.this.menu.hasGhost(realIndex);
+                            }
+
+                            @Override
+                            public void clearGhost(int realIndex) {
+                                WirelessChannelScreen.this.menu.setGhostItem(realIndex,
+                                        net.minecraft.world.item.ItemStack.EMPTY);
+                            }
+                        },
+                        this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS, 0)) {
+            return true;
+        }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的录入通道）。
         // 2026-11-28 交互简化为 toggle：有标记→清除、无标记→写入手持物，不分左右键。
-        if (this.menu.getFilterMode() == 0 && !this.showFaces
+        if (itemPage && this.menu.getFilterMode() == 0 && !this.showFaces
                 && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
                 this.leftPos, this.topPos,
                 new GLTagEditor.GhostSink() {
@@ -432,6 +459,13 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
             if (this.facesScrollbar != null) {
                 this.facesScrollbar.render(gg, mouseX, mouseY, partialTick);
             }
+        }
+        // 2026-11-28 补 ghost 自绘层：流体/化学 ghost 无 ItemStack 镜像（装不下），
+        // 必须自绘才看得见（物品 ghost 仍交给 vanilla 槽位）。
+        // 此前本屏缺这一层，导致流体/气体页标记成功后界面上什么都不显示。
+        if (!this.showFaces && this.menu.getFilterMode() == 0) {
+            GLGhostRenderer.drawGrid(gg, this.menu::getGhost, x, y, FILTER_Y,
+                    GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS);
         }
         // 槽内物品由 AbstractContainerScreen.render 统一渲染；此处切勿再手动画 slot。
     }

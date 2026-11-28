@@ -296,8 +296,14 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
         // 问题2：手持流体/化学容器点 ghost 槽 → 录介质（流体页走 setGhostFluid、气体页走 setGhostChem）。
         // 三介质页共享同一批过滤槽，容器探测按手持物自动分流（流体→FluidStack，气体→ChemicalStack）。
         // 2026-11-28：加 ToggleSink——已标记则任意键清除（与物品路径语义一致）。
-        // 介质页门禁在 Menu 层（type != 对应页时写入失败），此处不重复判断。
-        if (this.filterMode == 0 && GhostContainerResolver.handleGhostSlotClickScrolled(mouseX, mouseY, button,
+        // 2026-11-28 路径分流：只有流体/气体页才走介质路径。物品页若也走，
+        // 手持「装流体的桶」会被 resolve 成 FluidStack 并吞掉事件（setGhostFluid 被页门禁拒），
+        // 结果是桶标不进去、物品路径也没机会执行——与 PipeScreen 同一 bug。
+        int mediaType = this.menu.getMediaType();
+        boolean mediaPage = mediaType == UniversalPipeMenu.TYPE_FLUID
+                || mediaType == UniversalPipeMenu.TYPE_GAS;
+        if (mediaPage && this.filterMode == 0
+                && GhostContainerResolver.handleGhostSlotClickScrolled(mouseX, mouseY, button,
                 this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
                 new GhostContainerResolver.ToggleSink() {
                     @Override
@@ -316,8 +322,9 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
         }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的主录入通道）。
         // 2026-11-28 交互简化为 toggle：有标记→清除、无标记→写入手持物，不分左右键。
-        // 介质页门禁同样在 Menu 层（清除恒允许），此处不重复判断。
-        if (this.filterMode == 0 && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
+        // 路径分流：只有物品页才走物品路径（见上，避免「装流体的桶」被当成流体 ghost）。
+        boolean itemPage = mediaType == UniversalPipeMenu.TYPE_ITEM;
+        if (itemPage && this.filterMode == 0 && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
                 this.leftPos, this.topPos,
                 new GLTagEditor.GhostSink() {
                     @Override

@@ -338,8 +338,13 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         // 问题2：手持流体/化学容器点 ghost 槽 → 录介质。
         // 2026-11-28：改用 Scrolled + Toggle 版本——与物品路径同口径加滚动偏移，
         // 且「已标记则清除」对所有介质统一生效（否则手持流体罐左键只能覆盖、删不掉）。
-        // 介质门禁在 Menu 层（不支持的类型写入失败），此处不重复判断。
-        if (this.filterMode == 0 && GhostContainerResolver.handleGhostSlotClickScrolled(mouseX, mouseY, button,
+        // 2026-11-28 路径分流：只有流体/气体管道才走介质路径。物品管道若也走，
+        // 手持「装流体的桶」会被 resolve 成 FluidStack 并吞掉事件（setGhostFluid 被门禁拒），
+        // 结果是桶标不进去、物品路径也没机会执行——用户实测「物品管道标不了桶」。
+        boolean mediaPipe = this.menu.supportsMedia(PipeTileEntity.MEDIA_FLUID)
+                || this.menu.supportsMedia(PipeTileEntity.MEDIA_CHEMICAL);
+        if (mediaPipe && this.filterMode == 0
+                && GhostContainerResolver.handleGhostSlotClickScrolled(mouseX, mouseY, button,
                 this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
                 new GhostContainerResolver.ToggleSink() {
                     @Override
@@ -359,9 +364,9 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的主录入通道）。
         // 2026-11-28：改用 Scrolled 版本——命中局部索引会加滚动偏移换算成真实数据索引。
         // 2026-11-28 交互简化为 toggle：有标记→清除、无标记→写入手持物，不分左右键。
-        // 介质门禁放在 Menu.setGhostItem 里（清除豁免），此处不必再判——
-        // 不支持的介质会写入失败，但 toggle 的「清除」分支照常生效。
-        if (this.filterMode == 0 && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
+        // 路径分流：只有物品管道才走物品路径（见上，避免「装流体的桶」被当成流体 ghost）。
+        boolean itemPipe = this.menu.supportsMedia(PipeTileEntity.MEDIA_ITEM);
+        if (itemPipe && this.filterMode == 0 && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
                 this.leftPos, this.topPos,
                 new GLTagEditor.GhostSink() {
                     @Override
