@@ -182,6 +182,25 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         return (index >= 0 && index < SLOT_COUNT) ? ghosts[index] : null;
     }
 
+    /**
+     * 指定格子是否已有标记（2026-11-28，供 GUI toggle 交互用）。
+     *
+     * <p>三种介质都算「有标记」：物品/流体判空，化学栈非 null 即可。</p>
+     */
+    public boolean hasGhost(int index) {
+        Object g = getGhost(index);
+        if (g == null) {
+            return false;
+        }
+        if (g instanceof net.minecraft.world.item.ItemStack stack) {
+            return !stack.isEmpty();
+        }
+        if (g instanceof net.neoforged.neoforge.fluids.FluidStack fluid) {
+            return !fluid.isEmpty();
+        }
+        return true;
+    }
+
     private void loadGhosts(CompoundTag filterTag) {
         var ghostsTag = filterTag.getList("Ghosts", net.minecraft.nbt.Tag.TAG_COMPOUND);
         for (int i = 0; i < ghostsTag.size() && i < SLOT_COUNT; i++) {

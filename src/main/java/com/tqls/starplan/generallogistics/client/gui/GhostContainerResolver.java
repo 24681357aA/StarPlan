@@ -40,6 +40,20 @@ public final class GhostContainerResolver {
     }
 
     /**
+     * 介质 ghost 的 toggle 支持（2026-11-28）。
+     *
+     * <p>让流体/化学路径也具备「已标记则清除、未标记则写入」的语义——
+     * 否则手持流体罐左键点已标记格子只会覆盖，删不掉。</p>
+     */
+    public interface ToggleSink {
+        /** 指定格子是否已有标记（物品/流体/化学都算）。 */
+        boolean hasGhost(int realIndex);
+
+        /** 清除指定格子（写 null/EMPTY，由 Menu 侧按介质落地）。 */
+        void clearGhost(int realIndex);
+    }
+
+    /**
      * ghost 槽上的容器介质注入（仅左键）：命中槽位且 {@code carried} 承载介质时
      * 分发到对应 sink 并吞事件；右键/未命中/容器无内容 → false，
      * 调用方继续走 {@link GLTagEditor#handleGhostSlotClick}（物品 ghost 与清除不变）。
@@ -71,20 +85,48 @@ public final class GhostContainerResolver {
                                                        ItemStack carried,
                                                        int ghostY, int cols, int rows,
                                                        int scrollOffset) {
-        if (button != 0) {
-            // 右键 = 清除 ghost，仍走物品 ghost 逻辑。
-            return false;
-        }
+        return handleGhostSlotClickScrolled(mouseX, mouseY, button, leftPos, topPos,
+                fluidSink, chemSink, null, carried, ghostY, cols, rows, scrollOffset);
+    }
+
+    /**
+     * 带 toggle 的完整版（2026-11-28）。
+     *
+     * <p>与上方的区别：传了 {@code toggle} 时先判「该格是否已标记」——
+     * <ul>
+     *   <li>已标记 → 清除（调 {@code toggle.clearGhost}），无论手持什么</li>
+     *   <li>未标记 → 按手持容器介质写入</li>
+     * </ul>
+     * 与物品路径的 toggle 语义一致，避免「手持流体罐左键只能覆盖、删不掉」。</p>
+     *
+     * <p>{@code toggle} 传 null 时退回旧行为（只写入、不判已标记）。</p>
+     */
+    public static boolean handleGhostSlotClickScrolled(double mouseX, double mouseY, int button,
+                                                       int leftPos, int topPos,
+                                                       FluidSink fluidSink, ChemSink chemSink,
+                                                       ToggleSink toggle,
+                                                       ItemStack carried,
+                                                       int ghostY, int cols, int rows,
+                                                       int scrollOffset) {
         int local = GLTagEditor.ghostSlotAt(mouseX, mouseY, leftPos, topPos, ghostY, cols, rows);
         if (local < 0) {
+            return false;
+        }
+        // 局部序号 → 真实数据索引（与物品路径 handleGhostSlotClickScrolled 同一口径）。
+        int real = scrollOffset * cols + local;
+        // toggle：已标记 → 任意键清除（含流体/化学标记）。
+        if (toggle != null && toggle.hasGhost(real)) {
+            toggle.clearGhost(real);
+            return true;
+        }
+        // 未标记：只有左键才写入（右键留给物品路径处理，避免抢事件）。
+        if (button != 0) {
             return false;
         }
         Object resolved = resolve(carried);
         if (resolved == null) {
             return false;
         }
-        // 局部序号 → 真实数据索引（与物品路径 handleGhostSlotClickScrolled 同一口径）。
-        int real = scrollOffset * cols + local;
         if (resolved instanceof FluidStack fluid) {
             fluidSink.accept(real, fluid);
         } else {

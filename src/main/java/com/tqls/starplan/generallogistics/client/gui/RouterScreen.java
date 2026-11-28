@@ -347,9 +347,22 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
         }
         boolean filterPage = !PAGE_OVERVIEW.equals(this.page);
         // 问题1：幽灵过滤槽原版点击标记（过滤视图列表模式；EMI 环境必需）。
-        if (filterPage && this.menu.getFilterMode() == 0 && GLTagEditor.handleGhostSlotClick(mouseX, mouseY, button,
-                this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), FILTER_Y,
-                GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS)) {
+        // 2026-11-28 交互简化为 toggle：有标记→清除、无标记→写入手持物，不分左右键。
+        if (filterPage && this.menu.getFilterMode() == 0 && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
+                this.leftPos, this.topPos,
+                new GLTagEditor.GhostSink() {
+                    @Override
+                    public void setGhostItem(int index, net.minecraft.world.item.ItemStack stack) {
+                        RouterScreen.this.menu.setGhostItem(index, stack);
+                    }
+
+                    @Override
+                    public boolean hasGhost(int index) {
+                        return RouterScreen.this.menu.hasGhost(index);
+                    }
+                },
+                this.menu.getCarried(), FILTER_Y,
+                GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS, 0)) {
             return true;
         }
         // P-10：tag 列表点击（左键编辑 / 右键删除），先于 super 吞事件。

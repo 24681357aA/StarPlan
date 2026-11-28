@@ -335,28 +335,47 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
             this.menu.setFilterScroll(this.filterScrollbar.getCurrentScroll());
             return true;
         }
-        // 问题2：手持流体/化学容器左键 ghost 槽 → 录介质（右键清除与物品 ghost 仍走 GLTagEditor）。
-        // 2026-11-28：改用 Scrolled 版本——与物品路径同口径加滚动偏移，
-        // 否则滚到第 2 页后介质会全写进第 1 页（症状：除前 24 格外标记不显示在对应格子）。
-        // 2026-11-28 介质门禁：只有本管道支持流体/化学时才启用（物品管道不该能标流体）。
-        if (this.filterMode == 0
-                && (this.menu.supportsMedia(PipeTileEntity.MEDIA_FLUID)
-                    || this.menu.supportsMedia(PipeTileEntity.MEDIA_CHEMICAL))
-                && GhostContainerResolver.handleGhostSlotClickScrolled(mouseX, mouseY, button,
-                        this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
-                        this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GHOST_ROWS,
-                        this.menu.getFilterScroll())) {
+        // 问题2：手持流体/化学容器点 ghost 槽 → 录介质。
+        // 2026-11-28：改用 Scrolled + Toggle 版本——与物品路径同口径加滚动偏移，
+        // 且「已标记则清除」对所有介质统一生效（否则手持流体罐左键只能覆盖、删不掉）。
+        // 介质门禁在 Menu 层（不支持的类型写入失败），此处不重复判断。
+        if (this.filterMode == 0 && GhostContainerResolver.handleGhostSlotClickScrolled(mouseX, mouseY, button,
+                this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
+                new GhostContainerResolver.ToggleSink() {
+                    @Override
+                    public boolean hasGhost(int realIndex) {
+                        return PipeScreen.this.menu.hasGhost(realIndex);
+                    }
+
+                    @Override
+                    public void clearGhost(int realIndex) {
+                        PipeScreen.this.menu.setGhostItem(realIndex, net.minecraft.world.item.ItemStack.EMPTY);
+                    }
+                },
+                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GHOST_ROWS,
+                this.menu.getFilterScroll())) {
             return true;
         }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的主录入通道）。
         // 2026-11-28：改用 Scrolled 版本——命中局部索引会加滚动偏移换算成真实数据索引。
-        // 2026-11-28 介质门禁：只有物品管道才允许标物品；但**右键清除必须保留**，
-        // 否则流体/化学管道上右键删不掉已有 ghost。
-        if (this.filterMode == 0
-                && (button == 1 || this.menu.supportsMedia(PipeTileEntity.MEDIA_ITEM))
-                && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
-                        this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), FILTER_Y,
-                        GLTagEditor.GHOST_COLS, GHOST_ROWS, this.menu.getFilterScroll())) {
+        // 2026-11-28 交互简化为 toggle：有标记→清除、无标记→写入手持物，不分左右键。
+        // 介质门禁放在 Menu.setGhostItem 里（清除豁免），此处不必再判——
+        // 不支持的介质会写入失败，但 toggle 的「清除」分支照常生效。
+        if (this.filterMode == 0 && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
+                this.leftPos, this.topPos,
+                new GLTagEditor.GhostSink() {
+                    @Override
+                    public void setGhostItem(int index, net.minecraft.world.item.ItemStack stack) {
+                        PipeScreen.this.menu.setGhostItem(index, stack);
+                    }
+
+                    @Override
+                    public boolean hasGhost(int index) {
+                        return PipeScreen.this.menu.hasGhost(index);
+                    }
+                },
+                this.menu.getCarried(), FILTER_Y,
+                GLTagEditor.GHOST_COLS, GHOST_ROWS, this.menu.getFilterScroll())) {
             return true;
         }
         // P-10：tag 列表点击（左键编辑 / 右键删除）——先于 super 吞事件，防槽位误触。

@@ -254,6 +254,25 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
         return (index >= 0 && index < SLOT_COUNT) ? current.ghosts[index] : null;
     }
 
+    /**
+     * 指定格子是否已有标记（2026-11-28，供 GUI toggle 交互用）。
+     *
+     * <p>三种介质都算「有标记」：物品/流体判空，化学栈非 null 即可。</p>
+     */
+    public boolean hasGhost(int index) {
+        Object g = getGhost(index);
+        if (g == null) {
+            return false;
+        }
+        if (g instanceof net.minecraft.world.item.ItemStack stack) {
+            return !stack.isEmpty();
+        }
+        if (g instanceof net.neoforged.neoforge.fluids.FluidStack fluid) {
+            return !fluid.isEmpty();
+        }
+        return true;
+    }
+
     // ---- Setters（方向/类型 = 存旧载新；其余写当前视图）----
 
     public void setDirection(int d) {

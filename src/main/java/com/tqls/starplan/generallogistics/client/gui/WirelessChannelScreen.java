@@ -316,10 +316,23 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
             return true;
         }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的录入通道）。
+        // 2026-11-28 交互简化为 toggle：有标记→清除、无标记→写入手持物，不分左右键。
         if (this.menu.getFilterMode() == 0 && !this.showFaces
-                && GLTagEditor.handleGhostSlotClick(mouseX, mouseY, button, this.leftPos, this.topPos,
-                this.menu::setGhostItem, this.menu.getCarried(), FILTER_Y,
-                GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS)) {
+                && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
+                this.leftPos, this.topPos,
+                new GLTagEditor.GhostSink() {
+                    @Override
+                    public void setGhostItem(int index, net.minecraft.world.item.ItemStack stack) {
+                        WirelessChannelScreen.this.menu.setGhostItem(index, stack);
+                    }
+
+                    @Override
+                    public boolean hasGhost(int index) {
+                        return WirelessChannelScreen.this.menu.hasGhost(index);
+                    }
+                },
+                this.menu.getCarried(), FILTER_Y,
+                GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS, 0)) {
             return true;
         }
         // 标签模式：点击已有 tag 编辑（左键）/ 删除（右键）。

@@ -293,24 +293,45 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
             switchTab(tabIdOf(tab));
             return true;
         }
-        // 问题2：手持流体/化学容器左键 ghost 槽 → 录介质（流体页走 setGhostFluid、
-        // 气体页走 setGhostChem；右键清除与物品 ghost 仍走 GLTagEditor）。
-        if (this.filterMode == 0 && GhostContainerResolver.handleGhostSlotClick(mouseX, mouseY, button,
+        // 问题2：手持流体/化学容器点 ghost 槽 → 录介质（流体页走 setGhostFluid、气体页走 setGhostChem）。
+        // 三介质页共享同一批过滤槽，容器探测按手持物自动分流（流体→FluidStack，气体→ChemicalStack）。
+        // 2026-11-28：加 ToggleSink——已标记则任意键清除（与物品路径语义一致）。
+        // 介质页门禁在 Menu 层（type != 对应页时写入失败），此处不重复判断。
+        if (this.filterMode == 0 && GhostContainerResolver.handleGhostSlotClickScrolled(mouseX, mouseY, button,
                 this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
-                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS)) {
-            return true;
-        }
-        // 问题2：手持流体/化学容器左键 ghost 槽 → 录介质（右键清除与物品 ghost 仍走 GLTagEditor）。
-        // 三介质页共享同一过滤槽，容器探测按介质自动分流（流体→FluidStack，气体→ChemicalStack）。
-        if (this.filterMode == 0 && GhostContainerResolver.handleGhostSlotClick(mouseX, mouseY, button,
-                this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
-                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS)) {
+                new GhostContainerResolver.ToggleSink() {
+                    @Override
+                    public boolean hasGhost(int realIndex) {
+                        return UniversalPipeScreen.this.menu.hasGhost(realIndex);
+                    }
+
+                    @Override
+                    public void clearGhost(int realIndex) {
+                        UniversalPipeScreen.this.menu.setGhostItem(realIndex,
+                                net.minecraft.world.item.ItemStack.EMPTY);
+                    }
+                },
+                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS, 0)) {
             return true;
         }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的主录入通道）。
-        if (this.filterMode == 0 && GLTagEditor.handleGhostSlotClick(mouseX, mouseY, button,
-                this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), FILTER_Y,
-                GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS)) {
+        // 2026-11-28 交互简化为 toggle：有标记→清除、无标记→写入手持物，不分左右键。
+        // 介质页门禁同样在 Menu 层（清除恒允许），此处不重复判断。
+        if (this.filterMode == 0 && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
+                this.leftPos, this.topPos,
+                new GLTagEditor.GhostSink() {
+                    @Override
+                    public void setGhostItem(int index, net.minecraft.world.item.ItemStack stack) {
+                        UniversalPipeScreen.this.menu.setGhostItem(index, stack);
+                    }
+
+                    @Override
+                    public boolean hasGhost(int index) {
+                        return UniversalPipeScreen.this.menu.hasGhost(index);
+                    }
+                },
+                this.menu.getCarried(), FILTER_Y,
+                GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS, 0)) {
             return true;
         }
         // P-10：tag 列表点击（左键编辑 / 右键删除）——先于 super 吞事件，防槽位误触。

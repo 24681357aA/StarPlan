@@ -243,26 +243,49 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
     public void setIgnoreNbt(boolean i) { ignoreNbt = i; }
     public void setIgnoreDurability(boolean i) { ignoreDurability = i; }
 
-    /** JEI ghost 录入口（物品页）：写容器槽 + 同步 config 的 Filters.0 ghost 列表。 */
+    /**
+     * 物品 ghost 录入口（物品页）：写容器槽 + 同步 config 的 Filters.0 ghost 列表。
+     *
+     * <p>2026-11-28 页门禁：只有当前停在物品页（{@code type == TYPE_ITEM}）时才允许写入。
+     * 通用管道三介质共用同一批可视槽，若不按页拦截，在物品页拿流体罐也能标进去——
+     * 而该标记会被写进 {@code Filters.0}（物品页），服务端匹配物品时用不上，纯死数据。
+     * 清除（空栈）恒允许，否则跨页残留删不掉。</p>
+     */
     public void setGhostItem(int index, ItemStack stack) {
         if (index < 0 || index >= SLOT_COUNT) {
             return;
         }
-        ItemStack copy = stack.copyWithCount(1);
+        boolean clearing = stack == null || stack.isEmpty();
+        if (!clearing && this.type != TYPE_ITEM) {
+            return;
+        }
+        ItemStack copy = clearing ? ItemStack.EMPTY : stack.copyWithCount(1);
         this.ghosts[index] = copy;
         filter.setItem(index, copy);
-        // 同步到 config 的物品页 ghost 列表，保证切页/关窗时不丢
-        storeCurrentTo(this.config, TYPE_ITEM);
+        // 2026-11-28：同步到 config 时用**当前页**而不是固定 TYPE_ITEM——
+        // 清除操作可能在流体/气体页触发（toggle 统一走 setGhostItem），
+        // 固定写 TYPE_ITEM 会把当前页数据存错位置，且原页旧 ghost 残留。
+        storeCurrentTo(this.config, this.type);
     }
 
-    /** JEI 流体 ghost 录入口（流体页）：写真相源 + 同步 config 流体页 ghost 列表。 */
+    /**
+     * 流体 ghost 录入口（流体页）：写真相源 + 同步 config 流体页 ghost 列表。
+     *
+     * <p>2026-11-28 页门禁：只有当前停在流体页时才允许写入（见 {@link #setGhostItem}）。
+     * 空流体栈（清除）恒允许。</p>
+     */
     public void setGhostFluid(int index, net.neoforged.neoforge.fluids.FluidStack fluid) {
         if (index < 0 || index >= SLOT_COUNT) {
             return;
         }
-        this.ghosts[index] = fluid.copy();
+        boolean clearing = fluid == null || fluid.isEmpty();
+        if (!clearing && this.type != TYPE_FLUID) {
+            return;
+        }
+        this.ghosts[index] = clearing ? null : fluid.copy();
         filter.setItem(index, ItemStack.EMPTY);
-        storeCurrentTo(this.config, TYPE_FLUID);
+        // 按当前页同步（清除可能在任意页触发，见 setGhostItem 注释）。
+        storeCurrentTo(this.config, this.type);
     }
 
     /**
@@ -270,19 +293,55 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
      * {@code chemicalStack} 以 Object 承载 Mek ChemicalStack（软依赖隔离，本类与
      * client 屏均不 import mekanism 类型）；真相源写入后同步 config 气体页 ghost 列表，
      * 保证切页/关窗不丢。
+     *
+     * <p>2026-11-28 页门禁：只有当前停在气体页时才允许写入（见 {@link #setGhostItem}）。
+     * null（清除）恒允许。</p>
      */
     public void setGhostChem(int index, Object chemicalStack) {
         if (index < 0 || index >= SLOT_COUNT) {
             return;
         }
+        if (chemicalStack != null && this.type != TYPE_GAS) {
+            return;
+        }
         this.ghosts[index] = chemicalStack;
         filter.setItem(index, ItemStack.EMPTY);
-        storeCurrentTo(this.config, TYPE_GAS);
+        // 按当前页同步（清除可能在任意页触发，见 setGhostItem 注释）。
+        storeCurrentTo(this.config, this.type);
     }
 
     /** ghost 读取（渲染自绘用：fluid/chem 无 ItemStack 镜像，Screen 需要真相源）。 */
     public Object getGhost(int index) {
         return (index >= 0 && index < SLOT_COUNT) ? ghosts[index] : null;
+    }
+
+    /**
+     * 指定格子是否已有标记（2026-11-28，供 GUI toggle 交互用）。
+     *
+     * <p>三种介质都算「有标记」：物品/流体判空，化学栈非 null 即可。</p>
+     */
+    public boolean hasGhost(int index) {
+        Object g = getGhost(index);
+        if (g == null) {
+            return false;
+        }
+        if (g instanceof ItemStack stack) {
+            return !stack.isEmpty();
+        }
+        if (g instanceof net.neoforged.neoforge.fluids.FluidStack fluid) {
+            return !fluid.isEmpty();
+        }
+        return true;
+    }
+
+    /**
+     * 当前介质页（{@link #TYPE_ITEM} / {@link #TYPE_FLUID} / {@link #TYPE_GAS}）。
+     *
+     * <p>命名注意：不能叫 {@code getType()}——那会与 {@code AbstractContainerMenu.getType()}
+     * （返回 {@code MenuType<?>}）冲突。</p>
+     */
+    public int getMediaType() {
+        return this.type;
     }
 
     /**

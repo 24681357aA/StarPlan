@@ -294,6 +294,28 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
         return (index >= 0 && index < SLOT_COUNT) ? ghosts[index] : null;
     }
 
+    /**
+     * 指定格子是否已有标记（2026-11-28）。
+     *
+     * <p>供 GUI 的 toggle 交互使用：有标记则点击清除、无标记则写入。
+     * 三种介质都算「有标记」——物品/流体/化学分别由不同类型承载，
+     * 只判空不够（流体和化学都不是 {@code ItemStack}）。</p>
+     */
+    public boolean hasGhost(int index) {
+        Object g = getGhost(index);
+        if (g == null) {
+            return false;
+        }
+        if (g instanceof ItemStack stack) {
+            return !stack.isEmpty();
+        }
+        if (g instanceof net.neoforged.neoforge.fluids.FluidStack fluid) {
+            return !fluid.isEmpty();
+        }
+        // 化学栈（Mek ChemicalStack，软依赖隔离）：非 null 即视为已标记。
+        return true;
+    }
+
     private void loadTags(CompoundTag filterTag) {
         tags.loadFrom(filterTag);
     }

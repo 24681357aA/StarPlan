@@ -244,6 +244,17 @@ public final class GLTagEditor {
 
     public interface GhostSink {
         void setGhostItem(int index, net.minecraft.world.item.ItemStack stack);
+
+        /**
+         * 查询指定格子是否已有标记（2026-11-28）。
+         *
+         * <p>用于「已标记的格子，任何键都清除」的交互：有内容时点击即清空，
+         * 无内容时才按当前手持物写入。默认返回 false（视为空），
+         * 这样未实现本方法的旧 sink 行为不变（左键写入/右键清除）。</p>
+         */
+        default boolean hasGhost(int index) {
+            return false;
+        }
     }
 
     public static boolean handleGhostSlotClick(double mouseX, double mouseY, int button,
@@ -292,6 +303,14 @@ public final class GLTagEditor {
      * <p>与上面的区别：命中的局部索引会加上 {@code scrollOffset * cols} 再写入，
      * 用于 128 格窗口滚动场景。{@code GhostSink} 收到的永远是<b>真实数据索引</b>。</p>
      *
+     * <p><b>2026-11-28 交互简化为 toggle</b>：不分左右键——
+     * <ul>
+     *   <li>格子里<b>已有</b>标记 → 清除</li>
+     *   <li>格子里<b>没有</b>标记 → 写入手持物</li>
+     * </ul>
+     * 理由：原来左键写入/右键清除，想删一个标记得先确认没拿着东西、还要记着用右键，
+     * 一个标记操作没必要这么繁琐；且左右键语义在本屏没有冲突（无原版槽位交互）。</p>
+     *
      * @param scrollOffset 当前滚动偏移（首行索引），局部索引 + scrollOffset*cols = 真实索引
      */
     public static boolean handleGhostSlotClickScrolled(double mouseX, double mouseY, int button,
@@ -304,14 +323,12 @@ public final class GLTagEditor {
             return false;
         }
         int real = scrollOffset * cols + local;
-        if (button == 0) {
-            sink.setGhostItem(real, carried == null ? net.minecraft.world.item.ItemStack.EMPTY : carried);
-            return true;
-        }
-        if (button == 1) {
+        // toggle：有标记 → 清除（任意键）；无标记 → 写入手持物（任意键）。
+        if (sink.hasGhost(real)) {
             sink.setGhostItem(real, net.minecraft.world.item.ItemStack.EMPTY);
             return true;
         }
-        return false;
+        sink.setGhostItem(real, carried == null ? net.minecraft.world.item.ItemStack.EMPTY : carried);
+        return true;
     }
 }
