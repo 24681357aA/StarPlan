@@ -4,8 +4,11 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
 /**
- * GL GUI AE2 风格色板（设计方案 v3 §3，AE2 贴图像素实测值，与 datagen
- * GLGuiTextureProvider 的浅灰紫常量同源——改色必须两处同步）。
+ * GL GUI AE2 风格色板（设计方案 v3 §3，AE2 贴图像素实测值）。
+ *
+ * <p><b>与贴图的关系</b>（2026-11-28）：GUI 背景 PNG 由作者手绘，本类色板供
+ * <b>代码自绘元素</b>（盖板 fill、行条目、状态点、滚动条轨道等）使用。
+ * 手绘 PNG 与代码自绘用同一套色值时，改色需同时调整 PNG 与本类——两处必须保持一致。</p>
  *
  * <p>约定：常量为 24 位 RGB（{@code 0xRRGGBB}，可直接喂 drawString 系）；
  * 传给 {@code GuiGraphics.fill} / {@code renderOutline} 等 ARGB API 时按

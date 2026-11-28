@@ -17,14 +17,17 @@ import org.slf4j.LoggerFactory;
  *   <li>{@link GLRecipeProvider}：12 条配方（步骤 2.3）；</li>
  *   <li>{@link GLBlockTagsProvider}：mineable/pickaxe×8（步骤 2.4，合并 ecoextra 现有
  *       32 条防覆盖）；</li>
- *   <li>{@link GLItemTagsProvider}：{@code c:} wrench tag×2（步骤 2.5，X21）；</li>
- *   <li>{@link GLGuiTextureProvider}：5 张 GUI png 256×360（步骤 2.7，X20；router.png
- *       已于 2026-10-25 GUI 贴图修复入列第 5 张；写 src/main/resources，见该类注释）。</li>
+ *   <li>{@link GLItemTagsProvider}：{@code c:} wrench tag×2（步骤 2.5，X21）。</li>
  * </ul>
+ *
+ * <p><b>GUI 贴图不在 datagen 范围</b>（2026-11-28 移除 {@code GLGuiTextureProvider}）：
+ * {@code assets/starplan/textures/gui/*.png} 由作者手绘直接提交，代码不再生成或兜底。
+ * 原生成器是沙箱写不了二进制时的权宜之计，副作用是美术被 Java 代码绑死、
+ * 且「文件已存在则跳过」的规则会让手绘图与生成逻辑形成两套真相源。</p>
  *
  * <p><b>挂点</b>：{@link StarPlan} 构造器内 {@code GLDataGen.init(modEventBus)}（GatherDataEvent
  * 是 mod-bus 事件，挂 mod 总线；runData 走 build.gradle 既有 data run 配置，数据输出
- * {@code src/generated/resources}；GUI 贴图 provider 例外写 main 树，理由见其类注释）。</p>
+ * {@code src/generated/resources}）。</p>
  */
 public final class GLDataGen {
     public static final Logger LOG = LoggerFactory.getLogger("GLDataGen");
@@ -54,19 +57,8 @@ public final class GLDataGen {
         event.addProvider(recipes);
         event.addProvider(blockTags);
         event.addProvider(itemTags);
-        event.addProvider(new GLGuiTextureProvider(resolveMainGuiTextureDir(output)));
-    }
-
-    /**
-     * GUI 贴图目标：{@code <项目根>/src/main/resources/assets/starplan/textures/gui}。
-     * 项目根从 PackOutput 反推（build.gradle 的 data run 用
-     * {@code --output <abs>/src/generated/resources} 启动，PackOutput 根即该绝对路径），
-     * 不依赖进程 CWD（ModDevGradle run 工作目录可能是 run/ 而非项目根）：
-     * {@code <root>/data} 的三层父级 = {@code src/generated} → {@code src} → 项目根。
-     */
-    private static java.nio.file.Path resolveMainGuiTextureDir(net.minecraft.data.PackOutput output) {
-        var generatedRoot = output.getOutputFolder(net.minecraft.data.PackOutput.Target.DATA_PACK).getParent();
-        var projectRoot = generatedRoot.getParent().getParent().getParent();
-        return projectRoot.resolve(java.nio.file.Path.of("src", "main", "resources", "assets", "starplan", "textures", "gui"));
+        // 2026-11-28：GUI 贴图改由作者手绘 PNG（assets/starplan/textures/gui/）直接提供，
+        // 已移除程序化生成器 GLGuiTextureProvider —— 美术资产不再由代码兜底，
+        // 与 AE2 的实践一致（AE2 全项目零处用 BufferedImage 生成 GUI 贴图）。
     }
 }

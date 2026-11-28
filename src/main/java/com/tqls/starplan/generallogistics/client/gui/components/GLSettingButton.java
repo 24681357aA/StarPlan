@@ -35,10 +35,8 @@ import java.util.Map;
  */
 @OnlyIn(Dist.CLIENT)
 public class GLSettingButton extends Button {
-    /** 图标 sprite 集（datagen GLGuiTextureProvider 程序化生成，16×16 格 × 352 宽，
-     *  22 枚；一期 13 枚 + 二期新增 13..18 + 三期新增 19..21：加号/绑定面收起/展开）。 */
-    public static final ResourceLocation ICONS =
-            ResourceLocation.fromNamespaceAndPath(StarPlan.MODID, "textures/gui/icons.png");
+    /** 图标 sprite 尺寸（16×16 格）。2026-11-28：图标改由 {@code btn/<name>.png} 独立贴图提供，
+     *  已移除对已废弃 {@code icons.png} 合图的 {@code ICONS} 常量引用。 */
     public static final int SIZE = 18;
     public static final int ICON_SIZE = 16;
     public static final int TEX_W = 352;
