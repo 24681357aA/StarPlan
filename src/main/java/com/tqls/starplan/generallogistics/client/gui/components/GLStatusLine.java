@@ -28,9 +28,19 @@ public final class GLStatusLine implements Renderable {
     private boolean visible = true;
     /** 是否绘制底色（2026-11-28 默认 false：贴图已手绘深带，代码不再叠画）。 */
     private boolean background = false;
+    /**
+     * 文字垂直微调（px，正=下移）。各屏深带高度/视觉重心不同，需要像素级对齐时用
+     * {@link #setTextOffsetY(int)} 单独调，不改公共居中算法。
+     */
+    private int textOffsetY = 0;
 
     public void setBackground(boolean draw) {
         this.background = draw;
+    }
+
+    /** 文字垂直微调（px，正=下移，负=上移）。 */
+    public void setTextOffsetY(int offsetY) {
+        this.textOffsetY = offsetY;
     }
 
     /** @param x/y GUI 本地坐标。 */
@@ -73,8 +83,8 @@ public final class GLStatusLine implements Renderable {
         // 2026-11-23：状态行前置图标（icons.png sprite）已移除——文字已含「介质·连接·模式」
         // 全部信息，图标冗余；且 icons.png 已废弃（残留会读出品红）。只保留文字。
         int textX = this.x + 3;
-        // 文字垂直居中：字体高 9，行高 height → 偏移 (height-9)/2。
-        int textY = this.y + Math.max(1, (this.height - 9) / 2);
+        // 文字垂直居中：字体高 9，行高 height → 偏移 (height-9)/2，再叠加屏级微调。
+        int textY = this.y + Math.max(1, (this.height - 9) / 2) + this.textOffsetY;
         gg.drawString(net.minecraft.client.Minecraft.getInstance().font, this.text, textX,
                 textY, 0xFF000000 | GLGuiColors.HIGHLIGHT, false);
     }

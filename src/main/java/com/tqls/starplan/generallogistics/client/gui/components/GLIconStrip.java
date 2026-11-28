@@ -32,6 +32,11 @@ public final class GLIconStrip implements Renderable {
     private int nextSlot;
     /** 是否绘制深带底色（2026-11-28 默认 false：贴图自带背景，代码不再叠画）。 */
     private boolean background = false;
+    /**
+     * 按钮垂直微调（px，正=下移）。各屏留白区高度不同，需要像素级对齐时单独调，
+     * 不影响 {@link #addButton} 的水平排位逻辑。
+     */
+    private int buttonOffsetY = 0;
 
     /** @param x/y GUI 本地坐标（topPos 之后的常量，勿传绝对屏坐标）。 */
     public GLIconStrip(int x, int y, int width) {
@@ -45,9 +50,18 @@ public final class GLIconStrip implements Renderable {
         this.background = draw;
     }
 
+    /** 按钮垂直微调（px，正=下移，负=上移）。须在 {@link #addButton} 之前调用才生效。 */
+    public void setButtonOffsetY(int offsetY) {
+        this.buttonOffsetY = offsetY;
+        // 已添加的按钮同步位移，支持运行期调整。
+        for (GLSettingButton b : this.buttons) {
+            b.setY(this.y + 1 + this.buttonOffsetY);
+        }
+    }
+
     /** 条尾追加一枚设置按钮并自动排位；返回原按钮便于链式 addRenderableWidget。 */
     public GLSettingButton addButton(GLSettingButton button) {
-        button.setPosition(this.x + 2 + this.nextSlot * 20, this.y + 1);
+        button.setPosition(this.x + 2 + this.nextSlot * 20, this.y + 1 + this.buttonOffsetY);
         this.buttons.add(button);
         this.nextSlot++;
         return button;

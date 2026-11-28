@@ -35,11 +35,12 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
      * 2026-11-28 新版贴图实测：槽位 16×16 @(8,18) 起、列距 18、行距 18。
      * 注意：贴图预留了 8×3 槽位格，但本菜单只挂 16 格（8×2）——第 3 行是贴图留白，
      * 供将来扩容；当前不挂槽，视觉上空着。
+     * 用户实测槽位视觉偏下 1px → 17。
      */
-    public static final int FILTER_Y = 18;
-    /** 玩家背包首行 / hotbar y（2026-11-28 pipe.png 176×208 实测：125/143/161 + 183）。 */
-    public static final int PLAYER_INV_Y = 125;
-    public static final int HOTBAR_Y = 183;
+    public static final int FILTER_Y = 17;
+    /** 玩家背包首行 / hotbar y（2026-11-28 pipe.png 176×208 实测：125/143/161 + 183，各上移 1px 对齐）。 */
+    public static final int PLAYER_INV_Y = 124;
+    public static final int HOTBAR_Y = 182;
     public static final MenuType<PipeMenu> TYPE = IMenuTypeExtension.create(PipeMenu::new);
 
     private final BlockPos pos;

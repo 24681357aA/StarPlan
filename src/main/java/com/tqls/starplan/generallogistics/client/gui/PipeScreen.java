@@ -50,7 +50,7 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
      * 新版 pipe.png 实测：过滤槽 8列×3行，槽 16×16 @(8,18) 起、列距 18、行距 18；
      * 右侧滚动条轨道 x=160..163 (4px 宽) y=16..69；状态行深带 y=74..86。
      */
-    private static final int FILTER_Y = PipeMenu.FILTER_Y;      // 18
+    private static final int FILTER_Y = PipeMenu.FILTER_Y;      // 17
     private static final int STATUS_Y = 74;                     // 状态行深带（原 55）
     private static final int STRIP_Y = 90;                      // 图标条（原 74）
     private static final int STRIP_W = 152;                     // 与过滤槽总宽一致（8..149 + 余量）
@@ -119,8 +119,8 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
 
         registerAppearances();
         // 2026-11-28 新布局：图标条放进空白区 y=88..122（高 35）。
-        // 按钮垂直位置：原 +8 偏下，按用户反馈上移 4px → +4。
-        this.iconStrip = new GLIconStrip(this.leftPos + 8, this.topPos + BLANK_Y + 4, STRIP_W);
+        // 按钮垂直位置：原 +8 偏下 → 用户两次反馈后定为 +3（累计上移 5px）。
+        this.iconStrip = new GLIconStrip(this.leftPos + 8, this.topPos + BLANK_Y + 3, STRIP_W);
         this.filterModeBtn = this.addRenderableWidget(this.iconStrip.addButton(
                 new GLSettingButton(SETTING_FILTER_MODE, this.filterMode, new int[]{0, 1},
                         b -> {
@@ -155,7 +155,9 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
                         })));
 
         // 状态行：对齐 pipe.png 深带 y=74..86（x=8..167 宽 160，高 13）。
+        // 文字 +1px 微调（用户实测偏上 1px）。
         this.statusLine = new GLStatusLine(this.leftPos + 8, this.topPos + STATUS_Y, 160, 13);
+        this.statusLine.setTextOffsetY(1);
         updateStatusLine();
         syncPipeMode();
     }
