@@ -103,7 +103,14 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
                 @Override
                 public boolean mayPickup(@NotNull Player player) { return false; }
                 @Override
-                public boolean isActive() { return !WirelessChannelMenu.this.facesPageActive; }
+                public boolean isActive() {
+                    // 两个条件都必须满足才显示 16 格（2026-11-28）：
+                    // ① filterMode == 0 —— 列表过滤模式（标签模式下这 16 格无意义）；
+                    // ② !facesPageActive —— 不在面列表页（面列表与这 16 格共用 y=16 区域）。
+                    // 此前误把 ① 整个替换成 ②，导致标签模式下面板格子重新露出来。
+                    return WirelessChannelMenu.this.filterMode == 0
+                            && !WirelessChannelMenu.this.facesPageActive;
+                }
             });
         }
         
@@ -222,7 +229,38 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
     public SimpleContainer getFilter() { return filter; }
     
     // Setters
-    public void setType(int t) { type = t; }
+    /**
+     * 切换介质页（0=物品 / 1=流体 / 2=化学）（2026-11-28 修复）。
+     *
+     * <p><b>为什么必须重载过滤器</b>：payload 里的 {@code Filters} 是三个下标的完整集合，
+     * 但 Menu 构造时只按当时的 {@code type} 装载了一个。此前 setType 只改字段不重载，
+     * 导致切到流体/气体页后界面上显示/编辑的仍是物品页的 tags 与 ghost——用户看到的就是
+     * 「标签过滤不显示过滤了哪些标签」。</p>
+     */
+    public void setType(int t) {
+        int nt = Math.max(0, Math.min(2, t));
+        if (nt == this.type) {
+            return;
+        }
+        this.type = nt;
+        // 从 payload 里取出该介质的过滤器并重载 tags/ghosts/四开关。
+        CompoundTag f = this.config.getCompound("Filters").getCompound(String.valueOf(nt));
+        if (!f.isEmpty()) {
+            this.filterMode = Math.max(0, Math.min(1, f.getInt("FilterMode")));
+            this.blacklist = !f.contains("Blacklist") || f.getBoolean("Blacklist");
+            this.ignoreNbt = !f.contains("IgnoreNbt") || f.getBoolean("IgnoreNbt");
+            this.ignoreDurability = !f.contains("IgnoreDurability") || f.getBoolean("IgnoreDurability");
+            loadTags(f);
+            loadGhosts(f);
+        } else {
+            // 该介质页从未配置过：清空界面状态，避免残留上一页的 tags/ghosts。
+            this.tags.clear();
+            java.util.Arrays.fill(this.ghosts, null);
+            for (int i = 0; i < SLOT_COUNT; i++) {
+                this.filter.setItem(i, ItemStack.EMPTY);
+            }
+        }
+    }
     public void setTransferMode(int m) { transferMode = m; }
     public void setFilterMode(int m) { filterMode = m; }
     public void setBlacklist(boolean b) { blacklist = b; }

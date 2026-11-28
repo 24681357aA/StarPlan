@@ -453,14 +453,9 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                 gg.drawString(this.font, shown,
                         20, FILTER_Y + i * FACE_ROW_H + 2, TEXT_MAIN, false);
             }
-            // 滚动位置提示：总数 > 可见行数时在末行下方显示「第 x-y / 共 n 条」。
-            int total = rows.size();
-            if (total > FACE_MAX_ROWS) {
-                gg.drawString(this.font,
-                        Component.translatable("gui.general_logistics.faces.scroll_pos",
-                                offset + 1, Math.min(offset + FACE_MAX_ROWS, total), total),
-                        20, FILTER_Y + FACE_MAX_ROWS * FACE_ROW_H + 2, GLGuiColors.TEXT_SECONDARY, false);
-            } else if (total == 0) {
+            // 2026-11-28：去掉「1-3 / 共 67 条」位置提示——滚动条滑块本身已表达位置与比例，
+            // 该行既占空间又冗余（用户明确要求移除）。只在「一条面都没有」时保留空态提示。
+            if (rows.isEmpty()) {
                 gg.drawString(this.font,
                         Component.translatable("gui.general_logistics.faces_empty"),
                         20, FILTER_Y + 2, GLGuiColors.TEXT_SECONDARY, false);
