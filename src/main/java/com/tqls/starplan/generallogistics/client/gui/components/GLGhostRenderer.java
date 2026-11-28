@@ -79,8 +79,23 @@ public final class GLGhostRenderer {
      */
     public static void drawGrid(GuiGraphics gg, java.util.function.IntFunction<Object> ghostAt,
                                 int leftPos, int topPos, int ghostY, int cols, int rows) {
+        drawGridScrolled(gg, ghostAt, leftPos, topPos, ghostY, cols, rows, 0);
+    }
+
+    /**
+     * 带滚动偏移的 ghost 网格绘制（2026-11-28）。
+     *
+     * <p>可视 24 格对应数据区 {@code [scrollOffset*cols, (scrollOffset+rows)*cols)}，
+     * 所以取数据时索引要加偏移——否则滚动后画出来的还是第 1 页的 ghost。</p>
+     *
+     * @param scrollOffset 当前滚动偏移（首行索引）
+     */
+    public static void drawGridScrolled(GuiGraphics gg, java.util.function.IntFunction<Object> ghostAt,
+                                        int leftPos, int topPos, int ghostY, int cols, int rows,
+                                        int scrollOffset) {
+        int base = scrollOffset * cols;
         for (int i = 0; i < cols * rows; i++) {
-            Object ghost = ghostAt.apply(i);
+            Object ghost = ghostAt.apply(base + i);
             if (ghost == null) {
                 continue;
             }

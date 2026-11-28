@@ -24,21 +24,26 @@ public final class GLTagEditor {
     /**
      * 行条目几何（2026-11-28 按 pipe_tag.png 实测重设）。
      *
-     * <p>贴图素材区（x=176..479）实测：普通行底 (180,23,152,17)、选中行底 (180,44,152,17)、
-     * 图标行 (180,4) 起 4 枚（宽 7/7/9/9，高 15）。相对面板原点换算后：
-     * 行 x=4（180-176）、首行 y=23、行宽 152、行高 17、行间间隙 4（23+17=40，下一行 44 起）。</p>
+     * <p>背景实测：pipe_tag.png 左侧面板的列表深色区是 <b>y=18..68（高 51）</b>，
+     * 且 <b>3 行 × 17 = 51 正好填满</b> —— 所以行间无间隙，行步进 = 行高 = 17。
+     * 首行 y=18（贴图深色区上沿）。</p>
+     *
+     * <p>素材区（x=180 起）的两条行底 y=23..39 / 44..60 只是素材摆放位置（留了 4px 间隔
+     * 便于辨识），<b>不代表实际行间距</b>。实际渲染时按 ROW_STEP=17 紧密排列。</p>
      */
     public static final int LIST_X = 4;
-    /** 首行 y（贴图行底上沿 23）。 */
-    public static final int LIST_Y = 23;
+    /** 首行 y（贴图深色列表区上沿 18）。 */
+    public static final int LIST_Y = 18;
     /** 行底宽度（贴图 152，覆盖面板可用区 4..156）。 */
     public static final int LIST_W = 152;
     /** 行高（贴图 17，含顶/底各 1px 描边）。 */
     public static final int ROW_H = 17;
-    /** 行间距（贴图相邻行底 23→44，间隙 4）。行步进 = ROW_H + ROW_GAP = 21。 */
-    public static final int ROW_GAP = 4;
+    /** 行间距：0——3 行×17 正好填满深色区 18..68，无间隙。 */
+    public static final int ROW_GAP = 0;
     /** 行步进（渲染下一行时的 y 增量）。 */
-    public static final int ROW_STEP = ROW_H + ROW_GAP;
+    public static final int ROW_STEP = ROW_H + ROW_GAP;   // 17
+    /** 可见行数：深色区高 51 ÷ 行高 17 = 3 行。 */
+    public static final int VISIBLE_ROWS = 3;
 
     /**
      * 行底贴图（pipe_tag.png，2026-11-28）。该图 480×208：左 176 是面板本体，
@@ -268,12 +273,43 @@ public final class GLTagEditor {
         if (slot < 0) {
             return false;
         }
+        // 2026-11-28：slot 是「可视窗口内的局部索引」，需加上滚动偏移换算成真实数据索引。
+        // 不换算的话，滚到第 5 行时点第 1 行会写到索引 0（而不是 32）。
         if (button == 0) {
             sink.setGhostItem(slot, carried == null ? net.minecraft.world.item.ItemStack.EMPTY : carried);
             return true;
         }
         if (button == 1) {
             sink.setGhostItem(slot, net.minecraft.world.item.ItemStack.EMPTY);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * 带滚动偏移的 ghost 点击（2026-11-28）。
+     *
+     * <p>与上面的区别：命中的局部索引会加上 {@code scrollOffset * cols} 再写入，
+     * 用于 128 格窗口滚动场景。{@code GhostSink} 收到的永远是<b>真实数据索引</b>。</p>
+     *
+     * @param scrollOffset 当前滚动偏移（首行索引），局部索引 + scrollOffset*cols = 真实索引
+     */
+    public static boolean handleGhostSlotClickScrolled(double mouseX, double mouseY, int button,
+            int leftPos, int topPos,
+            GhostSink sink,
+            net.minecraft.world.item.ItemStack carried,
+            int ghostY, int cols, int rows, int scrollOffset) {
+        int local = ghostSlotAt(mouseX, mouseY, leftPos, topPos, ghostY, cols, rows);
+        if (local < 0) {
+            return false;
+        }
+        int real = scrollOffset * cols + local;
+        if (button == 0) {
+            sink.setGhostItem(real, carried == null ? net.minecraft.world.item.ItemStack.EMPTY : carried);
+            return true;
+        }
+        if (button == 1) {
+            sink.setGhostItem(real, net.minecraft.world.item.ItemStack.EMPTY);
             return true;
         }
         return false;

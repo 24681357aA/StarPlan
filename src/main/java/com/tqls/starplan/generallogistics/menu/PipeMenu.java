@@ -26,10 +26,22 @@ import org.jetbrains.annotations.NotNull;
  */
 public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan.generallogistics.menu.TagHost {
     /**
-     * 一期 GUI 重设计（AE2 风格，设计方案 v3 §5.1）：过滤槽 8×2=16（原 9×3=27）。
-     * 旧存档 Ghosts 数组按本值截断读入（{@link #loadGhosts}），协议格式不变。
+     * 过滤槽总数（2026-11-28：16 → 128）。
+     *
+     * <p>16 行 × 8 列 = 128 格，<b>全部固定挂载</b>，靠滚动查看——不做「填满自动加行」
+     * 的动态增减，因为动态改 {@code slots} 长度会让两端索引不一致（背包错位断连的成因）。
+     * 可视 3 行（{@link #VISIBLE_ROWS}），其余靠滚轮/滚动条。</p>
+     *
+     * <p>旧存档 Ghosts 数组按本值截断读入（{@link #loadGhosts}），协议格式不变；
+     * 旧档只有 16 个条目，后 112 个读为空。</p>
      */
-    public static final int SLOT_COUNT = 16;
+    public static final int SLOT_COUNT = 128;
+    /** 每行格数（与 pipe.png 的 8 列一致）。 */
+    public static final int COLS = 8;
+    /** 总行数 = SLOT_COUNT / COLS。 */
+    public static final int ROWS = SLOT_COUNT / COLS;
+    /** 可视行数（pipe.png 槽位区 y=18..68 高 51 ÷ 行距 18 ≈ 3 行）。 */
+    public static final int VISIBLE_ROWS = 3;
     /**
      * 过滤槽区顶 y（与 PipeScreen/pipe.png 三处同步）。
      * 2026-11-28 新版贴图实测：槽位 16×16 @(8,18) 起、列距 18、行距 18。
@@ -53,6 +65,14 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
     private boolean ignoreNbt;
     private boolean ignoreDurability;
     private int transferMode;
+    /**
+     * 过滤槽滚动偏移（首行索引，0..ROWS-VISIBLE_ROWS）（2026-11-28）。
+     *
+     * <p>纯客户端视图状态，但必须放在 Menu 里——因为 {@code Slot} 的 y 坐标由 Menu 持有，
+     * 滚动的本质是「重算各槽 y + 改 isActive」。服务端不需要它（服务端不看坐标），
+     * 但两端 Menu 是同一份代码，故保留字段，由客户端滚动时改。</p>
+     */
+    private int filterScroll;
     /** Tag 模式过滤串（最多 {@link PipeFilter#MAX_TAGS} 个），随整包往返服务端。 */
     private final com.tqls.starplan.generallogistics.menu.TagList tags = new com.tqls.starplan.generallogistics.menu.TagList();
     /**
@@ -85,9 +105,22 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
         }
         this.transferMode = clampTransferMode(config != null ? config.getInt(PipeConfigSchema.KEY_TRANSFER_MODE) : 0);
 
-        // Filter slots (8×2 = 16)：坐标与 PipeScreen 布局常量 / pipe.png 严格同步
-        for (int i = 0; i < SLOT_COUNT; i++) {
-            addSlot(new Slot(filter, i, 8 + i % 8 * 18, FILTER_Y + i / 8 * 18) {
+        // Filter slots（2026-11-28：128 格数据，只挂可视 3 行 = 24 个 Slot）
+        //
+        // 为什么不挂 128 个：MC 的 Slot.x/y 是 final，创建后坐标不可改，128 个槽会
+        // 全部堆在面板上（第 4 行起画到状态行/背包上）。所以采用「固定窗口」模型：
+        //   • 永远只挂 VISIBLE_ROWS*COLS = 24 个 Slot，坐标固定（3 行 8 列）
+        //   • 每个 Slot 的 getContainerSlot() 动态返回 filterScroll*COLS + 局部索引
+        //   • filterScroll 经 ContainerData 双端同步（否则两端看到的数据格不同，
+        //     点击会操作错误条目——这是必须同步的原因）
+        //   • slots 列表长度恒定 24+36=60，不动态增减 → 不会背包错位断连
+        for (int i = 0; i < VISIBLE_ROWS * COLS; i++) {
+            final int local = i;
+            addSlot(new Slot(filter, i, 8 + i % COLS * 18, FILTER_Y + i / COLS * 18) {
+                @Override
+                public int getContainerSlot() {
+                    return PipeMenu.this.filterScroll * COLS + local;
+                }
                 @Override
                 public boolean mayPlace(@NotNull ItemStack stack) { return false; }
                 @Override
@@ -112,6 +145,27 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
 
     private static int clamp(int v, int min, int max) {
         return Math.max(min, Math.min(max, v));
+    }
+
+    // ---- 过滤槽滚动（2026-11-28）----
+
+    /** 最大滚动偏移（首行索引上限）。 */
+    public static int maxFilterScroll() {
+        return Math.max(0, ROWS - VISIBLE_ROWS);
+    }
+
+    public int getFilterScroll() {
+        return this.filterScroll;
+    }
+
+    /**
+     * 设置滚动偏移。
+     *
+     * <p>只改字段——{@link Slot#getContainerSlot()} 每次取用都会读它，所以下一帧渲染
+     * 与点击就自动指向新窗口。不需要（也无法）改 Slot 坐标：{@code Slot.x/y} 是 final。</p>
+     */
+    public void setFilterScroll(int scroll) {
+        this.filterScroll = clamp(scroll, 0, maxFilterScroll());
     }
 
     /** 引擎只认 0/1/2（{@code PipeTransferHandler.TRANSFER_*}），包伪造越界值回退轮转。 */

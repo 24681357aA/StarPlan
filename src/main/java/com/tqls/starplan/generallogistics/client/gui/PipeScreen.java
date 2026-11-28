@@ -1,9 +1,11 @@
 package com.tqls.starplan.generallogistics.client.gui;
 import com.tqls.starplan.generallogistics.blocks.FluidPipeBlock;
 import com.tqls.starplan.generallogistics.blocks.GasPipeBlock;
+import com.tqls.starplan.StarPlanConfig;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGhostRenderer;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGuiColors;
 import com.tqls.starplan.generallogistics.client.gui.components.GLIconStrip;
+import com.tqls.starplan.generallogistics.client.gui.components.GLScrollbar;
 import com.tqls.starplan.generallogistics.client.gui.components.GLSettingButton;
 import com.tqls.starplan.generallogistics.client.gui.components.GLStatusLine;
 import com.tqls.starplan.generallogistics.menu.PipeMenu;
@@ -33,15 +35,48 @@ import net.neoforged.api.distmarker.OnlyIn;
  *       tag 列表占该区（4 行）、tagInput 置于隐藏的状态行区 y=57；GLTagEditor
  *       焦点防线（X30）与交互逻辑原样保留；</li>
  *   <li>传输模式按钮 validValues 仅 {0,1,2}：服务端 applyConfig 按
- *       {@code PipeConfigSchema.clampTransferMode} 钳 0..2（协议现状，硬约束不动），
+ *       {@coe PipeConfigSchema.clampTransferMode} 钳 0..2（协议现状，硬约束不动），
  *       UI 与服务端值域必须一致；icons.png 的槽缓存/灌满图标（9/12）为引擎扩展
- *       与二期屏预留；</li>
+ *       与二期屏预留；</ldi>
  *   <li>onClose 整包回传 {@link SyncFilterPacket} 时序不变（回传先于 closeContainer）。</li>
  * </ul>
  */
 @OnlyIn(Dist.CLIENT)
 public class PipeScreen extends FitContainerScreen<PipeMenu> {
-    private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/pipe.png");
+    /** 列表过滤模式贴图（槽位 8×2）。 */
+    private static final ResourceLocation TEXTURE =
+            ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/pipe.png");
+    /**
+     * 标签过滤模式贴图（2026-11-28 新增）。与 pipe.png 同尺寸 176×208，
+     * 但内容是标签列表版：左侧面板本体 + 右侧 x=180 起的行底/图标素材区。
+     * 切到标签模式时整张换图，而不是「pipe.png + 代码盖板」。
+     */
+    private static final ResourceLocation TEXTURE_TAG =
+            ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/pipe_tag.png");
+    /**
+     * 背景贴图 + 其真实纹理尺寸（2026-11-28）。
+     *
+     * <p><b>为什么必须按图返回尺寸</b>：{@code gg.blit} 的 {@code texWidth/texHeight}
+     * 用于把 u/v 归一化到纹理坐标。{@code pipe_tag.png} 是 480×208（右侧带素材区），
+     * 若仍按 176×208 传，采样宽度会被放大 480/176≈2.7 倍，右侧素材区就被画进面板里
+     * （截图现象：面板右半边出现行底块和图标）。</p>
+     */
+    private static final int TEX_TAG_W = 480;
+    private static final int TEX_TAG_H = 208;
+
+    private ResourceLocation backgroundTexture() {
+        return this.filterMode == 1 ? TEXTURE_TAG : TEXTURE;
+    }
+
+    /** 当前背景贴图的真实宽度（blit 的 texWidth）。 */
+    private int backgroundTexWidth() {
+        return this.filterMode == 1 ? TEX_TAG_W : GUI_WIDTH;
+    }
+
+    /** 当前背景贴图的真实高度（blit 的 texHeight）。 */
+    private int backgroundTexHeight() {
+        return this.filterMode == 1 ? TEX_TAG_H : GUI_HEIGHT;
+    }
     private static final int GUI_WIDTH = 176;
     /** 2026-11-28：pipe.png 已更新为 176×208（原 196）。尺寸必须与贴图一致，否则 blit 拉伸/裁切。 */
     private static final int GUI_HEIGHT = 208;
@@ -62,13 +97,25 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
      * 标签模式：tag 列表占过滤槽区（槽隐藏）。几何按 pipe_tag.png 实测：
      * 行底 152×17、首行 y=23、行间 4px → 步进 21。3 行占 23..86（正好落在空白区上方）。
      */
-    private static final int TAG_LIST_Y = GLTagEditor.LIST_Y;      // 23
-    private static final int TAG_LIST_MAX_ROWS = 3;                // 3 行 × 21 = 63 → 23..86
-    private static final int TAG_INPUT_Y = 90;                     // 空白区内（88..122），列表下方
+    /**
+     * 标签模式：tag 列表占 pipe_tag.png 的深色列表区（y=18..68，高 51）。
+     * 3 行 × 17 正好填满，行间无间隙（详见 GLTagEditor 常量注释）。
+     */
+    private static final int TAG_LIST_Y = GLTagEditor.LIST_Y;      // 18
+    private static final int TAG_LIST_MAX_ROWS = GLTagEditor.VISIBLE_ROWS;   // 3
+    /**
+     * 本屏 ghost 命中网格行数（2026-11-28）。
+     *
+     * <p>pipe.png 画了 8×3 槽位格，而 {@link GLTagEditor#GHOST_ROWS}=2 是给另外三个
+     * 只有 16 格（8×2）的屏用的公共常量——直接改它会让那三屏多出空命中区。
+     * 所以本屏单独传 3 行，第 3 排才能录入标记。</p>
+     */
+    private static final int GHOST_ROWS = 3;
+    /** 输入框：列表下方空白区（贴图 y=74..86 是状态行深带，输入框放 88..122 空白区）。 */
+    private static final int TAG_INPUT_Y = 90;
     private static final int TAG_INPUT_W = 152;
-    /** 标签模式盖板：遮住过滤槽区 + 状态行深带（15..87）。 */
-    private static final int TAG_COVER_Y0 = 15;
-    private static final int TAG_COVER_Y1 = 87;
+    // 2026-11-28：原 TAG_COVER_Y0/Y1 盖板常量已删除——标签模式改为整张换图
+    // （pipe_tag.png 本身就没有槽位格），不再需要代码叠色遮盖。
     /** 浅底深字（0xE8E8E8 全废弃）。 */
     private static final int TEXT_MAIN = GLGuiColors.TEXT_MAIN;
 
@@ -84,6 +131,8 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
     private Component mediaLabel = Component.translatable("gui.general_logistics.type.item");
     private GLIconStrip iconStrip;
     private GLStatusLine statusLine;
+    /** 过滤槽滚动条（2026-11-28）：128 格 / 可视 3 行，轨道由 pipe.png 预烘焙（x=160..163）。 */
+    private GLScrollbar filterScrollbar;
     private GLSettingButton filterModeBtn, listTypeBtn, nbtBtn, durabilityBtn, transferBtn;
     /** P-10：编辑中的 tag 下标（-1 = 非编辑态，回车走 addTag）。 */
     private int editingIndex = -1;
@@ -124,6 +173,13 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         this.filterModeBtn = this.addRenderableWidget(this.iconStrip.addButton(
                 new GLSettingButton(SETTING_FILTER_MODE, this.filterMode, new int[]{0, 1},
                         b -> {
+                            // 2026-11-28：标签过滤暂不对正常游戏开放，列入 debug。
+                            // debug=false 时按钮照常显示，但点击无效（切不过去也切不回来）。
+                            if (!StarPlanConfig.DEBUG_FORCE_SELF_BAR.get()) {
+                                // 回滚按钮显示值，避免视觉上「切了但没生效」。
+                                b.setCurrentValue(this.filterMode);
+                                return;
+                            }
                             this.filterMode = b.getCurrentValue();
                             this.menu.setFilterMode(this.filterMode);
                             syncPipeMode();
@@ -158,6 +214,16 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         // 文字 +1px 微调（用户实测偏上 1px）。
         this.statusLine = new GLStatusLine(this.leftPos + 8, this.topPos + STATUS_Y, 160, 13);
         this.statusLine.setTextOffsetY(1);
+        // 过滤槽滚动条（2026-11-28）：轨道由 pipe.png 预烘焙（x=160..163, y=16..69），
+        // 滑块 12px 居中盖在 4px 轨道上 → x = 160 - (12-4)/2 = 156。
+        this.filterScrollbar = new GLScrollbar(
+                this.leftPos + 156, this.topPos + FILTER_Y,
+                PipeMenu.VISIBLE_ROWS * 18 - 2);   // 轨道内高 = 3 行 × 18 - 2px 边距
+        this.filterScrollbar.setDrawTrack(false);  // 背景已画轨道
+        this.filterScrollbar.setHandleTexture(
+                ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller.png"),
+                ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller_disabled.png"));
+        this.filterScrollbar.setRange(0, PipeMenu.maxFilterScroll(), 1);
         updateStatusLine();
         syncPipeMode();
     }
@@ -260,16 +326,23 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
     }
 
     protected boolean onGuiClick(double mouseX, double mouseY, int button) {
+        // 滚动条优先（2026-11-28）：拖滑块或点轨道翻页。
+        if (this.filterMode == 0 && this.filterScrollbar != null
+                && this.filterScrollbar.onMouseDown(toGuiX(mouseX), toGuiY(mouseY), button)) {
+            this.menu.setFilterScroll(this.filterScrollbar.getCurrentScroll());
+            return true;
+        }
         // 问题2：手持流体/化学容器左键 ghost 槽 → 录介质（右键清除与物品 ghost 仍走 GLTagEditor）。
         if (this.filterMode == 0 && GhostContainerResolver.handleGhostSlotClick(mouseX, mouseY, button,
                 this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
-                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS)) {
+                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GHOST_ROWS)) {
             return true;
         }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的主录入通道）。
-        if (this.filterMode == 0 && GLTagEditor.handleGhostSlotClick(mouseX, mouseY, button,
+        // 2026-11-28：改用 Scrolled 版本——命中局部索引会加滚动偏移换算成真实数据索引。
+        if (this.filterMode == 0 && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
                 this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), FILTER_Y,
-                GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS)) {
+                GLTagEditor.GHOST_COLS, GHOST_ROWS, this.menu.getFilterScroll())) {
             return true;
         }
         // P-10：tag 列表点击（左键编辑 / 右键删除）——先于 super 吞事件，防槽位误触。
@@ -295,30 +368,80 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
     }
 
     @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        // 过滤槽滚动（2026-11-28）：列表模式下，鼠标在槽位区或滚动条上滚轮即滚动。
+        if (this.filterMode == 0 && this.filterScrollbar != null && scrollY != 0) {
+            double ly = toGuiY(mouseY);
+            double lx = toGuiX(mouseX);
+            boolean inList = ly >= this.topPos + FILTER_Y
+                    && ly < this.topPos + FILTER_Y + PipeMenu.VISIBLE_ROWS * 18
+                    && lx >= this.leftPos + 7 && lx < this.leftPos + 164;
+            if (inList) {
+                int before = this.menu.getFilterScroll();
+                if (this.filterScrollbar.onMouseWheel(scrollY)) {
+                    this.menu.setFilterScroll(this.filterScrollbar.getCurrentScroll());
+                    if (this.menu.getFilterScroll() != before) {
+                        this.syncScrollbarToMenu();
+                    }
+                    return true;
+                }
+            }
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    /** 菜单滚动值变化后回写滚动条（保持两者一致）。 */
+    private void syncScrollbarToMenu() {
+        if (this.filterScrollbar != null) {
+            this.filterScrollbar.setCurrentScroll(this.menu.getFilterScroll());
+        }
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (this.filterScrollbar != null) {
+            this.filterScrollbar.onMouseUp(button);
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (this.filterMode == 0 && this.filterScrollbar != null
+                && this.filterScrollbar.onMouseDrag(toGuiY(mouseY))) {
+            this.menu.setFilterScroll(this.filterScrollbar.getCurrentScroll());
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
     protected void renderBg(GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
         int x = (this.width - this.imageWidth) / 2;
         int y = (this.height - this.imageHeight) / 2;
-        // 9 参 blit 显式纹理尺寸（176×196）：7 参版本硬编码 256×256 基准（t1 定论）。
-        gg.blit(TEXTURE, x, y, 0, 0, this.imageWidth, this.imageHeight, GUI_WIDTH, GUI_HEIGHT);
+        // 2026-11-28：按模式整张换图（AE2LT FrequencyScreen.renderBg 同款 switch 思路）——
+        // 列表模式用 pipe.png（176×208 槽位版），标签模式用 pipe_tag.png（480×208，取左上 176×208）。
+        // texWidth/texHeight 必须传「该贴图的真实尺寸」，否则 UV 归一化错位会把右侧素材区画进来。
+        gg.blit(backgroundTexture(), x, y, 0, 0, this.imageWidth, this.imageHeight,
+                backgroundTexWidth(), backgroundTexHeight());
         // 容器组件（纯 Renderable，非控件）在 renderBg 手动渲染：深带先于按钮/槽位。
         // （addRenderableWidget 要求 GuiEventListener+Renderable+NarratableEntry 三接口，
         //  背景/状态行只画不交互，不需要注册成控件。）
         this.iconStrip.render(gg, mouseX, mouseY, partialTick);
         this.statusLine.render(gg, mouseX, mouseY, partialTick);
-        // 标签模式：面板色盖板遮住 PNG 静态过滤槽槽底，让位给 tag 列表。
-        if (this.filterMode == 1) {
-            int gx = (this.width - this.imageWidth) / 2;
-            int gy = (this.height - this.imageHeight) / 2;
-            gg.fill(gx + 7, gy + TAG_COVER_Y0, gx + 7 + STRIP_W, gy + TAG_COVER_Y1,
-                    0xFF000000 | GLGuiColors.PANEL);
-        }
         // 槽内物品由 AbstractContainerScreen.render 统一渲染；此处切勿再手动画 slot。
         // 2026-11-23：流体/化学 ghost 无 ItemStack 镜像（装不下），补自绘层
         // （流体=AE2 FluidBlitter 同款、化学=Mek 官方纹理；物品 ghost 仍交给 vanilla 槽位）。
         if (this.filterMode == 0) {
-            GLGhostRenderer.drawGrid(gg, this.menu::getGhost,
-                    this.leftPos, this.topPos, FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS);
+            GLGhostRenderer.drawGridScrolled(gg, this.menu::getGhost,
+                    this.leftPos, this.topPos, FILTER_Y, GLTagEditor.GHOST_COLS, GHOST_ROWS,
+                    this.menu.getFilterScroll());
+            // 滚动条滑块（轨道已在 pipe.png 里预烘焙，故 setDrawTrack(false)）。
+            if (this.filterScrollbar != null) {
+                this.filterScrollbar.tick();
+                this.filterScrollbar.render(gg, mouseX, mouseY, partialTick);
+            }
         }
     }
 
@@ -351,9 +474,11 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         // ghost hover tooltip：流体/化学自绘条目需自补提示（物品 ghost 走 vanilla 槽位 tooltip）。
         if (this.filterMode == 0) {
             int hs = GLTagEditor.ghostSlotAt(mouseX, mouseY, this.leftPos, this.topPos, FILTER_Y,
-                    GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS);
+                    GLTagEditor.GHOST_COLS, GHOST_ROWS);
             if (hs >= 0) {
-                GLGhostRenderer.drawTooltip(gg, this.font, this.menu.getGhost(hs), lmX, lmY);
+                // 2026-11-28：局部索引 + 滚动偏移 = 真实数据索引（否则悬停显示错格子）。
+                int real = this.menu.getFilterScroll() * GLTagEditor.GHOST_COLS + hs;
+                GLGhostRenderer.drawTooltip(gg, this.font, this.menu.getGhost(real), lmX, lmY);
             }
         }
     }

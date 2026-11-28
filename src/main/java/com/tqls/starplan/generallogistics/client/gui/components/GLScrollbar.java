@@ -64,6 +64,28 @@ public final class GLScrollbar implements Renderable {
     /** 抓取滑块时鼠标相对滑块上沿的偏移，拖动时保持该偏移不跳。 */
     private int dragYOffset;
 
+    /** 是否自绘轨道（2026-11-28）：背景 PNG 已烘焙轨道的屏传 false。 */
+    private boolean drawTrack = true;
+    /** 自定义滑块贴图（正常态 / 拖动态）；为 null 时退回 vanilla sprite。 */
+    private ResourceLocation texNormal;
+    private ResourceLocation texDrag;
+
+    /** 关闭自绘轨道（宿主背景已烘焙轨道时用，如 pipe.png 的 x=160..163）。 */
+    public void setDrawTrack(boolean draw) {
+        this.drawTrack = draw;
+    }
+
+    /**
+     * 设置自定义滑块贴图。
+     *
+     * @param normal 正常态（如 btn/big_scroller.png）
+     * @param drag   拖动态（如 btn/big_scroller_disabled.png）；传 null 则拖动时也用 normal
+     */
+    public void setHandleTexture(ResourceLocation normal, ResourceLocation drag) {
+        this.texNormal = normal;
+        this.texDrag = drag;
+    }
+
     /** 长按翻页方向：0=无，-1=向上，+1=向下。 */
     private int repeatDir;
     /** 下一次重复翻页的时间戳（System.currentTimeMillis）。 */
@@ -255,17 +277,27 @@ public final class GLScrollbar implements Renderable {
         }
         // 轨道（2026-11-28 补）：AE2 原版把轨道烘焙进背景 PNG，但 GL 的 wireless_channel.png /
         // wireless.png 里没有预留滚动条轨道，只画滑块会显得「悬空」。这里用色板自绘：
-        // 轨道底 = CONTENT（浅槽色）内缩 3px 的竖条，左右各 1px 暗边 = SLOT_DARK。
-        int trackInset = 3;   // 轨道比滑块窄，露出滑块两侧边缘，视觉上像凹槽
-        int trackX = this.x + trackInset;
-        int trackW = HANDLE_W - trackInset * 2;
-        gg.fill(trackX, this.y, trackX + trackW, this.y + this.height,
-                0xFF000000 | GLGuiColors.SLOT_DARK);
-        gg.fill(trackX + 1, this.y, trackX + trackW - 1, this.y + this.height,
-                0xFF000000 | GLGuiColors.CONTENT);
-        // 滑块：无余量 → 禁用态（置顶）；有余量 → 按比例定位。
-        ResourceLocation sprite = isScrollable() ? SPRITE_ENABLED : SPRITE_DISABLED;
+        // 轨道（2026-11-28：默认自绘；若宿主已把轨道烘焙进背景 PNG，可 setDrawTrack(false)）。
+        if (this.drawTrack) {
+            int trackInset = 3;   // 轨道比滑块窄，露出滑块两侧边缘，视觉上像凹槽
+            int trackX = this.x + trackInset;
+            int trackW = HANDLE_W - trackInset * 2;
+            gg.fill(trackX, this.y, trackX + trackW, this.y + this.height,
+                    0xFF000000 | GLGuiColors.SLOT_DARK);
+            gg.fill(trackX + 1, this.y, trackX + trackW - 1, this.y + this.height,
+                    0xFF000000 | GLGuiColors.CONTENT);
+        }
+        // 滑块：有余量 → 按比例定位；无余量 → 置顶且用禁用态贴图。
+        // 2026-11-28：贴图可配置（宿主传 btn/big_scroller.png 等）；未配置时退回 vanilla sprite。
         int handleY = this.y + (isScrollable() ? getHandleYOffset() : 0);
-        gg.blitSprite(sprite, this.x, handleY, HANDLE_W, HANDLE_H);
+        if (this.texNormal != null) {
+            ResourceLocation tex = (isScrollable() && !this.dragging) || (isScrollable() && this.texDrag == null)
+                    ? this.texNormal
+                    : (this.texDrag != null ? this.texDrag : this.texNormal);
+            gg.blit(tex, this.x, handleY, 0, 0, HANDLE_W, HANDLE_H, HANDLE_W, HANDLE_H);
+        } else {
+            ResourceLocation sprite = isScrollable() ? SPRITE_ENABLED : SPRITE_DISABLED;
+            gg.blitSprite(sprite, this.x, handleY, HANDLE_W, HANDLE_H);
+        }
     }
 }

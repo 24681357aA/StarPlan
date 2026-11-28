@@ -37,7 +37,16 @@ import java.util.Objects;
 public class PipeFilter {
     public static final int MODE_LIST = 0;
     public static final int MODE_TAG = 1;
-    public static final int MAX_SLOTS = 27;
+    /**
+     * ghost 槽上限（2026-11-28：27 → 128）。
+     *
+     * <p>与 {@code PipeMenu.SLOT_COUNT} 对齐（16 行 × 8 列 = 128）。管道/通用管道/路由器
+     * 共用本常量；无线频道仍只挂 16 格，用前 16 个条目。</p>
+     *
+     * <p><b>旧存档兼容</b>：读取侧全部是 {@code i < ghostsTag.size() && i < MAX_SLOTS}，
+     * 旧档 27 条 → 只填前 27，其余为空，不崩。</p>
+     */
+    public static final int MAX_SLOTS = 128;
     public static final int MAX_TAGS = 5;
 
     private int mode = MODE_LIST;
