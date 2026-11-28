@@ -172,8 +172,8 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         // 列表区滚轮滚动（数据层不变，仅视图状态）——统一交给 GLScrollbar 组件。
         if (scrollY != 0 && this.scrollbar != null) {
-            int relY = (int) mouseY - this.topPos;
-            if (relY >= LIST_Y && relY < LIST_Y + LIST_H
+            double gy = toGuiY(mouseY);
+            if (gy >= this.topPos + LIST_Y && gy < this.topPos + LIST_Y + LIST_H
                     && this.scrollbar.onMouseWheel(scrollY)) {
                 return true;
             }
@@ -183,8 +183,9 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
 
     protected boolean onGuiClick(double mouseX, double mouseY, int button) {
         // 滚动条优先（方案 B）：交给 GLScrollbar 判断是拖滑块还是翻页。
+        // 组件用 GUI 绝对坐标，onGuiClick 收到的已是绝对坐标，直接用。
         if (this.scrollbar != null
-                && this.scrollbar.onMouseDown(mouseX - this.leftPos, mouseY - this.topPos, button)) {
+                && this.scrollbar.onMouseDown(mouseX, mouseY, button)) {
             return true;
         }
         // 列表行点击连接（旧语义：即点即连）。
@@ -213,8 +214,9 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         // 拖拽滑块（方案 B）：滚动条自己判断是否处于拖拽态，未拖拽时返回 false 透传。
+        // 组件用 GUI 绝对坐标，故传 toGuiY 换算后的值。
         if (this.scrollbar != null
-                && this.scrollbar.onMouseDrag(mouseY - this.topPos)) {
+                && this.scrollbar.onMouseDrag(toGuiY(mouseY))) {
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);

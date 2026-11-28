@@ -92,6 +92,11 @@ public abstract class FitContainerScreen<M extends AbstractContainerMenu> extend
         double gx = this.toGuiX(mouseX);
         double gy = this.toGuiY(mouseY);
         if (this.onGuiClick(gx, gy, button)) {
+            // 2026-11-28 修复（滚动条拖不动）：Screen.mouseClicked 负责 setDragging(true)，
+            // 而本分支提前 return 跳过了它 → dragging 恒 false → Screen.mouseDragged 的
+            // `if (isDragging())` 不成立 → 子类的 mouseDragged 永远收不到事件（滑块拖不动）。
+            // 这里手动置位，让消费了点击的子屏仍能收到后续 drag/release 事件。
+            this.setDragging(true);
             return true;
         }
         return super.mouseClicked(gx, gy, button);

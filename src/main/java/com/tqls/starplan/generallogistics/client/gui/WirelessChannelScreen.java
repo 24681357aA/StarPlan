@@ -65,6 +65,11 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     /** Faces 行条目：行底 12px + 1px 间隙，3 行上限（更多走汇总提示）。 */
     private static final int FACE_ROW_H = 13;
     private static final int FACE_MAX_ROWS = 3;
+    /**
+     * 面行条目宽度（2026-11-28）：比 STRIP_W(162) 窄 14px，右侧给滚动条滑块(12px) + 2px 间隙。
+     * 改这个值必须同步 {@code facesScrollbar} 的 x 坐标（= 7 + FACE_ROW_W + 2）。
+     */
+    private static final int FACE_ROW_W = STRIP_W - 14;
     /** 抽出橙点 / 输出蓝点（设计方案 §5.5 线框）。 */
     private static final int FACE_EXTRACT_DOT = 0xE8A33D;
     private static final int FACE_OUTPUT_DOT = 0x4A9CED;
@@ -154,9 +159,10 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
 
         this.statusLine = new GLStatusLine(this.leftPos + 7, this.topPos + 55, STRIP_W);
         // 面列表滚动条：贴在面板右内侧，与面行条目同高（FILTER_Y 起，3 行高度）。
-        // x = leftPos + 7 + STRIP_W - HANDLE_W - 1，避开行条目右边界。
+        // 2026-11-28 修重叠：行条目收窄到 FACE_ROW_W，滑块放在其右侧留 2px 间隙
+        // （原先把滑块压在行条目上，文字「west」与滑块重叠）。
         this.facesScrollbar = new GLScrollbar(
-                this.leftPos + 7 + STRIP_W - GLScrollbar.HANDLE_W - 1,
+                this.leftPos + 7 + FACE_ROW_W + 2,
                 this.topPos + FILTER_Y,
                 FACE_MAX_ROWS * FACE_ROW_H);
         this.facesScrollbar.setVisible(false);
@@ -223,9 +229,9 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     /** 模式变化后的统一同步：按钮图标镜像、tag 编辑态清空、状态行文本重建。 */
     private void syncPageUi() {
         this.facesBtn.setCurrentValue(this.showFaces ? 1 : 0);
-        // 方案 A（2026-11-28）：面列表页真正卸载 16 个 ghost 过滤槽（它们与面列表共用 y=16 区域，
-        // 只靠 isActive() 挡不住绘制，槽框会露出来）；切回过滤页再加回。
-        this.menu.setFilterSlotsVisible(!this.showFaces);
+        // 面列表页：只翻 isActive() 标志让 16 格自动隐藏（不动 menu.slots，
+        // 否则两端槽数不一致 → ContainerSetSlot 下标错位 → 背包错位并断连）。
+        this.menu.setFacesPageActive(this.showFaces);
         // 面列表滚动条：仅面列表页可见；范围 = [0, 总数-可见行数]，步长 = 可见行数（滚轮翻 3 行）。
         if (this.facesScrollbar != null) {
             this.facesScrollbar.setVisible(this.showFaces);
@@ -304,10 +310,9 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
 
     protected boolean onGuiClick(double mouseX, double mouseY, int button) {
         // 面列表滚动条优先（方案 B）：点击滑块开始拖拽，点滑块上下方翻页。
-        // 传入 GUI 本地坐标（组件约定），故先减 leftPos/topPos。
+        // 组件用 GUI 绝对坐标（与 GLStatusLine 一致），onGuiClick 收到的已是绝对坐标，直接用。
         if (this.showFaces && this.facesScrollbar != null
-                && this.facesScrollbar.onMouseDown(
-                mouseX - this.leftPos, mouseY - this.topPos, button)) {
+                && this.facesScrollbar.onMouseDown(mouseX, mouseY, button)) {
             return true;
         }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的录入通道）。
@@ -342,13 +347,14 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         // 面列表滚轮滚动（方案 B）：仅面列表页生效，且鼠标需在滚动条/列表区域内。
-        // 组件用 GUI 本地坐标，故先换算。
+        // 组件用 GUI 绝对坐标，故经 toGuiX/toGuiY 换算（fitScale=1 时等价于原值）。
         if (this.showFaces && this.facesScrollbar != null && scrollY != 0) {
-            double lx = mouseX - this.leftPos;
-            double ly = mouseY - this.topPos;
-            // 命中区放宽到整个面行条目区（不只滑块本身），滚轮在列表上任意处都有效。
-            boolean inList = ly >= FILTER_Y && ly < FILTER_Y + FACE_MAX_ROWS * FACE_ROW_H
-                    && lx >= 7 && lx < 7 + STRIP_W;
+            double lx = toGuiX(mouseX);
+            double ly = toGuiY(mouseY);
+            // 命中区 = 面行条目区 + 右侧滑块区（滚轮在两者上任意处都有效）。
+            boolean inList = ly >= this.topPos + FILTER_Y
+                    && ly < this.topPos + FILTER_Y + FACE_MAX_ROWS * FACE_ROW_H
+                    && lx >= this.leftPos + 7 && lx < this.leftPos + 7 + STRIP_W;
             if (inList && this.facesScrollbar.onMouseWheel(scrollY)) {
                 return true;
             }
@@ -367,8 +373,9 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         // 拖拽滑块（方案 B）：滚动条自己判断是否处于拖拽态，未拖拽时返回 false 透传。
+        // 组件用 GUI 绝对坐标，故传 toGuiY 换算后的值。
         if (this.facesScrollbar != null
-                && this.facesScrollbar.onMouseDrag(mouseY - this.topPos)) {
+                && this.facesScrollbar.onMouseDrag(toGuiY(mouseY))) {
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
@@ -403,8 +410,8 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                     break;
                 }
                 int fy = y + FILTER_Y + i * FACE_ROW_H;
-                gg.fill(x + 7, fy, x + 7 + STRIP_W, fy + FACE_ROW_H - 1, 0xFF000000 | GLGuiColors.CONTENT);
-                gg.renderOutline(x + 7, fy, STRIP_W, FACE_ROW_H - 1, 0xFF000000 | GLGuiColors.SLOT_DARK);
+                gg.fill(x + 7, fy, x + 7 + FACE_ROW_W, fy + FACE_ROW_H - 1, 0xFF000000 | GLGuiColors.CONTENT);
+                gg.renderOutline(x + 7, fy, FACE_ROW_W, FACE_ROW_H - 1, 0xFF000000 | GLGuiColors.SLOT_DARK);
                 int dot = rows.get(idx).extract() ? FACE_EXTRACT_DOT : FACE_OUTPUT_DOT;
                 gg.fill(x + 11, fy + 3, x + 16, fy + 8, 0xFF000000 | dot);
             }
@@ -435,7 +442,15 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                 String dirText = Component.translatable(row.extract()
                         ? "gui.general_logistics.face_extract"
                         : "gui.general_logistics.face_output").getString();
-                gg.drawString(this.font, dirText + " @" + row.pos() + " · " + row.side(),
+                // 2026-11-28 修重叠：行条目收窄到 FACE_ROW_W（右侧让位滚动条），文字必须裁剪，
+                // 否则长坐标+面名会溢出到滑块区（截图里「west」被滑块压住的同一类问题）。
+                // 文本区 = [20, 7+FACE_ROW_W-2]，超出部分用 ... 截断。
+                String full = dirText + " @" + row.pos() + " · " + row.side();
+                int textMaxW = 7 + FACE_ROW_W - 2 - 20;
+                String shown = this.font.width(full) <= textMaxW
+                        ? full
+                        : this.font.plainSubstrByWidth(full, textMaxW - this.font.width("...")) + "...";
+                gg.drawString(this.font, shown,
                         20, FILTER_Y + i * FACE_ROW_H + 2, TEXT_MAIN, false);
             }
             // 滚动位置提示：总数 > 可见行数时在末行下方显示「第 x-y / 共 n 条」。

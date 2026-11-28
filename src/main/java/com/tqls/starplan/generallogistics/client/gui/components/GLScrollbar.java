@@ -15,9 +15,11 @@ import net.neoforged.api.distmarker.OnlyIn;
  * 命中哪一行。这样同一组件可被任意列表复用（无线频道面列表 / 无线连接器频道列表 / 未来
  * 路由器下游机器列表），避免每处各抄一份滚动逻辑（双实现副本陷阱）。</p>
  *
- * <p><b>坐标系</b>：全部使用 <b>GUI 本地坐标</b>（即相对 {@code leftPos/topPos} 的坐标，
- * 与 {@link GLStatusLine} 等组件一致）。调用方从 {@code mouseClicked/mouseScrolled} 拿到的是
- * 屏幕坐标，需自行减 {@code leftPos/topPos} 后再传入。</p>
+ * <p><b>坐标系</b>：全部使用 <b>GUI 绝对坐标</b>（即 {@code leftPos + 本地偏移}，与
+ * {@link GLStatusLine} 等组件一致——构造时传绝对坐标、{@code render} 直接绘制）。
+ * 调用方从 {@code onGuiClick}/{@code mouseDragged} 拿到坐标后必须先经
+ * {@code toGuiX/toGuiY} 换算（{@code FitContainerScreen} 提供），<b>不要再减 leftPos/topPos</b>——
+ * 否则会出现「组件存绝对坐标、命中判定收相对坐标」的错配，表现为滑块完全点不中（2026-11-28 踩坑）。</p>
  *
  * <p><b>贴图</b>：复用 vanilla 创造模式物品栏的滑块 sprite（{@code container/creative_inventory/scroller}），
  * 轨道底由各 Screen 的 PNG 背景预先烘焙——本类只画滑块，不画轨道。</p>
@@ -251,7 +253,17 @@ public final class GLScrollbar implements Renderable {
         if (!this.visible) {
             return;
         }
-        // 无余量 → 禁用态滑块（置顶，提示不可滚动）；有余量 → 按比例定位。
+        // 轨道（2026-11-28 补）：AE2 原版把轨道烘焙进背景 PNG，但 GL 的 wireless_channel.png /
+        // wireless.png 里没有预留滚动条轨道，只画滑块会显得「悬空」。这里用色板自绘：
+        // 轨道底 = CONTENT（浅槽色）内缩 3px 的竖条，左右各 1px 暗边 = SLOT_DARK。
+        int trackInset = 3;   // 轨道比滑块窄，露出滑块两侧边缘，视觉上像凹槽
+        int trackX = this.x + trackInset;
+        int trackW = HANDLE_W - trackInset * 2;
+        gg.fill(trackX, this.y, trackX + trackW, this.y + this.height,
+                0xFF000000 | GLGuiColors.SLOT_DARK);
+        gg.fill(trackX + 1, this.y, trackX + trackW - 1, this.y + this.height,
+                0xFF000000 | GLGuiColors.CONTENT);
+        // 滑块：无余量 → 禁用态（置顶）；有余量 → 按比例定位。
         ResourceLocation sprite = isScrollable() ? SPRITE_ENABLED : SPRITE_DISABLED;
         int handleY = this.y + (isScrollable() ? getHandleYOffset() : 0);
         gg.blitSprite(sprite, this.x, handleY, HANDLE_W, HANDLE_H);

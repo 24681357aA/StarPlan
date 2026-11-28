@@ -46,13 +46,19 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
      */
     private final Object[] ghosts = new Object[SLOT_COUNT];
     /**
-     * 方案 A（2026-11-28）：16 个 ghost 过滤槽的引用——切到「面列表」页时把它们从
-     * {@code menu.slots} 真正移除，切回过滤页再加回，使槽框彻底消失（而非只靠 isActive
-     * 挡交互 + 盖板遮挡）。
+     * 面列表页开关（2026-11-28）。
+     *
+     * <p><b>为什么不用「增删 menu.slots」</b>：menu 在客户端与服务端是<b>两个独立实例</b>，
+     * 而切页只发生在客户端。若客户端单方面移除 16 个 Slot，两端 slots 列表长度就不一致
+     * （服务端 52 / 客户端 36），服务端下发的 {@code ClientboundContainerSetSlotPacket}
+     * 用的是服务端下标，客户端按自己的下标去取就会<b>整体错位 16 格</b>（点第 1 格操作第 17 格），
+     * 拿起放下即触发状态不一致 → 断开连接。此前正是这样崩的。</p>
+     *
+     * <p><b>正确做法</b>：slots 结构两端永远一致，只让 {@code Slot.isActive()} 在面列表页返回
+     * false——{@code AbstractContainerScreen.render} 本身就是
+     * {@code if (slot.isActive()) renderSlot(...)}，格子自然不画，且完全不影响同步。</p>
      */
-    private final Slot[] filterSlots = new Slot[SLOT_COUNT];
-    /** 当前 16 格是否已挂载在 slots 里（避免重复 add/remove）。 */
-    private boolean filterSlotsAttached = true;
+    private boolean facesPageActive;
 
     public WirelessChannelMenu(int windowId, Inventory inv, FriendlyByteBuf buf) {
         this(windowId, inv, buf.readBlockPos(), buf.readInt(), GuiPayloads.readNbt(buf));
@@ -86,18 +92,19 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         this.transferMode = Math.max(0, Math.min(2, this.config.contains("Mode") ? this.config.getInt("Mode") : 0));
         
         // Filter slots（三期：16 格 8×2 @(8,16)，与 wireless_channel.png / Screen 常量三处同步）
-        // 2026-11-28 方案 A：这 16 格与「面列表」共用同一块区域（均从 y=16 起），原先无条件
-        // addSlot + isActive() 只挡交互、不挡绘制，切到面列表页时格子仍会画出来（盖板盖不全）。
-        // 改为保留引用，切页时真正把槽从 menu.slots 移除/加回，槽框随之消失。
+        // 2026-11-28：这 16 格与「面列表」共用同一块区域（均从 y=16 起），切到面列表页时
+        // 必须让格子消失。用 Slot.isActive() 控制——AbstractContainerScreen.render 只对
+        // isActive() 为 true 的槽调 renderSlot，格子自然不画；且 slots 结构两端一致，
+        // 不破坏 ContainerSetSlot 的下标同步（增删 slots 会错位 16 格并断开连接）。
         for (int i = 0; i < SLOT_COUNT; i++) {
-            Slot s = new Slot(filter, i, 8 + i % 8 * 18, 16 + i / 8 * 18) {
+            addSlot(new Slot(filter, i, 8 + i % 8 * 18, 16 + i / 8 * 18) {
                 @Override
                 public boolean mayPlace(@NotNull ItemStack stack) { return false; }
                 @Override
                 public boolean mayPickup(@NotNull Player player) { return false; }
-            };
-            this.filterSlots[i] = s;
-            addSlot(s);
+                @Override
+                public boolean isActive() { return !WirelessChannelMenu.this.facesPageActive; }
+            });
         }
         
         // Player inventory
@@ -114,33 +121,16 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
     }
 
     /**
-     * 方案 A（2026-11-28）：切页时挂载/卸载 16 个 ghost 过滤槽。
+     * 切换「面列表页」显示态（2026-11-28）。
      *
-     * <p>背景：这 16 格与「面列表」共用同一块区域（都从 y=16 开始）。原先无条件 addSlot +
-     * {@code Slot.isActive()} 只挡「可交互」不挡「可绘制」，切到面列表页时格子边框仍会露出来
-     * （盖板盖不全）。现在直接把 Slot 从 {@code slots} 里增删，槽框彻底消失。</p>
+     * <p>只改一个布尔标志，{@code Slot.isActive()} 随之变化，格子自动显示/隐藏。
+     * <b>绝不增删 {@code menu.slots}</b>——那会让客户端与服务端槽数不一致，
+     * 服务端按自己的下标下发 ContainerSetSlot，客户端按错位的下标取 → 背包物品错位 → 断连。</p>
      *
-     * <p>注意：只增删 {@code slots} 列表，玩家背包/热键槽（后 36 个）不受影响；
-     * {@code filter} 容器本身与 {@code ghosts} 真相源保持不动，数据不丢。</p>
-     *
-     * @param show true=显示过滤格（挂载）；false=显示面列表（卸载）
+     * @param active true=当前是面列表页（隐藏 16 格）
      */
-    public void setFilterSlotsVisible(boolean show) {
-        if (show == this.filterSlotsAttached) {
-            return;   // 状态一致，避免重复 add/remove 打乱 slots 顺序
-        }
-        if (show) {
-            // 加回时必须插到「玩家背包之前」，保持 filter(0..15) → inv(16..51) 的原有顺序。
-            int at = Math.min(SLOT_COUNT, this.slots.size());
-            for (int i = 0; i < SLOT_COUNT; i++) {
-                this.slots.add(at + i, this.filterSlots[i]);
-            }
-        } else {
-            for (Slot s : this.filterSlots) {
-                this.slots.remove(s);
-            }
-        }
-        this.filterSlotsAttached = show;
+    public void setFacesPageActive(boolean active) {
+        this.facesPageActive = active;
     }
 
     @Override
