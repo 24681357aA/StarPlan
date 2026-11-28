@@ -3,6 +3,7 @@ package com.tqls.starplan.generallogistics.client.gui;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.tqls.starplan.generallogistics.client.gui.components.GLFlatButton;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGuiColors;
+import com.tqls.starplan.generallogistics.client.gui.components.GLScrollbar;
 import com.tqls.starplan.generallogistics.client.gui.components.GLSettingButton;
 import com.tqls.starplan.generallogistics.client.gui.components.GLStatusLine;
 import com.tqls.starplan.generallogistics.menu.WirelessConnectorMenu;
@@ -66,8 +67,8 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
     private String connectedChannel;
     private List<String> allChannels;
     private List<String> filtered = new ArrayList<>();
-    /** 滚动浏览：首行下标（原翻页 pageIndex 的替代，纯客户端状态）。 */
-    private int scrollOffset = 0;
+    /** 滚动浏览：由 GLScrollbar 组件持有状态（2026-11-28 方案 B 统一，替换手写 scrollOffset）。 */
+    private GLScrollbar scrollbar;
 
     public WirelessConnectorScreen(WirelessConnectorMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
@@ -83,6 +84,9 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
         this.titleLabelX = (this.imageWidth - this.font.width(this.title)) / 2;
 
         this.statusLine = new GLStatusLine(this.leftPos + 7, this.topPos + 17, 162);
+
+        // 列表滚动条（方案 B）：贴列表右缘外侧，与列表同高；轨道由 PNG 背景烘焙。
+        this.scrollbar = new GLScrollbar(this.leftPos + 160, this.topPos + LIST_Y, LIST_H);
 
         // 搜索框（GLSearchBox 样式：PNG 已画浅底框，EditBox 去边框 + 深字，实时过滤列表）。
         this.searchBox = new EditBox(this.font, this.leftPos + 10, this.topPos + SEARCH_Y + 2, 114, 12,
@@ -135,11 +139,18 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
             next.add(0, connectedChannel);
         }
         filtered = next;
-        scrollOffset = Math.max(0, Math.min(scrollOffset, maxScrollOffset()));
+        syncScrollbar();
     }
 
-    private int maxScrollOffset() {
-        return Math.max(0, filtered.size() - VISIBLE_ROWS);
+    /** 列表数据变化后同步滚动条范围（总数 - 可见行数 = 最大偏移）。 */
+    private void syncScrollbar() {
+        if (this.scrollbar != null) {
+            this.scrollbar.setRange(0, Math.max(0, filtered.size() - VISIBLE_ROWS), VISIBLE_ROWS);
+        }
+    }
+
+    private int currentScroll() {
+        return this.scrollbar == null ? 0 : this.scrollbar.getCurrentScroll();
     }
 
     /** 连接频道：立即生效（发服务端包 + 本地状态刷新 + 列表实时更新）。空串 = 断开。 */
@@ -159,12 +170,11 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        // 列表区滚轮滚动（数据层不变，仅视图状态）。
-        if (scrollY != 0 && maxScrollOffset() > 0) {
+        // 列表区滚轮滚动（数据层不变，仅视图状态）——统一交给 GLScrollbar 组件。
+        if (scrollY != 0 && this.scrollbar != null) {
             int relY = (int) mouseY - this.topPos;
-            if (relY >= LIST_Y && relY < LIST_Y + LIST_H) {
-                scrollOffset = Math.max(0, Math.min(maxScrollOffset(),
-                        scrollOffset + (scrollY > 0 ? -1 : 1)));
+            if (relY >= LIST_Y && relY < LIST_Y + LIST_H
+                    && this.scrollbar.onMouseWheel(scrollY)) {
                 return true;
             }
         }
@@ -172,31 +182,50 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
     }
 
     protected boolean onGuiClick(double mouseX, double mouseY, int button) {
+        // 滚动条优先（方案 B）：交给 GLScrollbar 判断是拖滑块还是翻页。
+        if (this.scrollbar != null
+                && this.scrollbar.onMouseDown(mouseX - this.leftPos, mouseY - this.topPos, button)) {
+            return true;
+        }
         // 列表行点击连接（旧语义：即点即连）。
         if (button == 0) {
             int relX = (int) mouseX - this.leftPos;
             int relY = (int) mouseY - this.topPos;
             if (relX >= 7 && relX < 7 + LIST_W && relY >= LIST_Y && relY < LIST_Y + LIST_H) {
-                int idx = scrollOffset + (relY - LIST_Y) / ROW_H;
+                int idx = currentScroll() + (relY - LIST_Y) / ROW_H;
                 if (idx >= 0 && idx < filtered.size()) {
                     connectTo(filtered.get(idx));
                     return true;
                 }
-            }
-            // 滚动条轨道点击：上半跳上一屏、下半跳下一屏（不实现拖拽）。
-            if (relX >= 160 && relX < 166 && relY >= LIST_Y && relY < LIST_Y + LIST_H
-                    && maxScrollOffset() > 0) {
-                scrollOffset = relY < LIST_Y + LIST_H / 2
-                        ? Math.max(0, scrollOffset - VISIBLE_ROWS)
-                        : Math.min(maxScrollOffset(), scrollOffset + VISIBLE_ROWS);
-                return true;
             }
         }
         return false;
     }
 
     @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (this.scrollbar != null) {
+            this.scrollbar.onMouseUp(button);
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        // 拖拽滑块（方案 B）：滚动条自己判断是否处于拖拽态，未拖拽时返回 false 透传。
+        if (this.scrollbar != null
+                && this.scrollbar.onMouseDrag(mouseY - this.topPos)) {
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
     protected void renderBg(GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
+        // 滚动条长按翻页驱动（方案 B）。
+        if (this.scrollbar != null) {
+            this.scrollbar.tick();
+        }
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
         int x = (this.width - this.imageWidth) / 2;
         int y = (this.height - this.imageHeight) / 2;
@@ -204,7 +233,7 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
         gg.blit(TEXTURE, x, y, 0, 0, this.imageWidth, this.imageHeight, GUI_WIDTH, GUI_HEIGHT);
         this.statusLine.render(gg, mouseX, mouseY, partialTick);
         // 频道列表行条目：CONTENT 底 + 细描边 + 左端 accent 竖条（右值/徽章在文字层）。
-        int from = this.scrollOffset;
+        int from = currentScroll();
         int to = Math.min(filtered.size(), from + VISIBLE_ROWS);
         for (int i = from; i < to; i++) {
             int ry = y + LIST_Y + (i - from) * ROW_H;
@@ -218,16 +247,9 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
                 gg.fill(x + 128, ry + 3, x + 154, ry + ROW_H - 3, 0xFF000000 | ACCENT);
             }
         }
-        // 滚动条：轨道（细分隔线色）+ 滑块（深色方块，按比例定位，AE2 滚动条同款位）。
-        int maxOff = maxScrollOffset();
-        if (maxOff > 0) {
-            int trackY = y + LIST_Y;
-            int trackH = LIST_H;
-            int thumbH = Math.max(6, trackH * VISIBLE_ROWS / Math.max(filtered.size(), 1));
-            int thumbMax = trackH - thumbH;
-            int thumbY = trackY + (maxOff > 0 ? thumbMax * this.scrollOffset / maxOff : 0);
-            gg.fill(x + 160, trackY, x + 166, trackY + trackH, 0xFF000000 | GLGuiColors.DIVIDER);
-            gg.fill(x + 160, thumbY, x + 166, thumbY + thumbH, 0xFF000000 | GLGuiColors.BUTTON_BG);
+        // 滚动条滑块（方案 B：统一由 GLScrollbar 绘制，轨道由 PNG 背景烘焙）。
+        if (this.scrollbar != null) {
+            this.scrollbar.render(gg, mouseX, mouseY, partialTick);
         }
         // "+" 创建按钮 / 断开宽按钮为控件自绘；槽内物品由 AbstractContainerScreen.render 统一渲染。
     }
@@ -237,7 +259,7 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
         // AE2 浅灰紫：浅底深字（设计方案 §6-9）。
         gg.drawString(this.font, this.title, this.titleLabelX, 6, TEXT_MAIN, false);
         gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN, false);
-        int from = this.scrollOffset;
+        int from = currentScroll();
         int to = Math.min(filtered.size(), from + VISIBLE_ROWS);
         int lmX = mouseX - this.leftPos, lmY = mouseY - this.topPos;
         for (int i = from; i < to; i++) {

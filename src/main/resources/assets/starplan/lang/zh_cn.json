@@ -242,6 +242,7 @@
   "gui.general_logistics.faces.collapsed": "点击展开绑定面列表",
   "gui.general_logistics.faces.expanded": "点击收起绑定面列表",
   "gui.general_logistics.faces.more": "…另有 %s 个绑定面",
+  "gui.general_logistics.faces.scroll_pos": "%s-%s / 共 %s 条",
   "starplan.configuration.title": "StarPlan 配置",
   "starplan.configuration.section.starplan.common.toml.title": "StarPlan 通用配置",
   "starplan.config.pipeBidirectional": "管道双向对抽",

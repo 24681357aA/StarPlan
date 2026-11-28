@@ -3,6 +3,7 @@ package com.tqls.starplan.generallogistics.client.gui;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGuiColors;
 import com.tqls.starplan.generallogistics.client.gui.components.GLIconStrip;
+import com.tqls.starplan.generallogistics.client.gui.components.GLScrollbar;
 import com.tqls.starplan.generallogistics.client.gui.components.GLSettingButton;
 import com.tqls.starplan.generallogistics.client.gui.components.GLStatusLine;
 import com.tqls.starplan.generallogistics.menu.WirelessChannelMenu;
@@ -89,6 +90,11 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     private int editingIndex = -1;
     /** Faces 只读清单展开开关（GLSettingButton 两态，展开时盖板遮槽显示行条目）。 */
     private boolean showFaces = false;
+    /**
+     * 面列表滚动条（方案 B，2026-11-28）：面可绑定 256 个，远超面板可显示的 3 行，
+     * 必须能滚动查看全部。滚动状态由组件自持，本类只用 getCurrentScroll() 决定渲染哪一段。
+     */
+    private GLScrollbar facesScrollbar;
 
     public WirelessChannelScreen(WirelessChannelMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
@@ -147,6 +153,13 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                         })));
 
         this.statusLine = new GLStatusLine(this.leftPos + 7, this.topPos + 55, STRIP_W);
+        // 面列表滚动条：贴在面板右内侧，与面行条目同高（FILTER_Y 起，3 行高度）。
+        // x = leftPos + 7 + STRIP_W - HANDLE_W - 1，避开行条目右边界。
+        this.facesScrollbar = new GLScrollbar(
+                this.leftPos + 7 + STRIP_W - GLScrollbar.HANDLE_W - 1,
+                this.topPos + FILTER_Y,
+                FACE_MAX_ROWS * FACE_ROW_H);
+        this.facesScrollbar.setVisible(false);
         syncPageUi();
     }
 
@@ -213,6 +226,12 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
         // 方案 A（2026-11-28）：面列表页真正卸载 16 个 ghost 过滤槽（它们与面列表共用 y=16 区域，
         // 只靠 isActive() 挡不住绘制，槽框会露出来）；切回过滤页再加回。
         this.menu.setFilterSlotsVisible(!this.showFaces);
+        // 面列表滚动条：仅面列表页可见；范围 = [0, 总数-可见行数]，步长 = 可见行数（滚轮翻 3 行）。
+        if (this.facesScrollbar != null) {
+            this.facesScrollbar.setVisible(this.showFaces);
+            int total = this.showFaces ? faceEntries().size() : 0;
+            this.facesScrollbar.setRange(0, Math.max(0, total - FACE_MAX_ROWS), FACE_MAX_ROWS);
+        }
         boolean tagMode = this.menu.getFilterMode() == 1 && !this.showFaces;
         GLTagEditor.syncVisible(this.tagInput, tagMode);
         this.tagInput.setValue("");
@@ -284,6 +303,13 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     }
 
     protected boolean onGuiClick(double mouseX, double mouseY, int button) {
+        // 面列表滚动条优先（方案 B）：点击滑块开始拖拽，点滑块上下方翻页。
+        // 传入 GUI 本地坐标（组件约定），故先减 leftPos/topPos。
+        if (this.showFaces && this.facesScrollbar != null
+                && this.facesScrollbar.onMouseDown(
+                mouseX - this.leftPos, mouseY - this.topPos, button)) {
+            return true;
+        }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的录入通道）。
         if (this.menu.getFilterMode() == 0 && !this.showFaces
                 && GLTagEditor.handleGhostSlotClick(mouseX, mouseY, button, this.leftPos, this.topPos,
@@ -314,7 +340,46 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     }
 
     @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        // 面列表滚轮滚动（方案 B）：仅面列表页生效，且鼠标需在滚动条/列表区域内。
+        // 组件用 GUI 本地坐标，故先换算。
+        if (this.showFaces && this.facesScrollbar != null && scrollY != 0) {
+            double lx = mouseX - this.leftPos;
+            double ly = mouseY - this.topPos;
+            // 命中区放宽到整个面行条目区（不只滑块本身），滚轮在列表上任意处都有效。
+            boolean inList = ly >= FILTER_Y && ly < FILTER_Y + FACE_MAX_ROWS * FACE_ROW_H
+                    && lx >= 7 && lx < 7 + STRIP_W;
+            if (inList && this.facesScrollbar.onMouseWheel(scrollY)) {
+                return true;
+            }
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (this.facesScrollbar != null) {
+            this.facesScrollbar.onMouseUp(button);
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        // 拖拽滑块（方案 B）：滚动条自己判断是否处于拖拽态，未拖拽时返回 false 透传。
+        if (this.facesScrollbar != null
+                && this.facesScrollbar.onMouseDrag(mouseY - this.topPos)) {
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
     protected void renderBg(GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
+        // 滚动条长按翻页驱动（方案 B）：每帧检查是否需要重复翻页。
+        if (this.facesScrollbar != null) {
+            this.facesScrollbar.tick();
+        }
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
         int x = (this.width - this.imageWidth) / 2;
         int y = (this.height - this.imageHeight) / 2;
@@ -330,12 +395,22 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
             // Faces 展开：盖板 + 绑定面行条目（行底/状态点在此画，文字在 renderLabels）。
             gg.fill(x + 7, y + COVER_Y0, x + 7 + STRIP_W, y + COVER_Y1, 0xFF000000 | GLGuiColors.PANEL);
             List<FaceEntry> rows = faceEntries();
-            for (int i = 0; i < rows.size() && i < FACE_MAX_ROWS; i++) {
+            // 滚动偏移（方案 B）：只渲染 [offset, offset+FACE_MAX_ROWS) 这一段。
+            int offset = this.facesScrollbar == null ? 0 : this.facesScrollbar.getCurrentScroll();
+            for (int i = 0; i < FACE_MAX_ROWS; i++) {
+                int idx = offset + i;
+                if (idx >= rows.size()) {
+                    break;
+                }
                 int fy = y + FILTER_Y + i * FACE_ROW_H;
                 gg.fill(x + 7, fy, x + 7 + STRIP_W, fy + FACE_ROW_H - 1, 0xFF000000 | GLGuiColors.CONTENT);
                 gg.renderOutline(x + 7, fy, STRIP_W, FACE_ROW_H - 1, 0xFF000000 | GLGuiColors.SLOT_DARK);
-                int dot = rows.get(i).extract() ? FACE_EXTRACT_DOT : FACE_OUTPUT_DOT;
+                int dot = rows.get(idx).extract() ? FACE_EXTRACT_DOT : FACE_OUTPUT_DOT;
                 gg.fill(x + 11, fy + 3, x + 16, fy + 8, 0xFF000000 | dot);
+            }
+            // 滚动条滑块（轨道由 PNG 背景烘焙，本类只画滑块）。
+            if (this.facesScrollbar != null) {
+                this.facesScrollbar.render(gg, mouseX, mouseY, partialTick);
             }
         }
         // 槽内物品由 AbstractContainerScreen.render 统一渲染；此处切勿再手动画 slot。
@@ -349,18 +424,26 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
         // Faces 展开行条目文字（renderBg 已画行底与状态点；盖板遮槽，槽物品不会覆盖文字）。
         if (this.showFaces) {
             List<FaceEntry> rows = faceEntries();
-            for (int i = 0; i < rows.size() && i < FACE_MAX_ROWS; i++) {
-                FaceEntry row = rows.get(i);
+            // 滚动偏移（方案 B）：与 renderBg 用同一个 offset，保证行底与文字对齐。
+            int offset = this.facesScrollbar == null ? 0 : this.facesScrollbar.getCurrentScroll();
+            for (int i = 0; i < FACE_MAX_ROWS; i++) {
+                int idx = offset + i;
+                if (idx >= rows.size()) {
+                    break;
+                }
+                FaceEntry row = rows.get(idx);
                 String dirText = Component.translatable(row.extract()
                         ? "gui.general_logistics.face_extract"
                         : "gui.general_logistics.face_output").getString();
                 gg.drawString(this.font, dirText + " @" + row.pos() + " · " + row.side(),
                         20, FILTER_Y + i * FACE_ROW_H + 2, TEXT_MAIN, false);
             }
+            // 滚动位置提示：总数 > 可见行数时在末行下方显示「第 x-y / 共 n 条」。
             int total = rows.size();
             if (total > FACE_MAX_ROWS) {
                 gg.drawString(this.font,
-                        Component.translatable("gui.general_logistics.faces.more", total - FACE_MAX_ROWS),
+                        Component.translatable("gui.general_logistics.faces.scroll_pos",
+                                offset + 1, Math.min(offset + FACE_MAX_ROWS, total), total),
                         20, FILTER_Y + FACE_MAX_ROWS * FACE_ROW_H + 2, GLGuiColors.TEXT_SECONDARY, false);
             } else if (total == 0) {
                 gg.drawString(this.font,
