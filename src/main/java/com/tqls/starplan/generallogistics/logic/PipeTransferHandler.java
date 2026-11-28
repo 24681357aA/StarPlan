@@ -436,11 +436,19 @@ public final class PipeTransferHandler {
         int startedAt = Math.floorMod(net.rrResume, Math.max(1, graph.sources.length));
         boolean moved = false;
         int ran = 0;
+        // N-1 修复（2026-11-28）：续跑游标不能再用「起点 + 已处理数」。
+        // 轻源优先把源循环拆成两轮（round0 只跑轻源、round1 只跑物品源），i 在两轮里都从 0 重扫，
+        // 被 continue 跳过的源不计入 ran —— 于是 (startedAt + ran) 与「实际最后处理的源」脱钩。
+        // 例：len=10 类型 L L I L L I I L I L、budget=8，round0 处理 {0,1,3,4,7,9}(ran=6)、
+        // round1 处理 {2,5}(ran=8) → 写回 rrResume=8，但实际最后处理的是 pi=5，
+        // 索引 6 从未被处理却也被永久跳过 → 源饥饿。
+        // 正解：直接记录本 pass 实际处理的最后一个源 lastPi，写回 (lastPi+1)%len。
+        int lastPi = -1;
         // 轻源优先（2026-11-21）：两遍循环——第一遍跑流体/化学源（单 tank 快探测，各 <0.5ms），
         // 第二遍跑物品源（聚合探测重，单源常吃满 4ms）。单循环时 item 源每 pass 占满预算 →
         // 源循环每 pass 只推进 1 源 → 轻源轮到周期被拖到 8-12 秒（256 PRC 实测 drained=62464
-        // 每 8s 恒定重复）→ 供给缺口 6-10 倍。轻源先跑后每 pass 必轮到；item 源钳 60% 预算
-        // （物品吞吐有 2 倍余量，微降可接受），跑不完由 slotCursor 断点顺延。
+        // 每 8s 恒定重复）→ 供给缺口 6-10 倍。轻源先跑后每 pass 必轮到；item 源由时间预算自然钳制
+        // （见下方 N-2：整 pass 4ms 硬上限，不按源重置），跑不完由 slotCursor 断点顺延。
         for (int round = 0; round < 2 && ran < budgetSources; round++) {
             for (int i = 0; i < graph.sources.length && ran < budgetSources; i++) {
                 if (System.nanoTime() > deadline) {
@@ -468,15 +476,16 @@ public final class PipeTransferHandler {
                             continue; // 第二轮只跑物品独占源
                         }
                         if (!connTripped(level, plan.conn())) {
-                            // 每源重置总预算窗口（transferSource 内部再按资源分段）；
-                            // 物品独占源钳 60%，给同圈轻源留窗口。
-                            pass.deadline = System.nanoTime() + PASS_TIME_BUDGET_NS;
-                            if (itemOnly) {
-                                pass.deadline = System.nanoTime() + PASS_TIME_BUDGET_NS * 3 / 5;
-                            }
+                            // N-2 修复（2026-11-28）：此处原本每源重置 pass.deadline（itemOnly 钳 60%），
+                            // 但外层闸门（:446 `System.nanoTime() > deadline`，局部 final）用的是
+                            // 「整 pass 4ms 上限」——两个变量互不相通，导致首源吃满后后续源全被截断，
+                            // 每源重置形同虚设。4ms 必须保持整 pass 硬上限（8 源 × 4ms = 32ms/tick 会卡死），
+                            // 故删除重置；pass.deadline 由构造器（:885）与 transferSource 内的分段推进
+                            // （:1059/:1064/:1069）设置，timedOut() 仍读它。
                             moved |= pass.transferSource(srcTe, plan);
                         }
                         ran++;
+                        lastPi = pi;   // N-1：记录实际处理的最后一个源，供游标写回
                     }
                 } catch (VirtualMachineError | LinkageError err) {
                     throw err;
@@ -487,8 +496,11 @@ public final class PipeTransferHandler {
                 }
             }
         }
-        // 续跑游标：时间预算截断时下一 pass 从断点继续（对齐 rr 轮转语义）。
-        net.rrResume = (startedAt + ran) % Math.max(1, graph.sources.length);
+        // 续跑游标：时间预算/源数预算截断时下一 pass 从断点继续（对齐 rr 轮转语义）。
+        // N-1 修复（2026-11-28）：用「实际处理的最后一个源 + 1」而非「起点 + 已处理数」——
+        // 后者在两轮循环下会跳空未处理的源（详见 lastPi 声明处注释）。
+        int srcLen = Math.max(1, graph.sources.length);
+        net.rrResume = lastPi >= 0 ? (lastPi + 1) % srcLen : startedAt;
         // 槽级续跑游标（槽位饥饿修复）：记录本 pass 停在哪个槽，下一 pass 从那里继续。
         net.nextSlot = pass.slotCursor;
         // 步骤 4.3（X18）：moved 改净变化判定——extract 失败回源时（insertItem 回灌），
