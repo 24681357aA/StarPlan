@@ -278,7 +278,12 @@ public final class WirelessManagerTransferHandler {
                             modifiable.setStackInSlot(slot, cur.copyWithCount(cur.getCount() + moving.getCount()));
                             left = ItemStack.EMPTY;
                         } else {
-                            left = srcHandler.insertItem(slot, moving, false);
+                            // 聚合 handler（如路由器）：写入口只有 slot 0（其 insertItem 忽略 slot、
+                            // 每次全下游探测+分配），按槽回源会被 slot!=0 守卫拒绝 → 转挂账。
+                            // 2026-11-28 与 RouterItemHandler 的 slot 0 收敛配套。
+                            left = (srcHandler instanceof com.tqls.starplan.generallogistics.api.AggregatedItemHandler)
+                                    ? srcHandler.insertItem(0, moving, false)
+                                    : srcHandler.insertItem(slot, moving, false);
                         }
                     }
                     pass.dbgReturned += (long) (moving.getCount() - left.getCount());

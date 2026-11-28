@@ -858,6 +858,18 @@ public class RouterTileEntity extends BlockEntity {
         }
         @Override
         public net.minecraft.world.item.@NotNull ItemStack insertItem(int slot, net.minecraft.world.item.ItemStack stack, boolean simulate) {
+            // 聚合写入口收敛（2026-11-28，MSPT 修复）：本方法【忽略 slot、每次对全部下游机器做
+            // 完整探测+分配】，而 getSlots() 返回的是「下游机器数」（如 257）。任何遵循
+            // IItemHandler 标准「逐槽遍历」的第三方都会把同一次全下游探测重复执行 getSlots() 遍：
+            //   AE2 ExternalStorageFacade.insertExternal：for(i=0..256) insertItem(i) × SIM+MOD
+            //   → 257×257×2 ≈ 13.2 万次下游跨 mod 访问 = O(N²)，下游满时 MSPT 暴涨。
+            // （Pipez / IntegratedTunnels / Sky Logistics 的 ItemHandlerHelper 同理）
+            // 修复：非 0 槽直接原样返回（"该槽塞不进"是合法 IItemHandler 语义），退化为 O(1) 空转。
+            // GL 内部零影响：PipeTransferHandler.insertInto 对 AggregatedItemHandler 本就只调 slot 0。
+            // 必须在方法第一句——放在 refreshIfNeeded/bridgedMachines 之后，空转仍要付 O(N) 取表成本。
+            if (slot != 0) {
+                return stack;
+            }
             if (stack.isEmpty()) return stack;
             if (!inputFilters[0].matchesItem(stack)) return stack;
             refreshIfNeeded();

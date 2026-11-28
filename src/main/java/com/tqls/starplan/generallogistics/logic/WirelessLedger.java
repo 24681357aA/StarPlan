@@ -124,6 +124,11 @@ public final class WirelessLedger {
                 return ins >= rest.getCount() ? ItemStack.EMPTY : rest.copyWithCount(rest.getCount() - ins);
             }
         }
+        // 聚合 handler（如路由器）：写入口只有 slot 0（其 insertItem 忽略 slot、每次全下游探测+分配），
+        // 按槽遍历会被 slot!=0 守卫拒绝。2026-11-28 与 RouterItemHandler 的 slot 0 收敛配套。
+        if (dst instanceof com.tqls.starplan.generallogistics.api.AggregatedItemHandler) {
+            return dst.insertItem(0, rest, false);
+        }
         // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
         int slots = dst.getSlots();
         for (int slot = 0; slot < slots && !rest.isEmpty(); slot++) {

@@ -1330,7 +1330,12 @@ public final class PipeTransferHandler {
                                     }
                                 }
                                 if (!back.isEmpty()) {
-                                    ItemStack left = src.insertItem(slot, back, false);
+                                    // 聚合 handler（如路由器）写入口只有 slot 0：其 insertItem 忽略 slot、
+                                    // 每次做全下游探测+分配，按源槽 slot 回源会被 slot!=0 的守卫拒绝（转挂账）。
+                                    // 2026-11-28 与 RouterItemHandler 的 slot 0 收敛配套。
+                                    ItemStack left = (src instanceof com.tqls.starplan.generallogistics.api.AggregatedItemHandler)
+                                            ? src.insertItem(0, back, false)
+                                            : src.insertItem(slot, back, false);
                                     int returned = back.getCount() - left.getCount();
                                     if (returned > 0) {
                                         statItemReturned += returned;
