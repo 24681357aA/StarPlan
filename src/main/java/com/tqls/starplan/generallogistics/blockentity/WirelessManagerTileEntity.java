@@ -54,6 +54,10 @@ public class WirelessManagerTileEntity extends BlockEntity {
             } else if (list.size() >= 256) {
                 return FaceResult.FACE_LIMIT;
             } else {
+                // 角色互斥（2026-11-28）：同一 (pos, side) 不能同时是提取面和输出面——
+                // extracts/outputs 是两个独立 List，此前两侧都 add 会让该面既被当源又被当目的地，
+                // 物品原地打转、调度名单重叠。写入侧清一次永久正确（优于传输侧每 pass 判）。
+                (extract ? cfg.outputs : cfg.extracts).remove(ref);
                 list.add(ref);
                 setChanged();
                 return FaceResult.ADDED;
@@ -63,21 +67,22 @@ public class WirelessManagerTileEntity extends BlockEntity {
         }
     }
 
+    /**
+     * 单面 toggle：{@code shift=true} 操作提取面（extracts），{@code shift=false} 操作输出面（outputs）。
+     *
+     * <p>2026-11-28 修正：原实现 shift 分支查/删的是 {@code getChannelFaces(channel, false)}（输出面）
+     * 而添加用的是 {@code true}（提取面）——查删加三处口径不一致，导致 shift 右键一个已在
+     * extracts 里的面既不会移除、也无法正确 toggle。现统一为 {@code !shift} 表示 extract。</p>
+     */
     public FaceResult interactFace(int channel, BlockPos pos, Direction side, boolean shift) {
         FaceRef ref = new FaceRef(pos, side);
-        if (shift) {
-            if (getChannelFaces(channel, false).contains(ref)) {
-                removeFace(channel, pos, side, false);
-                return FaceResult.REMOVED;
-            } else {
-                return setFace(channel, pos, side, true);
-            }
-        } else if (getChannelFaces(channel, true).contains(ref)) {
-            removeFace(channel, pos, side, true);
+        // shift=提取面（extract=true），否则输出面（extract=false）——三处必须同一口径。
+        boolean extract = shift;
+        if (getChannelFaces(channel, extract).contains(ref)) {
+            removeFace(channel, pos, side, extract);
             return FaceResult.REMOVED;
-        } else {
-            return setFace(channel, pos, side, false);
         }
+        return setFace(channel, pos, side, extract);
     }
 
     public void removeFace(int channel, BlockPos pos, Direction side, boolean extract) {
@@ -96,6 +101,9 @@ public class WirelessManagerTileEntity extends BlockEntity {
         FaceRef ref = new FaceRef(pos, side);
         if (list.contains(ref)) return false;
         if (list.size() >= 256) return false;
+        // 角色互斥（2026-11-28）：同 setFace 的理由——加入本侧前先清对面侧的同一面，
+        // 保证一个面只有一种角色（提取 或 输出），不会同时出现在两个名单里。
+        (extract ? cfg.outputs : cfg.extracts).remove(ref);
         list.add(ref);
         setChanged();
         return true;
@@ -138,6 +146,16 @@ public class WirelessManagerTileEntity extends BlockEntity {
                     continue;
                 }
                 cfg.outputs.add(new FaceRef(BlockPos.of(o.getLong("P")), oSide));
+            }
+            // 旧存档迁移（2026-11-28）：角色互斥规则加入前，同一 (pos, side) 可能同时存在于
+            // extracts 与 outputs（两侧独立 List、写入互不检查）。加载时以 outputs 为准清掉
+            // extracts 侧的重复项，避免旧存档继续出现「同一面既抽又送、物品原地打转」。
+            int before = cfg.extracts.size();
+            cfg.extracts.removeIf(cfg.outputs::contains);
+            if (cfg.extracts.size() != before) {
+                com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.warn(
+                        "[GL] wireless manager ch{}: dropped {} duplicate extract face(s) that were also outputs (role-exclusivity migration)",
+                        channel, before - cfg.extracts.size());
             }
             for (int j = 0; j < 3; j++) {
                 if (channelTag.contains("Filter" + j)) {
