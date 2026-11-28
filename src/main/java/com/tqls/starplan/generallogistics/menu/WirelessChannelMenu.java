@@ -164,17 +164,33 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         if (index < 0 || index >= SLOT_COUNT) {
             return;
         }
-        ItemStack copy = stack.copyWithCount(1);
+        // 2026-11-28 介质页门禁：只有停在物品页（type==0）才允许写入物品标记。
+        // 三介质页共用同一批可视槽，不按页拦截就会在物品页标进流体、流体页标进物品，
+        // 而该标记会被写进当前页的 Filters.<type>，服务端按介质匹配时用不上（死数据）。
+        // 清除（空栈）恒允许，否则跨页残留删不掉。
+        boolean clearing = stack == null || stack.isEmpty();
+        if (!clearing && this.type != 0) {
+            return;
+        }
+        ItemStack copy = clearing ? ItemStack.EMPTY : stack.copyWithCount(1);
         this.ghosts[index] = copy;
         filter.setItem(index, copy);
     }
 
-    /** JEI 流体 ghost 录入口：写真相源，镜像物品槽置空。 */
+    /**
+     * 流体 ghost 录入口：写真相源，镜像物品槽置空。
+     *
+     * <p>2026-11-28 介质页门禁：只有停在流体页（type==1）才允许写入。空流体栈恒允许。</p>
+     */
     public void setGhostFluid(int index, net.neoforged.neoforge.fluids.FluidStack fluid) {
         if (index < 0 || index >= SLOT_COUNT) {
             return;
         }
-        this.ghosts[index] = fluid.copy();
+        boolean clearing = fluid == null || fluid.isEmpty();
+        if (!clearing && this.type != 1) {
+            return;
+        }
+        this.ghosts[index] = clearing ? null : fluid.copy();
         filter.setItem(index, ItemStack.EMPTY);
     }
 
