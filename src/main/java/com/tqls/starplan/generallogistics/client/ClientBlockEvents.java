@@ -34,13 +34,16 @@ public class ClientBlockEvents {
                     play(SoundEvents.UI_BUTTON_CLICK.value(), 1.0F);
                 }
             } else {
-                if (Screen.hasControlDown()) {
-                    ModLog.LOGGER.info("[GL batch] client sending pos={} side={} shift={}", event.getPos(), event.getHitVec().getDirection(), event.getEntity().isShiftKeyDown());
-                    PacketDistributor.sendToServer(new SyncWrenchBatchFacePacket(List.of(event.getPos()), event.getHitVec().getDirection(), event.getEntity().isShiftKeyDown()));
-                    event.setUseItem(TriState.TRUE);
-                    event.setCancellationResult(InteractionResult.SUCCESS);
-                    event.setCanceled(true);
-                }
+                // 对齐 AE2LT：扳手右键方块的控制统一交给服务端 packet 处理（客户端只发意图；Ctrl=整组、非Ctrl=单块）。
+                java.util.List<net.minecraft.core.BlockPos> group = Screen.hasControlDown()
+                        ? WrenchHighlightRenderer.computeBatchGroup(event.getLevel(), event.getPos())
+                        : java.util.List.of(event.getPos());
+                ModLog.LOGGER.info("[GL batch] client sending {} face(s) ctrl={} side={} shift={}",
+                        group.size(), Screen.hasControlDown(), event.getHitVec().getDirection(), event.getEntity().isShiftKeyDown());
+                PacketDistributor.sendToServer(new SyncWrenchBatchFacePacket(group, event.getHitVec().getDirection(), event.getEntity().isShiftKeyDown()));
+                event.setUseItem(TriState.TRUE);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+                event.setCanceled(true);
                 play(SoundEvents.UI_BUTTON_CLICK.value(), 1.0F);
             }
         }

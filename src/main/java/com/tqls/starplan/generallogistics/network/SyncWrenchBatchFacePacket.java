@@ -71,27 +71,60 @@ public record SyncWrenchBatchFacePacket(List<BlockPos> positions, Direction face
                 return;
             }
             int channel = com.tqls.starplan.generallogistics.items.FactoryWrenchItem.getChannel(wrench);
-            int changed = 0;
-            // 防御性上限：客户端单次点击发 1 面，列表语义预留批量；伪造包最多处理 64 面。
-            int cap = Math.min(msg.positions().size(), 64);
+            // 防御性上限：真·批量（整组同类型方块，batchGroup 上限 256）；伪造包最多处理 256 面。
+            int cap = Math.min(msg.positions().size(), 256);
+            boolean extracting = msg.blocked(); // shift=提取面，否则输出面
+            java.util.List<BlockPos> todo = new java.util.ArrayList<>();
             for (int i = 0; i < cap; i++) {
                 BlockPos pos = msg.positions().get(i);
-                if (pos == null) {
-                    continue;
-                }
-                if (player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > 64.0D) {
-                    continue;
-                }
-                WirelessManagerTileEntity.FaceResult result = te.interactFace(channel, pos, msg.face(), msg.blocked());
-                if (result == WirelessManagerTileEntity.FaceResult.ADDED
-                        || result == WirelessManagerTileEntity.FaceResult.REMOVED) {
-                    changed++;
-                }
-                if (result == WirelessManagerTileEntity.FaceResult.ADDED
-                        && level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
-                    BlockEvents.spawnFaceParticles(serverLevel, pos, msg.face(), msg.blocked());
+                if (pos == null) continue;
+                if (player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > 64.0D) continue;
+                todo.add(pos);
+            }
+            // 对齐 AE2LT 过载 ME 接口 planMultiFacePerTarget：整组统一决策——整组已全在该面则整组移除，否则整组确保添加（幂等，不加了又删）。
+            List faces = te.getChannelFaces(channel, extracting);
+            boolean allPresent = !todo.isEmpty();
+            for (BlockPos pos : todo) {
+                if (!faces.contains(new WirelessManagerTileEntity.FaceRef(pos, msg.face()))) {
+                    allPresent = false;
+                    break;
                 }
             }
+            int changed = 0;
+            if (allPresent) {
+                for (BlockPos pos : todo) {
+                    int sz = faces.size();
+                    te.removeFace(channel, pos, msg.face(), extracting);
+                    if (faces.size() < sz) changed++;
+                }
+            } else {
+                // 上限提示（原 BlockEvents.setFactoryWrenchFace 的 CHANNEL_LIMIT / FACE_LIMIT 提示，
+                // 单面路径已收敛到本包，提示也搬过来，否则超限时静默无反馈）。
+                if (channel < 1 || channel > 64) {
+                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                            "msg.general_logistics.channel_max"), true);
+                    return;
+                }
+                if (faces.size() >= 256) {
+                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                            extracting ? "msg.general_logistics.face_limit_extract"
+                                    : "msg.general_logistics.face_limit_output", channel), true);
+                    return;
+                }
+                for (BlockPos pos : todo) {
+                    if (te.ensureFace(channel, pos, msg.face(), extracting)) {
+                        changed++;
+                        if (level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+                            BlockEvents.spawnFaceParticles(serverLevel, pos, msg.face(), extracting);
+                        }
+                    }
+                }
+            }
+            if (changed > 0) {
+                level.sendBlockUpdated(bound, level.getBlockState(bound), level.getBlockState(bound),
+                        net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+            }
+            com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.info("[GL batch] server handled {} pos (extract={}), changed {} (channel {})", todo.size(), extracting, changed, channel);
             player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                     "msg.general_logistics.batch_done", changed), true);
         });

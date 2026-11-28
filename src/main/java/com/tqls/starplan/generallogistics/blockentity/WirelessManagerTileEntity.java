@@ -88,6 +88,19 @@ public class WirelessManagerTileEntity extends BlockEntity {
         setChanged();
     }
 
+    /** 幂等添加面（已在则不动、未满则加），返回是否新增。批量设面用（对齐 AE2LT 过载接口 addOrUpdate 语义）。 */
+    public boolean ensureFace(int channel, BlockPos pos, Direction side, boolean extract) {
+        if (channel < 1 || channel > 64) return false;
+        ChannelConfig cfg = ensureChannel(channel);
+        List list = extract ? cfg.extracts : cfg.outputs;
+        FaceRef ref = new FaceRef(pos, side);
+        if (list.contains(ref)) return false;
+        if (list.size() >= 256) return false;
+        list.add(ref);
+        setChanged();
+        return true;
+    }
+
     public List getChannelFaces(int channel, boolean extract) {
         if (!hasChannel(channel)) return new ArrayList<>();
         ChannelConfig cfg = channels.get(channel);

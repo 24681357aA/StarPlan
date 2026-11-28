@@ -276,32 +276,37 @@ public final class WrenchHighlightRenderer {
     }
 
     /** Ctrl 批量：以起点为首、BFS 收集相连同类方块（上限 256），5 tick 缓存。 */
-    private static List<BlockPos> batchGroup(Level level, BlockPos start) {
+    /** 无缓存整组计算（6向同 Block flood-fill，上限256）——供客户端右键批量设面调用，避开渲染缓存干扰。 */
+    static List<BlockPos> computeBatchGroup(Level level, BlockPos start) {
+        Block block = level.getBlockState(start).getBlock();
+        List<BlockPos> group = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        group.add(start);
+        seen.add(start.asLong());
+        queue.add(start);
+        while (!queue.isEmpty() && group.size() < 256) {
+            BlockPos cur = queue.poll();
+            for (Direction dir : Direction.values()) {
+                if (group.size() >= 256) {
+                    break;
+                }
+                BlockPos next = cur.relative(dir);
+                if (seen.add(next.asLong()) && level.getBlockState(next).getBlock() == block) {
+                    group.add(next);
+                    queue.add(next);
+                }
+            }
+        }
+        return group;
+    }
+
+    static List<BlockPos> batchGroup(Level level, BlockPos start) {
         long now = level.getGameTime();
         if (!start.equals(cachedBatchStart) || now - cachedBatchStamp >= BATCH_SCAN_TICKS) {
             cachedBatchStart = start;
             cachedBatchStamp = now;
-            Block block = level.getBlockState(start).getBlock();
-            List<BlockPos> group = new ArrayList<>();
-            Set<Long> seen = new HashSet<>();
-            ArrayDeque<BlockPos> queue = new ArrayDeque<>();
-            group.add(start);
-            seen.add(start.asLong());
-            queue.add(start);
-            while (!queue.isEmpty() && group.size() < 256) {
-                BlockPos cur = queue.poll();
-                for (Direction dir : Direction.values()) {
-                    if (group.size() >= 256) {
-                        break;
-                    }
-                    BlockPos next = cur.relative(dir);
-                    if (seen.add(next.asLong()) && level.getBlockState(next).getBlock() == block) {
-                        group.add(next);
-                        queue.add(next);
-                    }
-                }
-            }
-            cachedBatchGroup = group;
+            cachedBatchGroup = computeBatchGroup(level, start);
         }
         return cachedBatchGroup;
     }

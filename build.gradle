@@ -160,6 +160,7 @@ dependencies {
     implementation "curse.maven:glodium-957920:5821676" //glodium
     implementation "curse.maven:geckolib-388172:8350073" //geckolib
     implementation "curse.maven:placebo-283644:8463693" //placebo
+    implementation "curse.maven:kotlin-for-forge-351264:9641139"
 
     implementation "curse.maven:jei-unofficial-1642978:8940589" //JEI
     implementation "curse.maven:emi-580555:8081408" //emi
@@ -191,9 +192,17 @@ dependencies {
     //implementation "curse.maven:ultra-cell-1708221:8990398" //UltraCell
     implementation "curse.maven:fantasy-pattern-1637179:8631947" //Fantasy Pattern
     implementation "curse.maven:mekanism-268560:7904058" //Mekanism
+    //implementation "curse.maven:mekanism-more-machine-1275257:9393169"
+    //implementation "curse.maven:mekanism-empowered-core-1256399:8064667"
+    //implementation "curse.maven:mekanism-empowered-1256390:8064666"
+    //implementation "curse.maven:mekanism-extras-1026040:9476799"
+    implementation "curse.maven:mekanism-card-1495058:8498626"
     implementation "curse.maven:applied-mekanistics-574300:7096962" //Applied Mekanistics
     implementation "curse.maven:mek-energistics-1564287:8698196" //Mek Energistics
     //implementation "curse.maven:some-useless-things-1401600:8933606" //UseLess
+    //implementation "curse.maven:pipez-443900:8351631"
+    //implementation "curse.maven:pipez-optimizer-1643017:9525322"
+    //implementation "curse.maven:mekanism-pipez-fix-1233861:7661970"
     implementation "curse.maven:neoecoprototype-1695260:9208770" //NeoECO Prototype
     implementation "curse.maven:jade-324717:8591319" //Jade
     implementation "curse.maven:sophisticated-core-618298:9806995"

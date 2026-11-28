@@ -154,7 +154,11 @@ public class BlockEvents {
             BlockState state = level.getBlockState(event.getPos());
             ServerPlayer serverPlayer;
             if (state.getBlock() instanceof WirelessManagerBlock) {
-                if (!level.isClientSide() && player instanceof ServerPlayer) {
+                // 客户端侧放行，交给 ClientBlockEvents 播音效/发包（同 else 分支的理由：顺序不保证）。
+                if (level.isClientSide()) {
+                    return false;
+                }
+                if (player instanceof ServerPlayer) {
                     serverPlayer = (ServerPlayer) player;
                     if (FactoryWrenchItem.isBoundTo(held, event.getPos())) {
                         WirelessManagerBlock.openChannelGui(serverPlayer, event.getPos(), FactoryWrenchItem.getChannel(held));
@@ -170,14 +174,18 @@ public class BlockEvents {
                 event.setCanceled(true);
                 return true;
             } else {
-                if (!level.isClientSide() && player instanceof ServerPlayer) {
-                    serverPlayer = (ServerPlayer) player;
-                    boolean shift = player.isShiftKeyDown();
-                    Direction side = event.getHitVec().getDirection();
-                    if (!isBatchProcessed(event.getPos(), side, shift, level.getGameTime())) {
-                        setFactoryWrenchFace(serverPlayer, held, event.getPos(), side, shift);
-                    }
+                // 客户端侧必须完全放行，绝不能 cancel：ClientBlockEvents（同样挂在 NeoForge.EVENT_BUS 上）
+                // 负责发批量/单面 packet，两个 handler 的执行顺序不保证——若本 handler 先跑并 cancel，
+                // ClientBlockEvents 就永远收不到事件，[GL batch] 一条都不会出现（2026-11-28 实测踩坑）。
+                if (level.isClientSide()) {
+                    return false;
                 }
+                // 服务端权威设面：统一由 SyncWrenchBatchFacePacket 处理（客户端非 Ctrl 发单 pos、
+                // Ctrl 发整组），其 allPresent 判定天然就是 toggle 语义（已在→移除、不在→添加）。
+                // 【不可在此再做单面 setFactoryWrenchFace】：会与 packet 对点击方块双处理——
+                //   添加时 A 被本处 toggle 一次、packet 再 ensure 整组（看起来"成功"）；
+                //   移除时 A 被本处先删掉，导致 packet 的 allPresent 变 false 走"添加"分支，
+                //   整组移除永远进不去（2026-11-28 用户实测：能加不能移）。
                 event.setUseBlock(TriState.FALSE);
                 event.setUseItem(TriState.FALSE);
                 event.setCancellationResult(InteractionResult.SUCCESS);

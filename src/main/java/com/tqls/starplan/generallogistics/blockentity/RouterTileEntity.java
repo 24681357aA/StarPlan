@@ -924,18 +924,50 @@ public class RouterTileEntity extends BlockEntity {
                 totalCap = probeCacheTotal;
                 handlers = probeCacheHandlers;   // P0-2：命中分支必须一并恢复 handlers
             } else {
+                // [临时诊断] 逐台探测失败原因归类（定位"257 台全 0"用，定位后移除）。
+                int dbgNoLevel = 0, dbgNoHandler = 0, dbgZeroCap = 0;
+                long dbgSampleMek = -2L, dbgSampleGeneric = -2L;
                 for (int i = 0; i < n; i++) {
                     RouterNetwork.Machine m = list.get(i);
                     Level w = machineLevel(m);
-                    if (w == null) continue;
+                    if (w == null) {
+                        dbgNoLevel++;
+                        continue;
+                    }
                     IItemHandler h = CapabilityCache.item(w, m.pos, m.side.getOpposite());
-                    if (h == null) continue;
+                    if (h == null) {
+                        dbgNoHandler++;
+                        continue;
+                    }
                     handlers[i] = h;
                     long cap = probeCapacity(m, h, stack, probeAmount, tickNow);
                     if (cap > 0L) {
                         caps[i] = cap;
                         totalCap += cap;
+                    } else {
+                        dbgZeroCap++;
+                        // 采样前 3 台：区分「Mek 大数探测返 0」与「通用逐槽探测返 0」
+                        if (dbgSampleMek == -2L) {
+                            dbgSampleMek = com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled()
+                                    ? com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
+                                            .probeCapacity(w, m.pos, m.side.getOpposite(), stack, probeAmount)
+                                    : -3L;
+                            net.minecraft.world.item.ItemStack full = stack.copyWithCount((int) Math.min(probeAmount, Integer.MAX_VALUE));
+                            int[] sl = insertableSlotsFor(m, h, stack, tickNow);
+                            for (int s : sl) {
+                                if (full.isEmpty()) break;
+                                full = h.insertItem(s, full, true);
+                            }
+                            dbgSampleGeneric = (long) Math.min(probeAmount, Integer.MAX_VALUE) - full.getCount();
+                        }
                     }
+                }
+                if (com.tqls.starplan.generallogistics.logic.PipeTransferHandler.diagLogOn
+                        && com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.isDebugEnabled()) {
+                    com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
+                            "[GL diag] mode0 probe-fail n={} noLevel={} noHandler={} zeroCap={} sampleMekCap={} sampleGenericCap={} probeAmount={} item={}",
+                            n, dbgNoLevel, dbgNoHandler, dbgZeroCap, dbgSampleMek, dbgSampleGeneric,
+                            probeAmount, stack.getItem());
                 }
                 // 写缓存（克隆副本：本在caps 与缓存分离，EXECUTE 修正只作用缓存）
                 // 写缓存（克隆副本：本在caps 与缓存分离，EXECUTE 修正只作用缓存）
@@ -988,7 +1020,7 @@ public class RouterTileEntity extends BlockEntity {
                 long mekIns = -1L;
                 if (com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled()) {
                     mekIns = com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
-                            .insert(machineLevel(m), m.pos, m.side, remaining, wantCount, simulate);
+                            .insert(machineLevel(m), m.pos, m.side.getOpposite(), remaining, wantCount, simulate);
                 }
                 if (mekIns >= 0L) {
                     // 2026-11-23：Mek 大数插入（IInventorySlot getLimit 上限，Bin/大容量目标一次塞大数）。
@@ -1215,7 +1247,7 @@ public class RouterTileEntity extends BlockEntity {
             // 一次就能测出真实可收量（含 Bin 类大容量目标），且省逐槽调用。
             if (com.tqls.starplan.generallogistics.utils.MekanismUtils.isMekanismInstalled()) {
                 long mekCap = com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
-                        .probeCapacity(machineLevel(m), m.pos, m.side, template, probe);
+                        .probeCapacity(machineLevel(m), m.pos, m.side.getOpposite(), template, probe);
                 if (mekCap >= 0L) {
                     return mekCap;
                 }
