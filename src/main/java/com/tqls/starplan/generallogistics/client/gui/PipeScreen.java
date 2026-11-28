@@ -1,6 +1,7 @@
 package com.tqls.starplan.generallogistics.client.gui;
 import com.tqls.starplan.generallogistics.blocks.FluidPipeBlock;
 import com.tqls.starplan.generallogistics.blocks.GasPipeBlock;
+import com.tqls.starplan.generallogistics.blockentity.PipeTileEntity;
 import com.tqls.starplan.StarPlanConfig;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGhostRenderer;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGuiColors;
@@ -337,17 +338,25 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         // 问题2：手持流体/化学容器左键 ghost 槽 → 录介质（右键清除与物品 ghost 仍走 GLTagEditor）。
         // 2026-11-28：改用 Scrolled 版本——与物品路径同口径加滚动偏移，
         // 否则滚到第 2 页后介质会全写进第 1 页（症状：除前 24 格外标记不显示在对应格子）。
-        if (this.filterMode == 0 && GhostContainerResolver.handleGhostSlotClickScrolled(mouseX, mouseY, button,
-                this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
-                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GHOST_ROWS,
-                this.menu.getFilterScroll())) {
+        // 2026-11-28 介质门禁：只有本管道支持流体/化学时才启用（物品管道不该能标流体）。
+        if (this.filterMode == 0
+                && (this.menu.supportsMedia(PipeTileEntity.MEDIA_FLUID)
+                    || this.menu.supportsMedia(PipeTileEntity.MEDIA_CHEMICAL))
+                && GhostContainerResolver.handleGhostSlotClickScrolled(mouseX, mouseY, button,
+                        this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
+                        this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GHOST_ROWS,
+                        this.menu.getFilterScroll())) {
             return true;
         }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的主录入通道）。
         // 2026-11-28：改用 Scrolled 版本——命中局部索引会加滚动偏移换算成真实数据索引。
-        if (this.filterMode == 0 && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
-                this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), FILTER_Y,
-                GLTagEditor.GHOST_COLS, GHOST_ROWS, this.menu.getFilterScroll())) {
+        // 2026-11-28 介质门禁：只有物品管道才允许标物品；但**右键清除必须保留**，
+        // 否则流体/化学管道上右键删不掉已有 ghost。
+        if (this.filterMode == 0
+                && (button == 1 || this.menu.supportsMedia(PipeTileEntity.MEDIA_ITEM))
+                && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
+                        this.leftPos, this.topPos, this.menu::setGhostItem, this.menu.getCarried(), FILTER_Y,
+                        GLTagEditor.GHOST_COLS, GHOST_ROWS, this.menu.getFilterScroll())) {
             return true;
         }
         // P-10：tag 列表点击（左键编辑 / 右键删除）——先于 super 吞事件，防槽位误触。

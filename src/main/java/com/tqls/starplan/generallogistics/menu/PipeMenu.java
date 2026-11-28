@@ -73,6 +73,16 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
      * 但两端 Menu 是同一份代码，故保留字段，由客户端滚动时改。</p>
      */
     private int filterScroll;
+    /**
+     * 本管道支持的介质位掩码（2026-11-28）。
+     *
+     * <p>取值来自 {@link PipeTileEntity#mediaMask()}：物品管道 {@code MEDIA_ITEM}、
+     * 流体管道 {@code MEDIA_FLUID}、气体管道 {@code MEDIA_CHEMICAL}、
+     * 通用管道三者按位或。</p>
+     *
+     * <p>用途：GUI 只启用对应类型的标记路径，避免「物品管道标流体」这类跨介质死数据。</p>
+     */
+    private int mediaMask;
     /** Tag 模式过滤串（最多 {@link PipeFilter#MAX_TAGS} 个），随整包往返服务端。 */
     private final com.tqls.starplan.generallogistics.menu.TagList tags = new com.tqls.starplan.generallogistics.menu.TagList();
     /**
@@ -92,6 +102,10 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
         this.side = side;
         this.filter = new SimpleContainer(SLOT_COUNT);
         this.registryAccess = inv.player != null ? inv.player.level().registryAccess() : null;
+        // 2026-11-28：解析本管道的介质掩码（物品/流体/气体各一位）。
+        // GUI 据此只启用对应类型的标记路径——否则物品管道能标流体、流体管道能标物品，
+        // 标记会写进 ghosts[] 但服务端匹配时用不上（死数据）。
+        this.mediaMask = resolveMediaMask(inv, pos);
         // 步骤 1.7c：从服务端现值初始化。payload 唯一生产者是 PipeTileEntity.getConfigNbt()
         // （统一 schema），config 为空/缺 Filters.0 时保持与旧实现相同的默认值。
         CompoundTag filterTag = PipeConfigSchema.filter(config, PipeConfigSchema.MEDIA_ITEM);
@@ -128,6 +142,39 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
         for (int col = 0; col < 9; col++) {
             addSlot(new Slot(inv, col, 8 + col * 18, HOTBAR_Y));
         }
+    }
+
+    // ---- 介质掩码（2026-11-28）----
+
+    /**
+     * 从方块实体解析介质掩码。
+     *
+     * <p>客户端进 GUI 时方块实体通常已同步，{@code mediaMask()} 是常量返回（各子类覆写），
+     * 不依赖同步字段，两端都可靠。</p>
+     *
+     * <p>兜底：拿不到实体时按「物品管道」处理——这与本类长期以来的默认行为一致
+     * （{@link PipeConfigSchema#MEDIA_ITEM} 硬编码），不会让老场景突然失去标记能力。</p>
+     */
+    private static int resolveMediaMask(Inventory inv, BlockPos pos) {
+        if (inv.player != null && inv.player.level() != null) {
+            if (inv.player.level().getBlockEntity(pos) instanceof PipeTileEntity te) {
+                int mask = te.mediaMask();
+                if (mask != 0) {
+                    return mask;
+                }
+            }
+        }
+        return PipeTileEntity.MEDIA_ITEM;
+    }
+
+    /** 本管道支持的介质位掩码（{@link PipeTileEntity#MEDIA_ITEM} 等按位或）。 */
+    public int getMediaMask() {
+        return this.mediaMask;
+    }
+
+    /** 是否支持指定介质（GUI 用它决定哪条标记路径可用）。 */
+    public boolean supportsMedia(int mediaBit) {
+        return (this.mediaMask & mediaBit) != 0;
     }
 
     private static int clamp(int v, int min, int max) {
@@ -179,22 +226,47 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
         }
     }
 
-    /** JEI ghost 录入口（参考 1.20.1 setGhostItem）：写真相源 + 镜像到容器槽渲染。 */
+    /**
+     * 物品 ghost 录入口（参考 1.20.1 setGhostItem）：写真相源 + 镜像到容器槽渲染。
+     *
+     * <p>2026-11-28 介质门禁：本管道不支持物品时拒绝写入。这是<b>最后一道防线</b>——
+     * GUI 点击路径与 JEI/EMI 拖放路径都会经过这里，在此统一拦截可覆盖所有入口。
+     * 否则物品管道能标流体、流体管道能标物品，标记会写进 {@code ghosts[]} 但服务端
+     * 匹配时 {@code instanceof} 判断用不上（死数据）。</p>
+     *
+     * <p><b>⚠ 空栈（清除）不受门禁限制</b>：右键清除走的也是本方法（传 EMPTY），
+     * 若一并挡掉，流体/化学管道上就永远删不掉已有 ghost。清除是无害操作，任何介质
+     * 管道都应允许。</p>
+     */
     public void setGhostItem(int index, ItemStack stack) {
         if (index < 0 || index >= SLOT_COUNT) {
             return;
         }
-        ItemStack copy = stack.copyWithCount(1);
+        // 清除（空栈）恒允许；写入才校验介质。
+        boolean clearing = stack == null || stack.isEmpty();
+        if (!clearing && !supportsMedia(PipeTileEntity.MEDIA_ITEM)) {
+            return;
+        }
+        ItemStack copy = stack == null ? ItemStack.EMPTY : stack.copyWithCount(1);
         this.ghosts[index] = copy;
         filter.setItem(index, copy);
     }
 
-    /** JEI 流体 ghost 录入口（参考 1.20.1 setGhostFluid）：写真相源，镜像物品槽置空。 */
+    /**
+     * 流体 ghost 录入口（参考 1.20.1 setGhostFluid）：写真相源，镜像物品槽置空。
+     *
+     * <p>2026-11-28 介质门禁：本管道不支持流体时拒绝写入（见 {@link #setGhostItem}）。
+     * 空流体栈（清除）恒允许。</p>
+     */
     public void setGhostFluid(int index, net.neoforged.neoforge.fluids.FluidStack fluid) {
         if (index < 0 || index >= SLOT_COUNT) {
             return;
         }
-        this.ghosts[index] = fluid.copy();
+        boolean clearing = fluid == null || fluid.isEmpty();
+        if (!clearing && !supportsMedia(PipeTileEntity.MEDIA_FLUID)) {
+            return;
+        }
+        this.ghosts[index] = clearing ? null : fluid.copy();
         filter.setItem(index, ItemStack.EMPTY);
     }
 
@@ -203,9 +275,15 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
      * {@code chemicalStack} 以 Object 承载 Mek ChemicalStack（软依赖隔离，本类与
      * client 屏均不 import mekanism 类型）；真相源 {@link #ghosts} 由
      * {@code PipeFilter.writeGhost} 的 "c" 分支序列化，镜像物品槽置空。
+     *
+     * <p>2026-11-28 介质门禁：本管道不支持化学介质时拒绝写入（见 {@link #setGhostItem}）。
+     * null（清除）恒允许。</p>
      */
     public void setGhostChem(int index, Object chemicalStack) {
         if (index < 0 || index >= SLOT_COUNT) {
+            return;
+        }
+        if (chemicalStack != null && !supportsMedia(PipeTileEntity.MEDIA_CHEMICAL)) {
             return;
         }
         this.ghosts[index] = chemicalStack;
