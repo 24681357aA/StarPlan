@@ -210,6 +210,9 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     /** 模式变化后的统一同步：按钮图标镜像、tag 编辑态清空、状态行文本重建。 */
     private void syncPageUi() {
         this.facesBtn.setCurrentValue(this.showFaces ? 1 : 0);
+        // 方案 A（2026-11-28）：面列表页真正卸载 16 个 ghost 过滤槽（它们与面列表共用 y=16 区域，
+        // 只靠 isActive() 挡不住绘制，槽框会露出来）；切回过滤页再加回。
+        this.menu.setFilterSlotsVisible(!this.showFaces);
         boolean tagMode = this.menu.getFilterMode() == 1 && !this.showFaces;
         GLTagEditor.syncVisible(this.tagInput, tagMode);
         this.tagInput.setValue("");
@@ -228,9 +231,11 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     /** Faces 统计：{抽出数, 输出数}（状态行「频道 N · 抽出 x · 输出 y」）。 */
     private int[] countFaces() {
         int extract = 0, output = 0;
-        var faces = this.menu.getConfig().getCompound("Faces");
+        // 同 faceEntries()：Faces 是 ListTag，必须 getList 按索引读（原 getCompound 恒空，
+        // 导致状态行的「抽出 x · 输出 y」也一直是 0 · 0）。
+        var faces = this.menu.getConfig().getList("Faces", net.minecraft.nbt.Tag.TAG_COMPOUND);
         for (int i = 0; i < faces.size(); i++) {
-            var entry = faces.getCompound(String.valueOf(i));
+            var entry = faces.getCompound(i);
             if (entry.isEmpty()) {
                 continue;
             }
@@ -249,9 +254,14 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
 
     private List<FaceEntry> faceEntries() {
         List<FaceEntry> rows = new ArrayList<>();
-        var faces = this.menu.getConfig().getCompound("Faces");
+        // Faces 的真相类型是 ListTag（写入端 WirelessManagerTileEntity.facesTag 用
+        // `ListTag faces = new ListTag(); faces.add(compound)`），必须用 getList 按索引取。
+        // 2026-11-28 修复：此前用 getCompound("Faces").getCompound("0"/"1"/...) 按复合表键读，
+        // ListTag 不是 CompoundTag → getCompound 恒返回空 CompoundTag → size()=0 → rows 恒空，
+        // 表现为「面其实已绑定且功能正常，但界面永远显示暂无绑定面」。
+        var faces = this.menu.getConfig().getList("Faces", net.minecraft.nbt.Tag.TAG_COMPOUND);
         for (int i = 0; i < faces.size(); i++) {
-            var entry = faces.getCompound(String.valueOf(i));
+            var entry = faces.getCompound(i);
             if (entry.isEmpty()) {
                 continue;
             }

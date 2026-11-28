@@ -45,6 +45,14 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
      * 容器只做物品 ghost 的镜像渲染，序列化以本数组为准，防止关窗时把非物品 ghost 覆盖清掉。
      */
     private final Object[] ghosts = new Object[SLOT_COUNT];
+    /**
+     * 方案 A（2026-11-28）：16 个 ghost 过滤槽的引用——切到「面列表」页时把它们从
+     * {@code menu.slots} 真正移除，切回过滤页再加回，使槽框彻底消失（而非只靠 isActive
+     * 挡交互 + 盖板遮挡）。
+     */
+    private final Slot[] filterSlots = new Slot[SLOT_COUNT];
+    /** 当前 16 格是否已挂载在 slots 里（避免重复 add/remove）。 */
+    private boolean filterSlotsAttached = true;
 
     public WirelessChannelMenu(int windowId, Inventory inv, FriendlyByteBuf buf) {
         this(windowId, inv, buf.readBlockPos(), buf.readInt(), GuiPayloads.readNbt(buf));
@@ -78,15 +86,18 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         this.transferMode = Math.max(0, Math.min(2, this.config.contains("Mode") ? this.config.getInt("Mode") : 0));
         
         // Filter slots（三期：16 格 8×2 @(8,16)，与 wireless_channel.png / Screen 常量三处同步）
+        // 2026-11-28 方案 A：这 16 格与「面列表」共用同一块区域（均从 y=16 起），原先无条件
+        // addSlot + isActive() 只挡交互、不挡绘制，切到面列表页时格子仍会画出来（盖板盖不全）。
+        // 改为保留引用，切页时真正把槽从 menu.slots 移除/加回，槽框随之消失。
         for (int i = 0; i < SLOT_COUNT; i++) {
-            addSlot(new Slot(filter, i, 8 + i % 8 * 18, 16 + i / 8 * 18) {
+            Slot s = new Slot(filter, i, 8 + i % 8 * 18, 16 + i / 8 * 18) {
                 @Override
                 public boolean mayPlace(@NotNull ItemStack stack) { return false; }
                 @Override
                 public boolean mayPickup(@NotNull Player player) { return false; }
-                @Override
-                public boolean isActive() { return WirelessChannelMenu.this.filterMode == 0; }
-            });
+            };
+            this.filterSlots[i] = s;
+            addSlot(s);
         }
         
         // Player inventory
@@ -100,6 +111,36 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         for (int col = 0; col < 9; col++) {
             addSlot(new Slot(inv, col, 8 + col * 18, 184));
         }
+    }
+
+    /**
+     * 方案 A（2026-11-28）：切页时挂载/卸载 16 个 ghost 过滤槽。
+     *
+     * <p>背景：这 16 格与「面列表」共用同一块区域（都从 y=16 开始）。原先无条件 addSlot +
+     * {@code Slot.isActive()} 只挡「可交互」不挡「可绘制」，切到面列表页时格子边框仍会露出来
+     * （盖板盖不全）。现在直接把 Slot 从 {@code slots} 里增删，槽框彻底消失。</p>
+     *
+     * <p>注意：只增删 {@code slots} 列表，玩家背包/热键槽（后 36 个）不受影响；
+     * {@code filter} 容器本身与 {@code ghosts} 真相源保持不动，数据不丢。</p>
+     *
+     * @param show true=显示过滤格（挂载）；false=显示面列表（卸载）
+     */
+    public void setFilterSlotsVisible(boolean show) {
+        if (show == this.filterSlotsAttached) {
+            return;   // 状态一致，避免重复 add/remove 打乱 slots 顺序
+        }
+        if (show) {
+            // 加回时必须插到「玩家背包之前」，保持 filter(0..15) → inv(16..51) 的原有顺序。
+            int at = Math.min(SLOT_COUNT, this.slots.size());
+            for (int i = 0; i < SLOT_COUNT; i++) {
+                this.slots.add(at + i, this.filterSlots[i]);
+            }
+        } else {
+            for (Slot s : this.filterSlots) {
+                this.slots.remove(s);
+            }
+        }
+        this.filterSlotsAttached = show;
     }
 
     @Override
