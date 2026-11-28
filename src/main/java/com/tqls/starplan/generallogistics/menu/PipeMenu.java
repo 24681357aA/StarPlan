@@ -105,30 +105,12 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
         }
         this.transferMode = clampTransferMode(config != null ? config.getInt(PipeConfigSchema.KEY_TRANSFER_MODE) : 0);
 
-        // Filter slots（2026-11-28：128 格数据，只挂可视 3 行 = 24 个 Slot）
+        // Filter slots（2026-11-28 重写，对齐 AE2 RepoSlot 模式）
         //
-        // 为什么不挂 128 个：MC 的 Slot.x/y 是 final，创建后坐标不可改，128 个槽会
-        // 全部堆在面板上（第 4 行起画到状态行/背包上）。所以采用「固定窗口」模型：
-        //   • 永远只挂 VISIBLE_ROWS*COLS = 24 个 Slot，坐标固定（3 行 8 列）
-        //   • 每个 Slot 的 getContainerSlot() 动态返回 filterScroll*COLS + 局部索引
-        //   • filterScroll 经 ContainerData 双端同步（否则两端看到的数据格不同，
-        //     点击会操作错误条目——这是必须同步的原因）
-        //   • slots 列表长度恒定 24+36=60，不动态增减 → 不会背包错位断连
-        for (int i = 0; i < VISIBLE_ROWS * COLS; i++) {
-            final int local = i;
-            addSlot(new Slot(filter, i, 8 + i % COLS * 18, FILTER_Y + i / COLS * 18) {
-                @Override
-                public int getContainerSlot() {
-                    return PipeMenu.this.filterScroll * COLS + local;
-                }
-                @Override
-                public boolean mayPlace(@NotNull ItemStack stack) { return false; }
-                @Override
-                public boolean mayPickup(@NotNull Player player) { return false; }
-                @Override
-                public boolean isActive() { return PipeMenu.this.filterMode == 0; }
-            });
-        }
+        // 过滤槽是「标记」不是真实存储：真相源是 ghosts[]，原版槽位只负责显示。
+        // 因此这里**不建槽**——由 PipeScreen.init() 往 slots 里塞 GLGhostSlot
+        // （纯客户端、空容器占位、getItem() 按滚动偏移读真相源）。
+        // 好处：滚动只改偏移字段，槽位对象/坐标永不重建，也不存在两端索引不一致。
 
         // Player inventory (3 rows of 9)：vanilla 相对几何（hotbar = imageHeight-24）
         for (int row = 0; row < 3; row++) {
