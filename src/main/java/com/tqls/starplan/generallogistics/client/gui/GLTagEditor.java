@@ -31,7 +31,7 @@ public final class GLTagEditor {
      * <p>素材区（x=180 起）的两条行底 y=23..39 / 44..60 只是素材摆放位置（留了 4px 间隔
      * 便于辨识），<b>不代表实际行间距</b>。实际渲染时按 ROW_STEP=17 紧密排列。</p>
      */
-    public static final int LIST_X = 4;
+    public static final int LIST_X = 7;
     /** 首行 y（贴图深色列表区上沿 18）。 */
     public static final int LIST_Y = 18;
     /** 行底宽度（贴图 152，覆盖面板可用区 4..156）。 */
@@ -110,6 +110,24 @@ public final class GLTagEditor {
         return box;
     }
 
+    /**
+     * 透明背景版输入框：无黑底、无边框（setBordered(false)），只显示文字与光标，
+     * 用于贴在贴图自绘的凹槽（如 gl_general_gui 的深色状态带）里。x 用相对 leftPos 的偏移显式给出。
+     * 注意 bordered=false 时原版 EditBox 文字从 box.x 起画（不再 +4），故 relX 需自行留内缩。
+     */
+    public static EditBox createTransparent(Font font, int leftPos, int topPos, BooleanSupplier tagModeSupplier,
+                                            int relX, int inputY, int inputWidth) {
+        EditBox box = new EditBox(font, leftPos + relX, topPos + inputY, inputWidth, 16,
+                Component.translatable("gui.general_logistics.tag_input_hint"));
+        box.setMaxLength(64);
+        box.setHint(Component.translatable("gui.general_logistics.tag_input_hint"));
+        box.setBordered(false);
+        boolean tagMode = tagModeSupplier.getAsBoolean();
+        box.visible = tagMode;
+        box.active = tagMode;
+        return box;
+    }
+
     public static void syncVisible(EditBox box, boolean tagMode) {
         box.visible = tagMode;
         box.active = tagMode;
@@ -166,7 +184,8 @@ public final class GLTagEditor {
     /** 显式坐标+文字色+可见行数上限版（空间受限屏防越界渲染，如一期 PipeScreen 限 3 行）。 */
     public static void renderList(GuiGraphics gg, Font font, List<String> tags, int leftPos, int topPos,
                                   @Nullable Integer editingIndex, int listY, int textColor, int maxRows) {
-        renderList(gg, font, tags, leftPos, topPos, editingIndex, listY, textColor, maxRows, null);
+        renderList(gg, font, tags, leftPos, topPos, editingIndex, listY, textColor, maxRows,
+                (ResourceLocation) null);
     }
 
     /**
@@ -181,20 +200,32 @@ public final class GLTagEditor {
     public static void renderList(GuiGraphics gg, Font font, List<String> tags, int leftPos, int topPos,
                                   @Nullable Integer editingIndex, int listY, int textColor, int maxRows,
                                   @Nullable ResourceLocation rowTexture) {
+        renderList(gg, font, tags, leftPos, topPos, editingIndex, listY, textColor, maxRows,
+                rowTexture == null ? null
+                        : new RowSkin(rowTexture, TEX_W, TEX_H, TEX_ROW_X, TEX_ROW_Y, TEX_ROW_SEL_Y,
+                                LIST_W, ROW_H));
+    }
+
+    /** 行底皮肤（2026-12-04）：通用贴图行底素材，srcYNorm=常态源 y、srcYSel=选中源 y。 */
+    public record RowSkin(ResourceLocation tex, int texW, int texH, int srcX, int srcYNorm, int srcYSel,
+                          int w, int h) {
+    }
+
+    /** 带自定义行底皮肤的版本（行底源矩形/尺寸由 skin 指定，不受 pipe_tag.png 常量约束）。 */
+    public static void renderList(GuiGraphics gg, Font font, List<String> tags, int leftPos, int topPos,
+                                  @Nullable Integer editingIndex, int listY, int textColor, int maxRows,
+                                  @Nullable RowSkin skin) {
         int rows = Math.min(Math.min(tags.size(), PipeFilter.MAX_TAGS), maxRows);
         for (int i = 0; i < rows; i++) {
             String tag = tags.get(i);
             int x = leftPos + LIST_X;
             int y = topPos + listY + i * ROW_STEP;
             boolean editing = editingIndex != null && editingIndex == i;
-            if (rowTexture != null) {
-                // 行底：编辑中的行用选中态（浅蓝），其余用普通态。
-                int srcY = editing ? TEX_ROW_SEL_Y : TEX_ROW_Y;
-                gg.blit(rowTexture, x, y, TEX_ROW_X, srcY, LIST_W, ROW_H, TEX_W, TEX_H);
+            if (skin != null) {
+                int srcY = editing ? skin.srcYSel() : skin.srcYNorm();
+                gg.blit(skin.tex(), x, y, skin.srcX(), srcY, skin.w(), skin.h(), skin.texW(), skin.texH());
             }
-            // 文字垂直居中：MC 字体高 9，行高 17 → 偏移 (17-9)/2 = 4。
             int textY = y + (ROW_H - 9) / 2;
-            // 左侧留出图标位（拖拽手柄 7px + 间隙），文字从 x+12 起。
             gg.drawString(font, tag, x + 12, textY, editing ? 0xFFD966 : textColor, false);
         }
     }

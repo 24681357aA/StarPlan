@@ -66,6 +66,16 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
     /** 左面板透明洞落点（相对面板；GL_General_GUI 洞在 y=34..87）。 */
     private static final int SLOT_DST_X = 7;
     private static final int SLOT_DST_Y = 34;
+    /**
+     * 标签/概览背景「框」素材：同一 x 轴下方那块（源 y=141，163×54）——
+     * 内主体 152×51（#9A9FB4）+ 右侧自带滚动轨迹（源 x≈338..342）。
+     * 框内再逐行叠两条单行横条（180,41 常态 / 180,62 选中，152×17）。
+     */
+    private static final int FRAME_SRC_Y = 141;
+    private static final int FRAME_ROW_SRC_Y_NORM = 41;
+    private static final int FRAME_ROW_SRC_Y_SEL = 62;
+    /** 框内行底宽（= 框内主体宽 152，不含右侧轨道列）。 */
+    private static final int FRAME_ROW_W = 152;
 
     /** 过滤槽可视行数（8×3 网格；ghost 录入/自绘都用本值）。 */
     private static final int GHOST_ROWS = RouterMenu.VISIBLE_ROWS;
@@ -74,14 +84,15 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
     private static final int STRIP_W = 162;
     /** 背包标题「物品栏」：背包首行 142 上方约 12px。 */
     private static final int INVENTORY_LABEL_Y = GUI_HEIGHT - 105; // 235-105 = 130
-    private static final int TAG_LIST_Y = 34;
+    private static final int TAG_LIST_Y = SLOT_DST_Y + 2;   // 框内首行（框顶 + 2px 内边）
     private static final int TAG_LIST_MAX_ROWS = 3;
-    private static final int TAG_INPUT_Y = 57;
-    private static final int TAG_INPUT_W = 160;
+    private static final int TAG_INPUT_Y = 95;   // 贴在贴图自绘凹槽（深色带 94..104）里，文字偏下
+    private static final int TAG_INPUT_X = 8;    // 凹槽左沿（源 x=8）
+    private static final int TAG_INPUT_W = 160;  // 凹槽宽（x=8..167）
     /** 页签：面板内顶部（GL_General_GUI 格顶在 y=0）。 */
     private static final int TABS_Y = 0;
-    private static final int INFO_Y = 34;
-    private static final int INFO_W = 162;
+    private static final int INFO_Y = SLOT_DST_Y + 2;   // 框内首行（框顶 + 2px 内边）
+    private static final int INFO_W = FRAME_ROW_W;   // = 框内主体宽 152，右对齐不压轨道列
     private static final String PAGE_OVERVIEW = "overview";
     /** 浅底深字（0xE8E8E8 全废弃）。 */
     private static final int TEXT_MAIN = GLGuiColors.TEXT_MAIN;
@@ -101,6 +112,8 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
     private GLIconStrip iconStrip;
     /** 过滤槽滚动条（128 格 / 可视 3 行）。 */
     private GLScrollbar filterScrollbar;
+    /** 概览/标签页的小滑块滚动条（贴图内置 7×15 条纹 sprite；轨道由标签框自带）。 */
+    private GLScrollbar overviewScrollbar;
     private GLSettingButton directionBtn, transferBtn, filterModeBtn, listTypeBtn, nbtBtn, durabilityBtn;
     private net.minecraft.client.gui.components.EditBox tagInput;
     /** P-10：编辑中的 tag 下标（-1 = 非编辑态）。 */
@@ -149,11 +162,25 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
 
         // 概览信息行（纯展示组件，renderBg 手动渲染）。
         this.infoRows = new GLInfoRows(this.leftPos + 7, this.topPos + INFO_Y, INFO_W);
+        this.infoRows.setBgOffsetX(1);   // 概览行背景横条右移 1px（文字不动）
+        // 行底改用通用贴图右侧行底素材：横向拉伸铺满洞宽 163、行高 13 收在洞内；
+        // 不再叠纯色盖板——洞区只由行底一层覆盖。
+        this.infoRows.setRowHeight(17);      // 与标签行同高
+        this.infoRows.setVisibleRows(3);      // 可视 3 行，余下滚动
+        this.infoRows.setRowTexture(TEX, TEX_W, TEX_H, 180, FRAME_ROW_SRC_Y_NORM, FRAME_ROW_W, 17);
+
+        // 概览/标签页小滑块：贴图内置 7×15 条纹 sprite（源 (180,22) 常态 / (189,23) 选中），
+        // 轨道由标签框自带（界面 x=165..169），滑块 7 宽居中放 x=164。
+        this.overviewScrollbar = new GLScrollbar(
+                this.leftPos + 164, this.topPos + INFO_Y, SLOT_SRC_H - 3);
+        this.overviewScrollbar.setDrawTrack(false);
+        this.overviewScrollbar.setHandleSprite(TEX, TEX_W, TEX_H, 180, 22, 23, 7, 15);
+        this.overviewScrollbar.setRange(0, 0, 1);
 
         // P-10/X30：tagInput 初始化（仅过滤视图 tag 模式可见）。
-        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos,
+        this.tagInput = GLTagEditor.createTransparent(this.font, this.leftPos, this.topPos,
                 () -> !"overview".equals(this.page) && this.menu.getFilterMode() == 1,
-                TAG_INPUT_Y, TAG_INPUT_W);
+                TAG_INPUT_X, TAG_INPUT_Y, TAG_INPUT_W);
         this.addRenderableWidget(this.tagInput);
 
         registerAppearances();
@@ -306,6 +333,21 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
         this.tagInput.setValue("");
         this.editingIndex = -1;
         rebuildInfoRows();
+        // 滚动条按当前页切换：概览/标签 = 小滑块（overviewScrollbar），列表 = 大滑块（filterScrollbar）。
+        if (this.overviewScrollbar != null) {
+            if (!filterPage) {
+                this.infoRows.setScroll(0);
+                this.overviewScrollbar.setRange(0, this.infoRows.maxScroll(), 1);
+                this.overviewScrollbar.setCurrentScroll(0);
+            } else {
+                // 标签模式最多 3 行不滚动：滑块禁用态置顶。
+                this.overviewScrollbar.setRange(0, 0, 1);
+                this.overviewScrollbar.setCurrentScroll(0);
+            }
+        }
+        if (this.filterScrollbar != null) {
+            this.filterScrollbar.setRange(0, RouterMenu.maxScroll(), 1);
+        }
     }
 
     /** 概览信息行重建（数据全来自 RouterMenu 现有 getter / machinesTag 统计）。 */
@@ -378,6 +420,16 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        // 概览页：滚轮滚信息行。
+        if (PAGE_OVERVIEW.equals(this.page) && this.overviewScrollbar != null && scrollY != 0) {
+            boolean inList = mouseY >= this.topPos + FILTER_Y
+                    && mouseY < this.topPos + FILTER_Y + RouterMenu.VISIBLE_ROWS * 18
+                    && mouseX >= this.leftPos + 7 && mouseX < this.leftPos + 164;
+            if (inList && this.overviewScrollbar.onMouseWheel(scrollY)) {
+                this.infoRows.setScroll(this.overviewScrollbar.getCurrentScroll());
+                return true;
+            }
+        }
         if (!PAGE_OVERVIEW.equals(this.page) && this.menu.getFilterMode() == 0
                 && this.filterScrollbar != null && scrollY != 0) {
             boolean inList = mouseY >= this.topPos + FILTER_Y
@@ -393,6 +445,9 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (this.overviewScrollbar != null) {
+            this.overviewScrollbar.onMouseUp(button);
+        }
         if (this.filterScrollbar != null) {
             this.filterScrollbar.onMouseUp(button);
         }
@@ -401,6 +456,12 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        // 概览页：拖动信息行滚动条。
+        if (PAGE_OVERVIEW.equals(this.page) && this.overviewScrollbar != null
+                && this.overviewScrollbar.onMouseDrag(mouseY)) {
+            this.infoRows.setScroll(this.overviewScrollbar.getCurrentScroll());
+            return true;
+        }
         if (!PAGE_OVERVIEW.equals(this.page) && this.menu.getFilterMode() == 0
                 && this.filterScrollbar != null && this.filterScrollbar.onMouseDrag(mouseY)) {
             this.menu.setScroll(this.filterScrollbar.getCurrentScroll());
@@ -417,6 +478,12 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
             return true;
         }
         boolean filterPage = !PAGE_OVERVIEW.equals(this.page);
+        // 概览页：信息行滚动条优先。
+        if (!filterPage && this.overviewScrollbar != null
+                && this.overviewScrollbar.onMouseDown(mouseX, mouseY, button)) {
+            this.infoRows.setScroll(this.overviewScrollbar.getCurrentScroll());
+            return true;
+        }
         // 滚动条优先（列表模式下点轨道翻页 / 拖滑块）。
         if (filterPage && this.menu.getFilterMode() == 0 && this.filterScrollbar != null
                 && this.filterScrollbar.onMouseDown(mouseX, mouseY, button)) {
@@ -501,17 +568,24 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
         this.tabs.render(gg, mouseX, mouseY, partialTick);
         this.iconStrip.render(gg, mouseX, mouseY, partialTick);
         if (PAGE_OVERVIEW.equals(this.page)) {
-            // 概览页：面板色盖板覆盖过滤槽透明洞（过滤槽已 isActive=false 不渲染），
-            // 信息行行底（不透明 CONTENT）叠于其上。
-            gg.fill(x + SLOT_DST_X, y + SLOT_DST_Y,
-                    x + SLOT_DST_X + SLOT_SRC_W, y + SLOT_DST_Y + SLOT_SRC_H,
-                    0xFF000000 | GLGuiColors.PANEL);
+            // 概览页：整块贴「标签框」（主体 #9A9FB4 + 右侧自带轨道），再框内逐行叠行底。
+            gg.blit(TEX, x + SLOT_DST_X, y + SLOT_DST_Y,
+                    180, FRAME_SRC_Y, SLOT_SRC_W, SLOT_SRC_H, TEX_W, TEX_H);
             this.infoRows.render(gg, mouseX, mouseY, partialTick);
+            // 概览信息行滚动条（小滑块；轨道由上方「标签框」素材自带）。
+            if (this.overviewScrollbar != null) {
+                this.overviewScrollbar.tick();
+                this.overviewScrollbar.render(gg, mouseX, mouseY, partialTick);
+            }
         } else if (this.menu.getFilterMode() == 1) {
-            // 标签模式：面板色盖板遮住透明洞（标签列表/输入框画在洞区，行底素材自绘）。
-            gg.fill(x + SLOT_DST_X, y + SLOT_DST_Y,
-                    x + SLOT_DST_X + SLOT_SRC_W, y + SLOT_DST_Y + SLOT_SRC_H,
-                    0xFF000000 | GLGuiColors.PANEL);
+            // 标签模式：与概览同一套背景——先整块贴「标签框」，行底由 renderLabels 逐行叠。
+            gg.blit(TEX, x + SLOT_DST_X, y + SLOT_DST_Y,
+                    180, FRAME_SRC_Y, SLOT_SRC_W, SLOT_SRC_H, TEX_W, TEX_H);
+            // 标签 3 行不滚动：小滑块以禁用态置顶（轨道由标签框自带）。
+            if (this.overviewScrollbar != null) {
+                this.overviewScrollbar.tick();
+                this.overviewScrollbar.render(gg, mouseX, mouseY, partialTick);
+            }
         } else {
             // 列表模式：把右侧物料区的过滤槽整块（8列×3行槽位格 + 滚动条轨道）
             // 原样 blit 到左侧透明洞——不需要代码自绘槽位格。
@@ -555,7 +629,8 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
         // P-10：过滤视图 tag 列表（深字、4 行上限）+ 悬停行提示。
         if (!PAGE_OVERVIEW.equals(this.page) && this.menu.getFilterMode() == 1) {
             GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos,
-                    this.editingIndex, TAG_LIST_Y, TEXT_MAIN, TAG_LIST_MAX_ROWS);
+                    this.editingIndex, TAG_LIST_Y, TEXT_MAIN, TAG_LIST_MAX_ROWS,
+                    new GLTagEditor.RowSkin(TEX, TEX_W, TEX_H, 180, FRAME_ROW_SRC_Y_NORM, FRAME_ROW_SRC_Y_SEL, FRAME_ROW_W, 17));
             int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos,
                     Math.min(this.menu.getTags().size(), TAG_LIST_MAX_ROWS), TAG_LIST_Y);
             if (hit >= 0) {

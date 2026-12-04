@@ -32,6 +32,54 @@ public final class GLInfoRows implements Renderable {
     private final int y;
     private final int width;
     private final List<Row> rows = new ArrayList<>();
+    /** 行底贴图（null = 代码画浅灰底 + 细描边，旧行为）。 */
+    private net.minecraft.resources.ResourceLocation rowTex;
+    private int rowTexW, rowTexH, rowSrcX, rowSrcY, rowW, rowH;
+    /** 行高（默认 ROW_H；空间受限的屏可调小，让行底不溢出洞区）。 */
+    private int rowHeight = ROW_H;
+    /** 可视行数（默认不限；设了就只渲染 [scroll, scroll+visibleRows)）。 */
+    private int visibleRows = Integer.MAX_VALUE;
+    /** 滚动偏移（首行索引）。 */
+    private int scroll;
+    /** 行背景横条的水平偏移（px，正值右移；仅供微调背景，文字不受影响）。 */
+    private int bgOffsetX;
+
+    /** 背景横条相对文字的额外水平偏移（px）。文字位置不变，只挪背景。 */
+    public void setBgOffsetX(int dx) {
+        this.bgOffsetX = dx;
+    }
+
+    public void setRowHeight(int h) {
+        this.rowHeight = Math.max(1, h);
+    }
+
+    public void setVisibleRows(int n) {
+        this.visibleRows = Math.max(1, n);
+    }
+
+    public int getScroll() {
+        return this.scroll;
+    }
+
+    public int maxScroll() {
+        return Math.max(0, this.rows.size() - this.visibleRows);
+    }
+
+    public void setScroll(int s) {
+        this.scroll = Math.max(0, Math.min(maxScroll(), s));
+    }
+
+    /** 设置行底贴图（通用贴图行底素材，2026-12-04）：给出贴图真实尺寸与源矩形。 */
+    public void setRowTexture(net.minecraft.resources.ResourceLocation tex, int texW, int texH,
+                              int srcX, int srcY, int w, int h) {
+        this.rowTex = tex;
+        this.rowTexW = texW;
+        this.rowTexH = texH;
+        this.rowSrcX = srcX;
+        this.rowSrcY = srcY;
+        this.rowW = w;
+        this.rowH = h;
+    }
 
     /** @param x/y 绝对屏坐标（宿主传 {@code leftPos + 7, topPos + 16} 之类）。 */
     public GLInfoRows(int x, int y, int width) {
@@ -63,13 +111,21 @@ public final class GLInfoRows implements Renderable {
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         var font = Minecraft.getInstance().font;
-        for (int i = 0; i < this.rows.size(); i++) {
-            Row row = this.rows.get(i);
-            int ry = this.y + i * ROW_H;
-            // 每行独立浅灰底 + 细描边（AE2 平面细线原则，无渐变）。
-            gg.fill(this.x, ry, this.x + this.width, ry + ROW_H,
-                    0xFF000000 | GLGuiColors.CONTENT);
-            gg.renderOutline(this.x, ry, this.width, ROW_H, 0xFF000000 | GLGuiColors.SLOT_DARK);
+        int shown = Math.min(this.visibleRows, Math.max(0, this.rows.size() - this.scroll));
+        for (int i = 0; i < shown; i++) {
+            Row row = this.rows.get(this.scroll + i);
+            int ry = this.y + i * this.rowHeight;
+            int bgX = this.x + this.bgOffsetX;
+            if (this.rowTex != null) {
+                // 行底贴图（通用贴图素材）优先；高度取行高，保证行间不重叠。
+                gg.blit(this.rowTex, bgX, ry, this.rowSrcX, this.rowSrcY, this.rowW, this.rowH,
+                        this.rowTexW, this.rowTexH);
+            } else {
+                // 每行独立浅灰底 + 细描边（AE2 平面细线原则，无渐变）。
+                gg.fill(bgX, ry, bgX + this.width, ry + this.rowHeight,
+                        0xFF000000 | GLGuiColors.CONTENT);
+                gg.renderOutline(bgX, ry, this.width, this.rowHeight, 0xFF000000 | GLGuiColors.SLOT_DARK);
+            }
             gg.drawString(font, row.label(), this.x + 3, ry + 3,
                     0xFF000000 | GLGuiColors.TEXT_SECONDARY, false);
             // 右值右对齐；带状态点时点画在值文字左侧。

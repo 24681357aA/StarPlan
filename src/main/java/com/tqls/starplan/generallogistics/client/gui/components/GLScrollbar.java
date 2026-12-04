@@ -63,6 +63,12 @@ public final class GLScrollbar implements Renderable {
     private boolean dragging;
     /** 抓取滑块时鼠标相对滑块上沿的偏移，拖动时保持该偏移不跳。 */
     private int dragYOffset;
+    /** 滑块实际宽高（2026-12-04：默认 12×15；小滑块等变体可由实例覆盖）。 */
+    private int handleW = HANDLE_W;
+    private int handleH = HANDLE_H;
+    /** 滑块子贴图（从大图取 src 区域绘制；null = 用整图 texNormal/texDrag 或 vanilla sprite）。 */
+    private ResourceLocation spriteTex;
+    private int spriteTexW, spriteTexH, spriteSrcX, spriteSrcYNorm, spriteSrcYSel;
 
     /** 是否自绘轨道（2026-11-28）：背景 PNG 已烘焙轨道的屏传 false。 */
     private boolean drawTrack = true;
@@ -84,6 +90,23 @@ public final class GLScrollbar implements Renderable {
     public void setHandleTexture(ResourceLocation normal, ResourceLocation drag) {
         this.texNormal = normal;
         this.texDrag = drag;
+    }
+
+    /**
+     * 设置「子贴图」滑块：从大图 {@code tex} 的 (srcX, srcYNorm / srcYSel) 取 w×h 区域绘制。
+     * 常态用 {@code srcYNorm}，拖动态用 {@code srcYSel}（传 -1 则两态同图）。同时覆盖滑块宽高。
+     * 用于贴图内置的小滑块 sprite（如 gl_general_gui 的 7×15 条纹滑块）。
+     */
+    public void setHandleSprite(ResourceLocation tex, int texW, int texH,
+                                int srcX, int srcYNorm, int srcYSel, int w, int h) {
+        this.spriteTex = tex;
+        this.spriteTexW = texW;
+        this.spriteTexH = texH;
+        this.spriteSrcX = srcX;
+        this.spriteSrcYNorm = srcYNorm;
+        this.spriteSrcYSel = srcYSel;
+        this.handleW = Math.max(1, w);
+        this.handleH = Math.max(1, h);
     }
 
     /** 长按翻页方向：0=无，-1=向上，+1=向下。 */
@@ -153,7 +176,7 @@ public final class GLScrollbar implements Renderable {
     /** 鼠标是否落在滚动条滑块/轨道区域（x 允许 ±2 容差，便于点中）。 */
     public boolean isHovered(double guiMouseX, double guiMouseY) {
         return this.visible
-                && guiMouseX >= this.x - 2 && guiMouseX < this.x + HANDLE_W + 2
+                && guiMouseX >= this.x - 2 && guiMouseX < this.x + this.handleW + 2
                 && guiMouseY >= this.y && guiMouseY < this.y + this.height;
     }
 
@@ -163,7 +186,7 @@ public final class GLScrollbar implements Renderable {
         if (range <= 0) {
             return 0;
         }
-        int available = this.height - HANDLE_H;
+        int available = this.height - this.handleH;
         return (this.currentScroll - this.minScroll) * available / range;
     }
 
@@ -185,7 +208,7 @@ public final class GLScrollbar implements Renderable {
         if (relY < handleOffset) {
             pageUp();
             startRepeat(-1);
-        } else if (relY < handleOffset + HANDLE_H) {
+        } else if (relY < handleOffset + this.handleH) {
             this.dragging = true;
             this.dragYOffset = relY - handleOffset;
         } else {
@@ -209,7 +232,7 @@ public final class GLScrollbar implements Renderable {
             return false;
         }
         double handleUpperEdge = guiMouseY - this.y - this.dragYOffset;
-        double available = this.height - HANDLE_H;
+        double available = this.height - this.handleH;
         double ratio = available <= 0 ? 0.0 : Mth.clamp(handleUpperEdge / available, 0.0, 1.0);
         this.currentScroll = this.minScroll + (int) Math.round(ratio * getRange());
         clampCurrent();
@@ -281,7 +304,7 @@ public final class GLScrollbar implements Renderable {
         if (this.drawTrack) {
             int trackInset = 3;   // 轨道比滑块窄，露出滑块两侧边缘，视觉上像凹槽
             int trackX = this.x + trackInset;
-            int trackW = HANDLE_W - trackInset * 2;
+            int trackW = this.handleW - trackInset * 2;
             gg.fill(trackX, this.y, trackX + trackW, this.y + this.height,
                     0xFF000000 | GLGuiColors.SLOT_DARK);
             gg.fill(trackX + 1, this.y, trackX + trackW - 1, this.y + this.height,
@@ -290,14 +313,20 @@ public final class GLScrollbar implements Renderable {
         // 滑块：有余量 → 按比例定位；无余量 → 置顶且用禁用态贴图。
         // 2026-11-28：贴图可配置（宿主传 btn/big_scroller.png 等）；未配置时退回 vanilla sprite。
         int handleY = this.y + (isScrollable() ? getHandleYOffset() : 0);
-        if (this.texNormal != null) {
+        if (this.spriteTex != null) {
+            // 子贴图滑块（贴图内置 sprite）：拖动态用 srcYSel，其余用 srcYNorm。
+            boolean sel = isScrollable() && this.dragging && this.spriteSrcYSel >= 0;
+            int srcY = sel ? this.spriteSrcYSel : this.spriteSrcYNorm;
+            gg.blit(this.spriteTex, this.x, handleY, this.spriteSrcX, srcY,
+                    this.handleW, this.handleH, this.spriteTexW, this.spriteTexH);
+        } else if (this.texNormal != null) {
             ResourceLocation tex = (isScrollable() && !this.dragging) || (isScrollable() && this.texDrag == null)
                     ? this.texNormal
                     : (this.texDrag != null ? this.texDrag : this.texNormal);
-            gg.blit(tex, this.x, handleY, 0, 0, HANDLE_W, HANDLE_H, HANDLE_W, HANDLE_H);
+            gg.blit(tex, this.x, handleY, 0, 0, this.handleW, this.handleH, this.handleW, this.handleH);
         } else {
             ResourceLocation sprite = isScrollable() ? SPRITE_ENABLED : SPRITE_DISABLED;
-            gg.blitSprite(sprite, this.x, handleY, HANDLE_W, HANDLE_H);
+            gg.blitSprite(sprite, this.x, handleY, this.handleW, this.handleH);
         }
     }
 }
