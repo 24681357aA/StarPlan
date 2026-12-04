@@ -155,9 +155,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                 this.leftPos + 156, this.topPos + FILTER_Y,
                 RouterMenu.VISIBLE_ROWS * 18 - 2);
         this.filterScrollbar.setDrawTrack(false);   // 轨道已在贴图
-        this.filterScrollbar.setHandleTexture(
-                ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller.png"),
-                ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller_disabled.png"));
+        this.filterScrollbar.setHandleSpriteDual(TEX, TEX_W, TEX_H, 224, 22, 12, 15, 238, 23, 14);
         this.filterScrollbar.setRange(0, RouterMenu.maxScroll(), 1);
 
         // 概览信息行（纯展示组件，renderBg 手动渲染）。
@@ -174,7 +172,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
         this.overviewScrollbar = new GLScrollbar(
                 this.leftPos + 164, this.topPos + INFO_Y, SLOT_SRC_H - 3);
         this.overviewScrollbar.setDrawTrack(false);
-        this.overviewScrollbar.setHandleSprite(TEX, TEX_W, TEX_H, 180, 22, 23, 7, 15);
+        this.overviewScrollbar.setHandleSpriteDual(TEX, TEX_W, TEX_H, 180, 22, 7, 15, 189, 23, 14);
         this.overviewScrollbar.setRange(0, 0, 1);
 
         // P-10/X30：tagInput 初始化（仅过滤视图 tag 模式可见）。
@@ -212,6 +210,11 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
         this.filterModeBtn = this.addRenderableWidget(this.iconStrip.addButton(
                 new GLSettingButton(SETTING_FILTER_MODE, this.menu.getFilterMode(), new int[]{0, 1},
                         b -> {
+                            // 标签过滤暂不对正常游戏开放，列入 debug：debug=false 时点击无效并回滚显示。
+                            if (!com.tqls.starplan.StarPlanConfig.DEBUG_FORCE_SELF_BAR.get()) {
+                                b.setCurrentValue(this.menu.getFilterMode());
+                                return;
+                            }
                             this.menu.setFilterMode(b.getCurrentValue());
                             syncPageUi();
                         })));
@@ -578,7 +581,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                 this.overviewScrollbar.render(gg, mouseX, mouseY, partialTick);
             }
         } else if (this.menu.getFilterMode() == 1) {
-            // 标签模式：与概览同一套背景——先整块贴「标签框」，行底由 renderLabels 逐行叠。
+            // 标签模式：先整块贴「标签框」，行底+文字由 renderLabels（最上层、局部坐标）逐行叠。
             gg.blit(TEX, x + SLOT_DST_X, y + SLOT_DST_Y,
                     180, FRAME_SRC_Y, SLOT_SRC_W, SLOT_SRC_H, TEX_W, TEX_H);
             // 标签 3 行不滚动：小滑块以禁用态置顶（轨道由标签框自带）。
@@ -628,7 +631,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
         }
         // P-10：过滤视图 tag 列表（深字、4 行上限）+ 悬停行提示。
         if (!PAGE_OVERVIEW.equals(this.page) && this.menu.getFilterMode() == 1) {
-            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos,
+            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), 1, 0,
                     this.editingIndex, TAG_LIST_Y, TEXT_MAIN, TAG_LIST_MAX_ROWS,
                     new GLTagEditor.RowSkin(TEX, TEX_W, TEX_H, 180, FRAME_ROW_SRC_Y_NORM, FRAME_ROW_SRC_Y_SEL, FRAME_ROW_W, 17));
             int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos,

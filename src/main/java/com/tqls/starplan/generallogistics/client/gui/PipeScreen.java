@@ -75,7 +75,11 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
      * 标签模式：tag 列表占左面板洞区（y=34..87，槽隐藏，面板色盖板遮洞）。
      * 3 行 × 17 从 y=34 起排（与 Router TAG_LIST_Y 一致），行底纯文字（rowTexture=null）。
      */
-    private static final int TAG_LIST_Y = 15;
+    private static final int FRAME_SRC_Y = 141;
+    private static final int FRAME_ROW_SRC_Y_NORM = 41;
+    private static final int FRAME_ROW_SRC_Y_SEL = 62;
+    private static final int FRAME_ROW_W = 152;
+    private static final int TAG_LIST_Y = SLOT_DST_Y + 2;
     private static final int TAG_LIST_MAX_ROWS = GLTagEditor.VISIBLE_ROWS;   // 3
     /**
      * 本屏 ghost 命中网格行数（2026-11-28）。
@@ -86,8 +90,9 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
      */
     private static final int GHOST_ROWS = 3;
     /** 输入框：列表下方（洞区内 y=38 起）。 */
-    private static final int TAG_INPUT_Y = 38;
-    private static final int TAG_INPUT_W = 160;
+    private static final int TAG_INPUT_Y = 76;   // 贴图自绘凹槽（原94..104 上移19 = 75..85），文字偏下
+    private static final int TAG_INPUT_X = 8;    // 凹槽左沿（源 x=8）
+    private static final int TAG_INPUT_W = 160;  // 凹槽宽（x=8..167）
     // 2026-11-28：原 TAG_COVER_Y0/Y1 盖板常量已删除——标签模式改为整张换图
     // （pipe_tag.png 本身就没有槽位格），不再需要代码叠色遮盖。
     /** 浅底深字（0xE8E8E8 全废弃）。 */
@@ -107,6 +112,8 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
     private GLStatusLine statusLine;
     /** 过滤槽滚动条（2026-11-28）：128 格 / 可视 3 行，轨道由 pipe.png 预烘焙（x=160..163）。 */
     private GLScrollbar filterScrollbar;
+    /** 标签页小滑块（贴图内置 7×15；轨道由标签框自带；标签 3 行不滚动→禁用态）。 */
+    private GLScrollbar overviewScrollbar;
     private GLSettingButton filterModeBtn, listTypeBtn, nbtBtn, durabilityBtn, transferBtn;
     /** P-10：编辑中的 tag 下标（-1 = 非编辑态，回车走 addTag）。 */
     private int editingIndex = -1;
@@ -136,8 +143,8 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         // 关 GUI 时随 buildConfig 整包回传（协议不变）。
         this.titleLabelX = (this.imageWidth - this.font.width(this.title)) / 2;
 
-        this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos,
-                () -> this.filterMode == 1, TAG_INPUT_Y, TAG_INPUT_W);
+        this.tagInput = GLTagEditor.createTransparent(this.font, this.leftPos, this.topPos,
+                () -> this.filterMode == 1, TAG_INPUT_X, TAG_INPUT_Y, TAG_INPUT_W);
         this.addRenderableWidget(this.tagInput);
 
         registerAppearances();
@@ -193,10 +200,13 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
                 this.leftPos + 156, this.topPos + FILTER_Y,
                 PipeMenu.VISIBLE_ROWS * 18 - 2);   // 轨道内高 = 3 行 × 18 - 2px 边距
         this.filterScrollbar.setDrawTrack(false);  // 背景已画轨道
-        this.filterScrollbar.setHandleTexture(
-                ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller.png"),
-                ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller_disabled.png"));
+        this.filterScrollbar.setHandleSpriteDual(TEX, TEX_W, TEX_H, 224, 22, 12, 15, 238, 23, 14);
         this.filterScrollbar.setRange(0, PipeMenu.maxFilterScroll(), 1);
+        // 标签页小滑块（7×15 sprite，轨道由标签框自带；标签 3 行不滚动 → 禁用态置顶）。
+        this.overviewScrollbar = new GLScrollbar(this.leftPos + 164, this.topPos + TAG_LIST_Y, SLOT_SRC_H - 3);
+        this.overviewScrollbar.setDrawTrack(false);
+        this.overviewScrollbar.setHandleSpriteDual(TEX, TEX_W, TEX_H, 180, 22, 7, 15, 189, 23, 14);
+        this.overviewScrollbar.setRange(0, 0, 1);
         // 2026-11-28：幽灵过滤槽由 PipeMenu 构造器创建（两端都建，槽数一致）。
         // 此处不再往 slots 里塞——那会让客户端多出 24 个槽，slotId 两端错位。
         updateStatusLine();
@@ -433,10 +443,13 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         // 2026-12-04：裁掉顶部 19px 页签区（本屏无页签），从贴图 y=19 起画。
         gg.blit(TEX, x, y, 0, 19, GUI_WIDTH, GUI_HEIGHT, TEX_W, TEX_H);
         if (this.filterMode == 1) {
-            // 标签模式：面板色盖板遮住过滤槽透明洞（tag 列表/输入框画在洞区）。
-            gg.fill(x + SLOT_DST_X, y + SLOT_DST_Y,
-                    x + SLOT_DST_X + SLOT_SRC_W, y + SLOT_DST_Y + SLOT_SRC_H,
-                    0xFF000000 | GLGuiColors.PANEL);
+            // 标签模式：整块贴「标签框」，行底+文字由 renderLabels（最上层、局部坐标）逐行叠。
+            gg.blit(TEX, x + SLOT_DST_X, y + SLOT_DST_Y,
+                    180, FRAME_SRC_Y, SLOT_SRC_W, SLOT_SRC_H, TEX_W, TEX_H);
+            if (this.overviewScrollbar != null) {
+                this.overviewScrollbar.tick();
+                this.overviewScrollbar.render(gg, mouseX, mouseY, partialTick);
+            }
         } else {
             // 列表模式：把右物料区的过滤槽整块（8列×3行槽位格 + 滚动条轨道）blit 到左侧透明洞。
             gg.blit(TEX, x + SLOT_DST_X, y + SLOT_DST_Y,
@@ -478,8 +491,9 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         }
         // P-10：tag 列表（带 pipe_tag.png 行底贴图，编辑中行用选中态）+ 悬停行提示。
         if (this.filterMode == 1) {
-            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos,
-                    this.editingIndex, TAG_LIST_Y, TEXT_MAIN, TAG_LIST_MAX_ROWS);
+            GLTagEditor.renderList(gg, this.font, this.menu.getTags(), 1, 0,
+                    this.editingIndex, TAG_LIST_Y, TEXT_MAIN, TAG_LIST_MAX_ROWS,
+                    new GLTagEditor.RowSkin(TEX, TEX_W, TEX_H, 180, FRAME_ROW_SRC_Y_NORM, FRAME_ROW_SRC_Y_SEL, FRAME_ROW_W, 17));
             int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos,
                     Math.min(this.menu.getTags().size(), TAG_LIST_MAX_ROWS), TAG_LIST_Y);
             if (hit >= 0) {

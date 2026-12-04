@@ -69,6 +69,10 @@ public final class GLScrollbar implements Renderable {
     /** 滑块子贴图（从大图取 src 区域绘制；null = 用整图 texNormal/texDrag 或 vanilla sprite）。 */
     private ResourceLocation spriteTex;
     private int spriteTexW, spriteTexH, spriteSrcX, spriteSrcYNorm, spriteSrcYSel;
+    /** 选中/拖动态的 srcX（-1 = 与常态同 X，仅 Y 不同；用于左右排列的两态 sprite）。 */
+    private int spriteSrcXSel = -1;
+    /** 选中/拖动态的滑块高（<=0 = 与常态同高）。 */
+    private int handleHSel = 0;
 
     /** 是否自绘轨道（2026-11-28）：背景 PNG 已烘焙轨道的屏传 false。 */
     private boolean drawTrack = true;
@@ -107,6 +111,26 @@ public final class GLScrollbar implements Renderable {
         this.spriteSrcYSel = srcYSel;
         this.handleW = Math.max(1, w);
         this.handleH = Math.max(1, h);
+    }
+
+    /**
+     * 两态「左右排列」的滑块：常态 (srcXNorm,srcYNorm, w×hNorm)、
+     * 选中/拖动态 (srcXSel,srcYSel, w×hSel)。用于贴图里常态与选中态靠 X 区分的 sprite
+     * （如 gl_general_gui 的小滑块：常态 x=180 / 选中 x=189，均 y≈22/23）。
+     */
+    public void setHandleSpriteDual(ResourceLocation tex, int texW, int texH,
+                                    int srcXNorm, int srcYNorm, int w, int hNorm,
+                                    int srcXSel, int srcYSel, int hSel) {
+        this.spriteTex = tex;
+        this.spriteTexW = texW;
+        this.spriteTexH = texH;
+        this.spriteSrcX = srcXNorm;
+        this.spriteSrcYNorm = srcYNorm;
+        this.handleW = Math.max(1, w);
+        this.handleH = Math.max(1, hNorm);
+        this.spriteSrcXSel = srcXSel;
+        this.spriteSrcYSel = srcYSel;
+        this.handleHSel = Math.max(1, hSel);
     }
 
     /** 长按翻页方向：0=无，-1=向上，+1=向下。 */
@@ -314,11 +338,13 @@ public final class GLScrollbar implements Renderable {
         // 2026-11-28：贴图可配置（宿主传 btn/big_scroller.png 等）；未配置时退回 vanilla sprite。
         int handleY = this.y + (isScrollable() ? getHandleYOffset() : 0);
         if (this.spriteTex != null) {
-            // 子贴图滑块（贴图内置 sprite）：拖动态用 srcYSel，其余用 srcYNorm。
+            // 子贴图滑块：拖动态用 sel 态（srcXSel/srcYSel/hSel），其余用常态（srcX/srcYNorm/h）。
             boolean sel = isScrollable() && this.dragging && this.spriteSrcYSel >= 0;
+            int srcX = (sel && this.spriteSrcXSel >= 0) ? this.spriteSrcXSel : this.spriteSrcX;
             int srcY = sel ? this.spriteSrcYSel : this.spriteSrcYNorm;
-            gg.blit(this.spriteTex, this.x, handleY, this.spriteSrcX, srcY,
-                    this.handleW, this.handleH, this.spriteTexW, this.spriteTexH);
+            int h = sel ? this.handleHSel : this.handleH;
+            gg.blit(this.spriteTex, this.x, handleY, srcX, srcY,
+                    this.handleW, h, this.spriteTexW, this.spriteTexH);
         } else if (this.texNormal != null) {
             ResourceLocation tex = (isScrollable() && !this.dragging) || (isScrollable() && this.texDrag == null)
                     ? this.texNormal
