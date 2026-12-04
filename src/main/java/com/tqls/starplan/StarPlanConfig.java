@@ -17,6 +17,13 @@ public class StarPlanConfig {
     // 2026-11-23：`.translation(...)` 指定游戏内配置界面（ConfigurationScreen）的显示名；
     // 中文/英文说明由 lang 的 `<translationKey>.tooltip` 提供（NeoForge 优先取 tooltip 键，
     // 缺失时回退到 comment 原文——所以 comment 保留英文作为兜底）。
+    // ============================================================
+    // 段 1「基础」：玩法相关
+    // ============================================================
+    static {
+        BUILDER.push("basic");
+    }
+
     /** 对抽语义：true=旧玩法双向对抽（默认，主选）；false=strict 单向（抽取面只出不进，X24 原裁决）。 */
     public static final ModConfigSpec.BooleanValue PIPE_BIDIRECTIONAL = BUILDER
             .translation("starplan.config.pipeBidirectional")
@@ -29,17 +36,13 @@ public class StarPlanConfig {
             .comment("Max extraction sources processed per pipe engine pass (round-robin resumes next pass). Legacy no-budget setup: 256.")
             .defineInRange("pipePassSources", 8, 1, 256);
 
-    /**
-     * 管道引擎诊断日志（[GL diag] ...）独立开关（P0-2 后续，2026-11-14）。
-     * <p>
-     * 诊断输出需要 <b>两个开关同时打开</b>：{@code debug} 与 {@code pipeDiagLog}。
-     * 默认 true——即"debug 打开了，这个开关也是打开的"时输出诊断日志；
-     * debug=false 时无论本项如何都不输出（诊断日志曾占 debug.log 98%，每小时 113MB）。
-     */
-    public static final ModConfigSpec.BooleanValue PIPE_DIAG_LOG = BUILDER
-            .translation("starplan.config.pipeDiagLog")
-            .comment("Verbose pipe-engine diagnostic logs ([GL diag] ...). Takes effect only when 'debug' is also true. Default true so enabling 'debug' alone turns diagnostics on.")
-            .define("pipeDiagLog", true);
+    // ============================================================
+    // 段 2「性能调参」：探针量 / 引擎间隔 / 角色分表批量
+    // ============================================================
+    static {
+        BUILDER.pop();
+        BUILDER.push("performance");
+    }
 
     // 时间预算改造（2026-11-13）：原 pipePassBudget（每 pass 物品数量上限）已移除。
     // 原因：A+C 改造 + 聚合 handler 修复后，单次搬运量由「目标真实空位」决定，
@@ -99,12 +102,36 @@ public class StarPlanConfig {
                     "WARNING: non-professionals should NOT modify this value.")
             .defineInRange("pipeRoleTableBatchN", 64, 8, 256);
 
+    // ============================================================
+    // 段 3「调试」：调试模式 + 管道诊断日志
+    // ============================================================
+    static {
+        BUILDER.pop();
+        BUILDER.push("debug");
+    }
+
+    /**
+     * 管道引擎诊断日志（[GL diag] ...）独立开关（P0-2 后续，2026-11-14）。
+     * <p>
+     * 诊断输出需要 <b>两个开关同时打开</b>：{@code debug} 与 {@code pipeDiagLog}。
+     * 默认 true——即"debug 打开了，这个开关也是打开的"时输出诊断日志；
+     * debug=false 时无论本项如何都不输出（诊断日志曾占 debug.log 98%，每小时 113MB）。
+     */
+    public static final ModConfigSpec.BooleanValue PIPE_DIAG_LOG = BUILDER
+            .translation("starplan.config.pipeDiagLog")
+            .comment("Verbose pipe-engine diagnostic logs ([GL diag] ...). Takes effect only when 'debug' is also true. Default true so enabling 'debug' alone turns diagnostics on.")
+            .define("pipeDiagLog", true);
+
     // ---- 调试开关（COMMON 段）：控制自研能量条强制显示 ----
     /** true = 自研能量条恒显示（与 Mekanism 条并存，对比调试）；false = 正常策略（有 Mekanism 时仅显示 Mekanism 条，无 Mekanism 才用自研条）。 */
     public static final ModConfigSpec.BooleanValue DEBUG_FORCE_SELF_BAR = BUILDER
             .translation("starplan.config.debug")
             .comment("Debug mode: true = always show the self-rendered energy bar (side-by-side with Mekanism's bar for comparison); false = normal policy (only Mekanism's bar when Mekanism is installed).")
             .define("debug", false);
+
+    static {
+        BUILDER.pop();
+    }
 
     /** P-4：public 化——GLModule 的 ModConfigEvent.Reloading 监听按 spec 判等过滤。 */
     public static final ModConfigSpec SPEC = BUILDER.build();
