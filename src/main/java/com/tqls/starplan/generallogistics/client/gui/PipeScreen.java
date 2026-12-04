@@ -45,64 +45,37 @@ import net.neoforged.api.distmarker.OnlyIn;
 @OnlyIn(Dist.CLIENT)
 public class PipeScreen extends FitContainerScreen<PipeMenu> {
     /** 列表过滤模式贴图（槽位 8×2）。 */
-    private static final ResourceLocation TEXTURE =
-            ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/pipe.png");
-    /**
-     * 标签过滤模式贴图（2026-11-28 新增）。与 pipe.png 同尺寸 176×208，
-     * 但内容是标签列表版：左侧面板本体 + 右侧 x=180 起的行底/图标素材区。
-     * 切到标签模式时整张换图，而不是「pipe.png + 代码盖板」。
-     */
-    private static final ResourceLocation TEXTURE_TAG =
-            ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/pipe_tag.png");
-    /**
-     * 背景贴图 + 其真实纹理尺寸（2026-11-28）。
-     *
-     * <p><b>为什么必须按图返回尺寸</b>：{@code gg.blit} 的 {@code texWidth/texHeight}
-     * 用于把 u/v 归一化到纹理坐标。{@code pipe_tag.png} 是 480×208（右侧带素材区），
-     * 若仍按 176×208 传，采样宽度会被放大 480/176≈2.7 倍，右侧素材区就被画进面板里
-     * （截图现象：面板右半边出现行底块和图标）。</p>
-     */
-    private static final int TEX_TAG_W = 480;
-    private static final int TEX_TAG_H = 208;
+    /** 统一通用背景（480×272：左面板 176 + 右物料区 163，覆盖所有模式）。 */
+    private static final ResourceLocation TEX =
+            ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/gl_general_gui.png");
+    /** 整图真实像素尺寸（blit 的 texWidth/texHeight 必须用真实尺寸）。 */
+    private static final int TEX_W = 480;
+    private static final int TEX_H = 272;
 
-    private ResourceLocation backgroundTexture() {
-        return this.filterMode == 1 ? TEXTURE_TAG : TEXTURE;
-    }
-
-    /** 当前背景贴图的真实宽度（blit 的 texWidth）。 */
-    private int backgroundTexWidth() {
-        return this.filterMode == 1 ? TEX_TAG_W : GUI_WIDTH;
-    }
-
-    /** 当前背景贴图的真实高度（blit 的 texHeight）。 */
-    private int backgroundTexHeight() {
-        return this.filterMode == 1 ? TEX_TAG_H : GUI_HEIGHT;
-    }
     private static final int GUI_WIDTH = 176;
-    /** 2026-11-28：pipe.png 已更新为 176×208（原 196）。尺寸必须与贴图一致，否则 blit 拉伸/裁切。 */
-    private static final int GUI_HEIGHT = 208;
+    /** 2026-12-04：本屏无页签，裁掉贴图顶部 19px 页签区 → 从 y=19 起画 176×216。 */
+    private static final int GUI_HEIGHT = 216;
+
+    // ---- 过滤槽整块素材（从右物料区 blit 到左面板透明洞）----
+    // 注意：源坐标是贴图绝对坐标，裁顶只影响「目标屏幕 y」，源 v 仍为 83（不能减 19）。
+    private static final int SLOT_SRC_X = 180;
+    private static final int SLOT_SRC_Y = 83;
+    private static final int SLOT_SRC_W = 163;
+    private static final int SLOT_SRC_H = 54;
+    private static final int SLOT_DST_X = 7;
+    private static final int SLOT_DST_Y = 15;
+
+    /** 布局常量（与 PipeMenu 槽位 / gl_general_gui.png 三处同步，裁顶后全部 -19）。 */
+    private static final int FILTER_Y = PipeMenu.FILTER_Y;      // 16
+    private static final int STATUS_Y = 75;                     // 状态带（原 94 - 19）
+    private static final int STRIP_Y = 89;                      // 图标条（原 108 - 19）
+    private static final int STRIP_W = 162;
+    private static final int INVENTORY_LABEL_Y = GUI_HEIGHT - 105; // 216-105 = 111
     /**
-     * 布局常量（与 PipeMenu 槽位 / pipe.png 三处同步，改一处必改三处）。
-     * 新版 pipe.png 实测：过滤槽 8列×3行，槽 16×16 @(8,18) 起、列距 18、行距 18；
-     * 右侧滚动条轨道 x=160..163 (4px 宽) y=16..69；状态行深带 y=74..86。
+     * 标签模式：tag 列表占左面板洞区（y=34..87，槽隐藏，面板色盖板遮洞）。
+     * 3 行 × 17 从 y=34 起排（与 Router TAG_LIST_Y 一致），行底纯文字（rowTexture=null）。
      */
-    private static final int FILTER_Y = PipeMenu.FILTER_Y;      // 17
-    private static final int STATUS_Y = 74;                     // 状态行深带（原 55）
-    private static final int STRIP_Y = 90;                      // 图标条（原 74）
-    private static final int STRIP_W = 152;                     // 与过滤槽总宽一致（8..149 + 余量）
-    /** 大片空白区 y=88..122（高 35）——按钮/状态行的可用空间。 */
-    private static final int BLANK_Y = 88;
-    private static final int BLANK_H = 35;
-    private static final int INVENTORY_LABEL_Y = GUI_HEIGHT - 94; // 208-94 = 114
-    /**
-     * 标签模式：tag 列表占过滤槽区（槽隐藏）。几何按 pipe_tag.png 实测：
-     * 行底 152×17、首行 y=23、行间 4px → 步进 21。3 行占 23..86（正好落在空白区上方）。
-     */
-    /**
-     * 标签模式：tag 列表占 pipe_tag.png 的深色列表区（y=18..68，高 51）。
-     * 3 行 × 17 正好填满，行间无间隙（详见 GLTagEditor 常量注释）。
-     */
-    private static final int TAG_LIST_Y = GLTagEditor.LIST_Y;      // 18
+    private static final int TAG_LIST_Y = 15;
     private static final int TAG_LIST_MAX_ROWS = GLTagEditor.VISIBLE_ROWS;   // 3
     /**
      * 本屏 ghost 命中网格行数（2026-11-28）。
@@ -112,9 +85,9 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
      * 所以本屏单独传 3 行，第 3 排才能录入标记。</p>
      */
     private static final int GHOST_ROWS = 3;
-    /** 输入框：列表下方空白区（贴图 y=74..86 是状态行深带，输入框放 88..122 空白区）。 */
-    private static final int TAG_INPUT_Y = 90;
-    private static final int TAG_INPUT_W = 152;
+    /** 输入框：列表下方（洞区内 y=38 起）。 */
+    private static final int TAG_INPUT_Y = 38;
+    private static final int TAG_INPUT_W = 160;
     // 2026-11-28：原 TAG_COVER_Y0/Y1 盖板常量已删除——标签模式改为整张换图
     // （pipe_tag.png 本身就没有槽位格），不再需要代码叠色遮盖。
     /** 浅底深字（0xE8E8E8 全废弃）。 */
@@ -170,7 +143,7 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         registerAppearances();
         // 2026-11-28 新布局：图标条放进空白区 y=88..122（高 35）。
         // 按钮垂直位置：原 +8 偏下 → 用户两次反馈后定为 +3（累计上移 5px）。
-        this.iconStrip = new GLIconStrip(this.leftPos + 8, this.topPos + BLANK_Y + 3, STRIP_W);
+        this.iconStrip = new GLIconStrip(this.leftPos + 7, this.topPos + STRIP_Y, STRIP_W);
         this.filterModeBtn = this.addRenderableWidget(this.iconStrip.addButton(
                 new GLSettingButton(SETTING_FILTER_MODE, this.filterMode, new int[]{0, 1},
                         b -> {
@@ -211,10 +184,9 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
                             updateStatusLine();
                         })));
 
-        // 状态行：对齐 pipe.png 深带 y=74..86（x=8..167 宽 160，高 13）。
-        // 文字 +1px 微调（用户实测偏上 1px）。
-        this.statusLine = new GLStatusLine(this.leftPos + 8, this.topPos + STATUS_Y, 160, 13);
-        this.statusLine.setTextOffsetY(1);
+        // 状态行：对齐 GL_General_GUI 状态带 y=94..104（x=7..169 宽 162，高 11）。
+        this.statusLine = new GLStatusLine(this.leftPos + 7, this.topPos + STATUS_Y, 162, 11);
+        this.statusLine.setTextOffsetY(0);
         // 过滤槽滚动条（2026-11-28）：轨道由 pipe.png 预烘焙（x=160..163, y=16..69），
         // 滑块 12px 居中盖在 4px 轨道上 → x = 160 - (12-4)/2 = 156。
         this.filterScrollbar = new GLScrollbar(
@@ -458,11 +430,18 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
         int x = (this.width - this.imageWidth) / 2;
         int y = (this.height - this.imageHeight) / 2;
-        // 2026-11-28：按模式整张换图（AE2LT FrequencyScreen.renderBg 同款 switch 思路）——
-        // 列表模式用 pipe.png（176×208 槽位版），标签模式用 pipe_tag.png（480×208，取左上 176×208）。
-        // texWidth/texHeight 必须传「该贴图的真实尺寸」，否则 UV 归一化错位会把右侧素材区画进来。
-        gg.blit(backgroundTexture(), x, y, 0, 0, this.imageWidth, this.imageHeight,
-                backgroundTexWidth(), backgroundTexHeight());
+        // 2026-12-04：裁掉顶部 19px 页签区（本屏无页签），从贴图 y=19 起画。
+        gg.blit(TEX, x, y, 0, 19, GUI_WIDTH, GUI_HEIGHT, TEX_W, TEX_H);
+        if (this.filterMode == 1) {
+            // 标签模式：面板色盖板遮住过滤槽透明洞（tag 列表/输入框画在洞区）。
+            gg.fill(x + SLOT_DST_X, y + SLOT_DST_Y,
+                    x + SLOT_DST_X + SLOT_SRC_W, y + SLOT_DST_Y + SLOT_SRC_H,
+                    0xFF000000 | GLGuiColors.PANEL);
+        } else {
+            // 列表模式：把右物料区的过滤槽整块（8列×3行槽位格 + 滚动条轨道）blit 到左侧透明洞。
+            gg.blit(TEX, x + SLOT_DST_X, y + SLOT_DST_Y,
+                    SLOT_SRC_X, SLOT_SRC_Y, SLOT_SRC_W, SLOT_SRC_H, TEX_W, TEX_H);
+        }
         // 容器组件（纯 Renderable，非控件）在 renderBg 手动渲染：深带先于按钮/槽位。
         // （addRenderableWidget 要求 GuiEventListener+Renderable+NarratableEntry 三接口，
         //  背景/状态行只画不交互，不需要注册成控件。）
@@ -486,7 +465,7 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
     @Override
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // AE2 浅灰紫：浅底深字 #2F2F3A（设计方案 §6-9，0xE8E8E8 全废弃）。
-        gg.drawString(this.font, this.title, this.titleLabelX, 6, TEXT_MAIN, false);
+        gg.drawString(this.font, this.title, this.titleLabelX, 4, TEXT_MAIN, false);
         gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN, false);
         // 图标条按钮 tooltip：图标即状态，hover 即显当前值（未按下也显示）。
         // 2026-11-22 修复 tooltip 错位：renderLabels 在 GUI 局部坐标系，mouseX/mouseY
@@ -500,7 +479,7 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
         // P-10：tag 列表（带 pipe_tag.png 行底贴图，编辑中行用选中态）+ 悬停行提示。
         if (this.filterMode == 1) {
             GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos,
-                    this.editingIndex, TAG_LIST_Y, TEXT_MAIN, TAG_LIST_MAX_ROWS, GLTagEditor.TEX_TAG);
+                    this.editingIndex, TAG_LIST_Y, TEXT_MAIN, TAG_LIST_MAX_ROWS);
             int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos,
                     Math.min(this.menu.getTags().size(), TAG_LIST_MAX_ROWS), TAG_LIST_Y);
             if (hit >= 0) {

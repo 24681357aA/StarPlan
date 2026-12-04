@@ -18,12 +18,19 @@ import org.jetbrains.annotations.NotNull;
 
 public class WirelessChannelMenu extends AbstractContainerMenu implements com.tqls.starplan.generallogistics.menu.TagHost {
     /**
-     * 三期 AE2 风格重设计：过滤槽 16 格（8×2，与 GLTagEditor ghost 录入网格
-     * GHOST_COLS×GHOST_ROWS 及一期 PipeMenu 决策一致）。服务端 PipeFilter.MAX_SLOTS
-     * 仍为 27——旧 payload 的 Ghosts 17..27 条目在装载时被自然截断、回传只写 16 条，
-     * 服务端 loadPartial「键存在即 clear+读」会一并清掉旧高位条目（任务授权的兼容截断）。
+     * 过滤槽总数（2026-12-04：16 → 128，与 Pipe/Router/UniversalPipe 统一）。
+     * 16 行 × 8 列 = 128 格固定挂载，靠滚动查看；可视 3 行。
+     * 旧存档 Ghosts 按本值截断读入（{@link #loadGhosts}），协议格式不变。
      */
-    public static final int SLOT_COUNT = 16;
+    public static final int SLOT_COUNT = 128;
+    public static final int COLS = 8;
+    public static final int ROWS = SLOT_COUNT / COLS;
+    public static final int VISIBLE_ROWS = 3;
+    /** 过滤槽区顶 y（gl_general_gui.png 洞 34..87）。 */
+    public static final int FILTER_Y = 35;
+    /** 玩家背包首行 / hotbar y（2026-12-04 统一 GL_General_GUI：142/200）。 */
+    public static final int PLAYER_INV_Y = 142;
+    public static final int HOTBAR_Y = 200;
     public static final MenuType<WirelessChannelMenu> TYPE = IMenuTypeExtension.create(WirelessChannelMenu::new);
     
     private final BlockPos managerPos;
@@ -59,6 +66,10 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
      * {@code if (slot.isActive()) renderSlot(...)}，格子自然不画，且完全不影响同步。</p>
      */
     private boolean facesPageActive;
+    /** 过滤槽滚动偏移（首行索引，0..ROWS-VISIBLE_ROWS）：纯客户端视图状态。 */
+    private int filterScroll;
+    /** 是否处于概览页（纯展示页：过滤槽失活不渲染）。 */
+    private boolean overviewPage;
 
     public WirelessChannelMenu(int windowId, Inventory inv, FriendlyByteBuf buf) {
         this(windowId, inv, buf.readBlockPos(), buf.readInt(), GuiPayloads.readNbt(buf));
@@ -96,20 +107,16 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         // 必须让格子消失。用 Slot.isActive() 控制——AbstractContainerScreen.render 只对
         // isActive() 为 true 的槽调 renderSlot，格子自然不画；且 slots 结构两端一致，
         // 不破坏 ContainerSetSlot 的下标同步（增删 slots 会错位 16 格并断开连接）。
-        for (int i = 0; i < SLOT_COUNT; i++) {
-            addSlot(new Slot(filter, i, 8 + i % 8 * 18, 16 + i / 8 * 18) {
-                @Override
-                public boolean mayPlace(@NotNull ItemStack stack) { return false; }
-                @Override
-                public boolean mayPickup(@NotNull Player player) { return false; }
+        for (int i = 0; i < VISIBLE_ROWS * COLS; i++) {
+            addSlot(new GLGhostSlot(this::getGhost, i,
+                    8 + i % COLS * 18, FILTER_Y + i / COLS * 18,
+                    COLS, this::getFilterScroll) {
                 @Override
                 public boolean isActive() {
-                    // 两个条件都必须满足才显示 16 格（2026-11-28）：
-                    // ① filterMode == 0 —— 列表过滤模式（标签模式下这 16 格无意义）；
-                    // ② !facesPageActive —— 不在面列表页（面列表与这 16 格共用 y=16 区域）。
-                    // 此前误把 ① 整个替换成 ②，导致标签模式下面板格子重新露出来。
+                    // ① 列表过滤模式；② 不在面列表页；③ 不在概览页。
                     return WirelessChannelMenu.this.filterMode == 0
-                            && !WirelessChannelMenu.this.facesPageActive;
+                            && !WirelessChannelMenu.this.facesPageActive
+                            && !WirelessChannelMenu.this.overviewPage;
                 }
             });
         }
@@ -117,13 +124,13 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         // Player inventory
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, 132 + row * 18));
+                addSlot(new Slot(inv, 9 + col + row * 9, 8 + col * 18, PLAYER_INV_Y + row * 18));
             }
         }
         
         // Hotbar
         for (int col = 0; col < 9; col++) {
-            addSlot(new Slot(inv, col, 8 + col * 18, 184));
+            addSlot(new Slot(inv, col, 8 + col * 18, HOTBAR_Y));
         }
     }
 
@@ -292,6 +299,29 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
     public boolean isIgnoreNbt() { return ignoreNbt; }
     public boolean isIgnoreDurability() { return ignoreDurability; }
     public SimpleContainer getFilter() { return filter; }
+
+    /** 最大滚动偏移（首行索引上限）。 */
+    public static int maxFilterScroll() {
+        return Math.max(0, ROWS - VISIBLE_ROWS);
+    }
+
+    public int getFilterScroll() {
+        return this.filterScroll;
+    }
+
+    /** 设置滚动偏移（Slot 的 realIndex 每次取用读它，无需改 Slot 坐标）。 */
+    public void setFilterScroll(int scroll) {
+        this.filterScroll = Math.max(0, Math.min(maxFilterScroll(), scroll));
+    }
+
+    /** 是否概览页（过滤槽失活）。 */
+    public boolean isOverviewPage() {
+        return this.overviewPage;
+    }
+
+    public void setOverviewPage(boolean v) {
+        this.overviewPage = v;
+    }
     
     // Setters
     /**

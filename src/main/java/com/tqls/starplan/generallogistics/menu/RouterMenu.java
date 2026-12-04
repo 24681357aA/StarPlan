@@ -43,17 +43,26 @@ import java.util.Map;
  */
 public class RouterMenu extends AbstractContainerMenu implements com.tqls.starplan.generallogistics.menu.TagHost {
     /**
-     * 二期 GUI 重设计（AE2 风格）：过滤槽 8×2=16（原 9×3=27）。视图真相源
-     * {@code View.ghosts[]} 按本值声明，旧存档 Ghosts 27 项截断读入
-     * （{@link #loadView}），回传 {@link #viewTag} 只写 16 项——与
-     * {@link PipeMenu} 一期截断先例一致（GLTagEditor ghost 录入上限 16）。
+     * 过滤槽 128 格（8 列 × 16 行）（2026-12-03：统一到 GL_General_GUI 通用贴图，
+     * 与管道同规格）。视图真相源 {@code View.ghosts[]} 按本值声明；旧存档 Ghosts
+     * 16/24/27 项截断读入（{@link #loadView}），回传 {@link #viewTag} 写 128 项——
+     * 向后兼容（前 N 格有值、其余为 null）。可视仅 {@link #VISIBLE_ROWS} 行，靠滚动看全。
      */
-    public static final int SLOT_COUNT = 16;
-    /** 过滤槽区顶 y（与 RouterScreen / router.png 三处同步）。 */
-    public static final int FILTER_Y = 16;
-    /** 玩家背包首行 / hotbar y（176×208 新布局）。 */
-    public static final int PLAYER_INV_Y = 132;
-    public static final int HOTBAR_Y = 184;
+    public static final int SLOT_COUNT = 128;
+    /** 每行列数（8 列，与贴图槽位格一致）。 */
+    public static final int COLS = 8;
+    /** 总行数（128/8 = 16 行数据）。 */
+    public static final int ROWS = SLOT_COUNT / COLS;
+    /** 可视行数（贴图槽位块 3 行 = 24 格窗口）。 */
+    public static final int VISIBLE_ROWS = 3;
+    /**
+     * 过滤槽区顶 y（2026-12-03：统一 GL_General_GUI，洞 34..87，槽底第一行 36，
+     * {@code slot.y = 槽底 - 1} = 35）。
+     */
+    public static final int FILTER_Y = 35;
+    /** 玩家背包首行 / hotbar y（GL_General_GUI：背包槽底 143 / hotbar 201）。 */
+    public static final int PLAYER_INV_Y = 142;
+    public static final int HOTBAR_Y = 200;
     public static final MenuType<RouterMenu> TYPE = IMenuTypeExtension.create(RouterMenu::new);
 
     /** 单个过滤视图（方向×类型）的全部可编辑状态。 */
@@ -84,6 +93,21 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
     private View current;
     /** 概览页标志：由 RouterScreen.switchPage 同步——概览页时过滤槽 isActive=false（纯展示页）。 */
     public boolean overviewPage = false;
+    /** 过滤槽滚动偏移（首行索引，0..maxScroll）。客户端滚动改它；GLGhostSlot 按 offset*COLS+local 取 ghost。 */
+    private int scrollOffset;
+
+    /** 过滤槽最大滚动偏移（总行数 - 可视行数）。 */
+    public static int maxScroll() {
+        return Math.max(0, ROWS - VISIBLE_ROWS);
+    }
+
+    public int getScroll() {
+        return this.scrollOffset;
+    }
+
+    public void setScroll(int s) {
+        this.scrollOffset = Math.max(0, Math.min(maxScroll(), s));
+    }
 
     public RouterMenu(int windowId, Inventory inv, FriendlyByteBuf buf) {
         this(windowId, inv, buf.readBlockPos(), GuiPayloads.readNbt(buf), GuiPayloads.readNbt(buf));
@@ -111,17 +135,17 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
         }
         this.current = views.get(viewKey(direction, type));
 
-        // Filter slots (8×2 = 16)：mayPlace=false 保留（ghost 经 setGhostItem 录入，
-        // 全批关窗回传）；坐标与 RouterScreen / router.png 严格同步。
-        // 2026-11-22：概览页（overviewPage）时过滤槽失活——不渲染不可点，槽区由信息行覆盖。
-        for (int i = 0; i < SLOT_COUNT; i++) {
-            addSlot(new Slot(filter, i, 8 + i % 8 * 18, FILTER_Y + i / 8 * 18) {
+        // Filter slots（2026-12-03 统一 GL_General_GUI）：128 格数据，可视 3 行 = 24 个
+        // GLGhostSlot 窗口 + 滚动（滚动只改 scrollOffset，槽位对象/坐标不动）。
+        // ghost 真相源是 current.ghosts[]（getGhost 按真实索引取），坐标与 Screen / 贴图严格同步。
+        // 2026-11-22：概览页（overviewPage）或标签模式时过滤槽失活——不渲染不可点。
+        for (int i = 0; i < VISIBLE_ROWS * COLS; i++) {
+            addSlot(new GLGhostSlot(this::getGhost, i,
+                    8 + i % COLS * 18, FILTER_Y + i / COLS * 18, COLS, this::getScroll) {
                 @Override
-                public boolean mayPlace(@NotNull ItemStack stack) { return false; }
-                @Override
-                public boolean mayPickup(@NotNull Player player) { return false; }
-                @Override
-                public boolean isActive() { return !RouterMenu.this.overviewPage && RouterMenu.this.current.filterMode == 0; }
+                public boolean isActive() {
+                    return !RouterMenu.this.overviewPage && RouterMenu.this.current.filterMode == 0;
+                }
             });
         }
 

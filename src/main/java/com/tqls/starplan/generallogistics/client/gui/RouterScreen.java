@@ -7,6 +7,7 @@ import com.tqls.starplan.generallogistics.client.gui.components.GLGhostRenderer;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGuiColors;
 import com.tqls.starplan.generallogistics.client.gui.components.GLIconStrip;
 import com.tqls.starplan.generallogistics.client.gui.components.GLIconTabs;
+import com.tqls.starplan.generallogistics.client.gui.components.GLScrollbar;
 import com.tqls.starplan.generallogistics.client.gui.components.GLSettingButton;
 import com.tqls.starplan.generallogistics.menu.RouterMenu;
 
@@ -43,25 +44,43 @@ import java.util.List;
  */
 @OnlyIn(Dist.CLIENT)
 public class RouterScreen extends FitContainerScreen<RouterMenu> {
-    private static final ResourceLocation TEXTURE =
-            ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/router.png");
+    /** 统一通用背景（480×272：左面板 176 + 右物料区 163，覆盖所有模式）。 */
+    private static final ResourceLocation TEX =
+            ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/gl_general_gui.png");
+    /** 整图真实像素尺寸（blit 的 texWidth/texHeight 必须用真实尺寸，不能传绘制尺寸）。 */
+    private static final int TEX_W = 480;
+    private static final int TEX_H = 272;
+
     private static final int GUI_WIDTH = 176;
-    private static final int GUI_HEIGHT = 208;
-    /** 布局常量（与 RouterMenu 槽位 / router.png 三处同步，改一处必改三处）。 */
+    /** 贴图有效内容到 y=234（页签 y1..17 + 面板 y28..234），需 235 才不裁底。 */
+    private static final int GUI_HEIGHT = 235;
+    /** 布局常量（与 RouterMenu 槽位 / GL_General_GUI 三处同步）。 */
     private static final int FILTER_Y = RouterMenu.FILTER_Y;
-    private static final int STRIP_Y = 74;
+
+    // ---- 过滤槽整块素材（从右物料区 blit 到左面板透明洞）----
+    /** 右侧过滤槽整块源坐标（8列×3行槽位格 + 滚动条轨道，共 163×54）。 */
+    private static final int SLOT_SRC_X = 180;
+    private static final int SLOT_SRC_Y = 83;
+    private static final int SLOT_SRC_W = 163;
+    private static final int SLOT_SRC_H = 54;
+    /** 左面板透明洞落点（相对面板；GL_General_GUI 洞在 y=34..87）。 */
+    private static final int SLOT_DST_X = 7;
+    private static final int SLOT_DST_Y = 34;
+
+    /** 过滤槽可视行数（8×3 网格；ghost 录入/自绘都用本值）。 */
+    private static final int GHOST_ROWS = RouterMenu.VISIBLE_ROWS;
+
+    private static final int STRIP_Y = 108;
     private static final int STRIP_W = 162;
-    private static final int INVENTORY_LABEL_Y = GUI_HEIGHT - 94; // vanilla 相对几何 = 114
-    private static final int TAG_LIST_Y = 16;
-    private static final int TAG_LIST_MAX_ROWS = 4;
+    /** 背包标题「物品栏」：背包首行 142 上方约 12px。 */
+    private static final int INVENTORY_LABEL_Y = GUI_HEIGHT - 105; // 235-105 = 130
+    private static final int TAG_LIST_Y = 34;
+    private static final int TAG_LIST_MAX_ROWS = 3;
     private static final int TAG_INPUT_Y = 57;
     private static final int TAG_INPUT_W = 160;
-    /** 标签模式盖板：遮住 PNG 静态过滤槽槽底（槽区 16..52 + 1px 描边缓冲）。 */
-    private static final int TAG_COVER_Y0 = 15;
-    private static final int TAG_COVER_Y1 = 56;
-    /** 页签：面板上缘之外；概览页信息行区（4 行 × 14 = 56，覆盖 16..72）。 */
-    private static final int TABS_Y = -18;
-    private static final int INFO_Y = 16;
+    /** 页签：面板内顶部（GL_General_GUI 格顶在 y=0）。 */
+    private static final int TABS_Y = 0;
+    private static final int INFO_Y = 34;
     private static final int INFO_W = 162;
     private static final String PAGE_OVERVIEW = "overview";
     /** 浅底深字（0xE8E8E8 全废弃）。 */
@@ -80,6 +99,8 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
     private GLIconTabs tabs;
     private GLInfoRows infoRows;
     private GLIconStrip iconStrip;
+    /** 过滤槽滚动条（128 格 / 可视 3 行）。 */
+    private GLScrollbar filterScrollbar;
     private GLSettingButton directionBtn, transferBtn, filterModeBtn, listTypeBtn, nbtBtn, durabilityBtn;
     private net.minecraft.client.gui.components.EditBox tagInput;
     /** P-10：编辑中的 tag 下标（-1 = 非编辑态）。 */
@@ -98,8 +119,9 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
         super.init();
         this.titleLabelX = (this.imageWidth - this.font.width(this.title)) / 2;
 
-        // 页签：概览/物品/流体/气体（sprite 16/13/14/15，icons.png 二期新增）。
-        this.tabs = new GLIconTabs(this.leftPos + 7, this.topPos + TABS_Y, List.of(
+        // 页签（2026-12-03）：GL_General_GUI 左侧页签格「含图标一体」，每格 22×16、步进 22，
+        // 一次 blit 整格（iconSrcX0=-1 表示无独立图标层）。
+        this.tabs = new GLIconTabs(this.leftPos, this.topPos + TABS_Y, List.of(
                 new GLIconTabs.Tab(PAGE_OVERVIEW, 16,
                         Component.translatable("gui.general_logistics.tab.overview")),
                 new GLIconTabs.Tab("item", 13,
@@ -108,7 +130,22 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                         Component.translatable("gui.general_logistics.type.fluid")),
                 new GLIconTabs.Tab("gas", 15,
                         Component.translatable("gui.general_logistics.type.gas"))),
-                PAGE_OVERVIEW, ACCENT);
+                PAGE_OVERVIEW, ACCENT,
+                23, 20, 23,
+                new GLIconTabs.Style(() -> TEX, TEX_W, TEX_H,
+                        0, -1, 240, 23,   // 底：常态交给整图(-1 不叠)、选中整格 y=240、每格源步进 23
+                        -1, 0, 0,          // 一体页签：无独立图标层
+                        23, 20));          // 整格 23×20（含外框/内框，整块替换）
+
+        // 过滤槽滚动条（128 格 / 可视 3 行）：轨道烘焙在贴图里（右侧块 x333..336 → 面板 x160..163）。
+        this.filterScrollbar = new GLScrollbar(
+                this.leftPos + 156, this.topPos + FILTER_Y,
+                RouterMenu.VISIBLE_ROWS * 18 - 2);
+        this.filterScrollbar.setDrawTrack(false);   // 轨道已在贴图
+        this.filterScrollbar.setHandleTexture(
+                ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller.png"),
+                ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller_disabled.png"));
+        this.filterScrollbar.setRange(0, RouterMenu.maxScroll(), 1);
 
         // 概览信息行（纯展示组件，renderBg 手动渲染）。
         this.infoRows = new GLInfoRows(this.leftPos + 7, this.topPos + INFO_Y, INFO_W);
@@ -339,6 +376,39 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (!PAGE_OVERVIEW.equals(this.page) && this.menu.getFilterMode() == 0
+                && this.filterScrollbar != null && scrollY != 0) {
+            boolean inList = mouseY >= this.topPos + FILTER_Y
+                    && mouseY < this.topPos + FILTER_Y + RouterMenu.VISIBLE_ROWS * 18
+                    && mouseX >= this.leftPos + 7 && mouseX < this.leftPos + 164;
+            if (inList && this.filterScrollbar.onMouseWheel(scrollY)) {
+                this.menu.setScroll(this.filterScrollbar.getCurrentScroll());
+                return true;
+            }
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (this.filterScrollbar != null) {
+            this.filterScrollbar.onMouseUp(button);
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (!PAGE_OVERVIEW.equals(this.page) && this.menu.getFilterMode() == 0
+                && this.filterScrollbar != null && this.filterScrollbar.onMouseDrag(mouseY)) {
+            this.menu.setScroll(this.filterScrollbar.getCurrentScroll());
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
     protected boolean onGuiClick(double mouseX, double mouseY, int button) {
         // 页签命中（先于槽位，页签在面板外无冲突）。
         int tab = this.tabs.tabAt(mouseX, mouseY);
@@ -347,6 +417,12 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
             return true;
         }
         boolean filterPage = !PAGE_OVERVIEW.equals(this.page);
+        // 滚动条优先（列表模式下点轨道翻页 / 拖滑块）。
+        if (filterPage && this.menu.getFilterMode() == 0 && this.filterScrollbar != null
+                && this.filterScrollbar.onMouseDown(mouseX, mouseY, button)) {
+            this.menu.setScroll(this.filterScrollbar.getCurrentScroll());
+            return true;
+        }
         // 2026-11-28 介质标记路径：流体/气体页手持罐 → 录介质。
         // 此前本屏只有物品路径，导致流体/气体页无论拿什么都标不进去（用户实测）。
         // 与 PipeScreen 同构：先走介质路径（已标记则清除），未命中再落物品路径。
@@ -370,7 +446,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                                         net.minecraft.world.item.ItemStack.EMPTY);
                             }
                         },
-                        this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS, 0)) {
+                        this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GHOST_ROWS, this.menu.getScroll())) {
             return true;
         }
         // 问题1：幽灵过滤槽原版点击标记（过滤视图列表模式；EMI 环境必需）。
@@ -389,7 +465,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                     }
                 },
                 this.menu.getCarried(), FILTER_Y,
-                GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS, 0)) {
+                GLTagEditor.GHOST_COLS, GHOST_ROWS, this.menu.getScroll())) {
             return true;
         }
         // P-10：tag 列表点击（左键编辑 / 右键删除），先于 super 吞事件。
@@ -419,32 +495,38 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
         int x = (this.width - this.imageWidth) / 2;
         int y = (this.height - this.imageHeight) / 2;
-        // 9 参 blit 显式纹理尺寸（176×208）：7 参版本硬编码 256×256 基准（t1 定论）。
-        gg.blit(TEXTURE, x, y, 0, 0, this.imageWidth, this.imageHeight, GUI_WIDTH, GUI_HEIGHT);
+        // 2026-12-03：统一 GL_General_GUI（480×272），texWidth/texHeight 传真实像素尺寸。
+        gg.blit(TEX, x, y, 0, 0, GUI_WIDTH, GUI_HEIGHT, TEX_W, TEX_H);
         // 容器组件（纯 Renderable，非控件）在 renderBg 手动渲染。
         this.tabs.render(gg, mouseX, mouseY, partialTick);
         this.iconStrip.render(gg, mouseX, mouseY, partialTick);
         if (PAGE_OVERVIEW.equals(this.page)) {
-            // 概览页：面板色盖板覆盖 PNG 槽底格（过滤槽已 isActive=false 不渲染），
+            // 概览页：面板色盖板覆盖过滤槽透明洞（过滤槽已 isActive=false 不渲染），
             // 信息行行底（不透明 CONTENT）叠于其上。
-            int gx = (this.width - this.imageWidth) / 2;
-            int gy = (this.height - this.imageHeight) / 2;
-            gg.fill(gx + 7, gy + TAG_COVER_Y0, gx + 7 + STRIP_W, gy + TAG_COVER_Y1,
+            gg.fill(x + SLOT_DST_X, y + SLOT_DST_Y,
+                    x + SLOT_DST_X + SLOT_SRC_W, y + SLOT_DST_Y + SLOT_SRC_H,
                     0xFF000000 | GLGuiColors.PANEL);
             this.infoRows.render(gg, mouseX, mouseY, partialTick);
         } else if (this.menu.getFilterMode() == 1) {
-            // 过滤视图标签模式：面板色盖板遮住 PNG 静态过滤槽槽底。
-            int gx = (this.width - this.imageWidth) / 2;
-            int gy = (this.height - this.imageHeight) / 2;
-            gg.fill(gx + 7, gy + TAG_COVER_Y0, gx + 7 + STRIP_W, gy + TAG_COVER_Y1,
+            // 标签模式：面板色盖板遮住透明洞（标签列表/输入框画在洞区，行底素材自绘）。
+            gg.fill(x + SLOT_DST_X, y + SLOT_DST_Y,
+                    x + SLOT_DST_X + SLOT_SRC_W, y + SLOT_DST_Y + SLOT_SRC_H,
                     0xFF000000 | GLGuiColors.PANEL);
+        } else {
+            // 列表模式：把右侧物料区的过滤槽整块（8列×3行槽位格 + 滚动条轨道）
+            // 原样 blit 到左侧透明洞——不需要代码自绘槽位格。
+            gg.blit(TEX, x + SLOT_DST_X, y + SLOT_DST_Y,
+                    SLOT_SRC_X, SLOT_SRC_Y, SLOT_SRC_W, SLOT_SRC_H, TEX_W, TEX_H);
+            // 滚动条滑块（轨道已在贴图里，只画滑块）。
+            if (this.filterScrollbar != null) {
+                this.filterScrollbar.tick();
+                this.filterScrollbar.render(gg, mouseX, mouseY, partialTick);
+            }
         }
-        // 2026-11-28 补 ghost 自绘层：流体/化学 ghost 无 ItemStack 镜像（装不下），
-        // 必须自绘才看得见（物品 ghost 仍交给 vanilla 槽位）。
-        // 此前本屏缺这一层，导致流体/气体页标记成功后界面上什么都不显示。
+        // ghost 自绘层（流体/化学 ghost 无 ItemStack 镜像）：带滚动偏移。
         if (!PAGE_OVERVIEW.equals(this.page) && this.menu.getFilterMode() == 0) {
-            GLGhostRenderer.drawGrid(gg, this.menu::getGhost, x, y, FILTER_Y,
-                    GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS);
+            GLGhostRenderer.drawGridScrolled(gg, this.menu::getGhost, x, y, FILTER_Y,
+                    GLTagEditor.GHOST_COLS, GHOST_ROWS, this.menu.getScroll());
         }
         // 槽内物品由 AbstractContainerScreen.render 统一渲染；此处切勿再手动画 slot。
     }
@@ -452,7 +534,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
     @Override
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // AE2 浅灰紫：浅底深字 #2F2F3A（设计方案 §6-9，0xE8E8E8 全废弃）。
-        gg.drawString(this.font, this.title, this.titleLabelX, 6, TEXT_MAIN, false);
+        gg.drawString(this.font, this.title, this.titleLabelX, 23, TEXT_MAIN, false);
         gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN, false);
         // 页签 / 图标条按钮 tooltip：图标即状态，hover 即显（隐藏的按钮不画）。
         // 2026-11-22 修复 tooltip 错位：renderLabels 在 GUI 局部坐标系执行，

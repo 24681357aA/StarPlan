@@ -4,7 +4,9 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGhostRenderer;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGuiColors;
 import com.tqls.starplan.generallogistics.client.gui.components.GLIconStrip;
+import com.tqls.starplan.generallogistics.client.gui.components.GLInfoRows;
 import com.tqls.starplan.generallogistics.client.gui.components.GLIconTabs;
+import com.tqls.starplan.generallogistics.client.gui.components.GLScrollbar;
 import com.tqls.starplan.generallogistics.client.gui.components.GLSettingButton;
 import com.tqls.starplan.generallogistics.client.gui.components.GLStatusLine;
 import com.tqls.starplan.generallogistics.menu.UniversalPipeMenu;
@@ -39,26 +41,37 @@ import java.util.List;
  */
 @OnlyIn(Dist.CLIENT)
 public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
-    private static final ResourceLocation TEXTURE =
-            ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/universal_pipe.png");
+    /** 统一通用背景（480×272）。 */
+    private static final ResourceLocation TEX =
+            ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/gl_general_gui.png");
+    private static final int TEX_W = 480;
+    private static final int TEX_H = 272;
     private static final int GUI_WIDTH = 176;
-    private static final int GUI_HEIGHT = 208;
-    /** 布局常量（与 UniversalPipeMenu 槽位 / universal_pipe.png 三处同步，改一处必改三处）。 */
+    private static final int GUI_HEIGHT = 235;
+    // ---- 过滤槽整块素材（从右物料区 blit 到左面板透明洞，同 Router）----
+    private static final int SLOT_SRC_X = 180;
+    private static final int SLOT_SRC_Y = 83;
+    private static final int SLOT_SRC_W = 163;
+    private static final int SLOT_SRC_H = 54;
+    private static final int SLOT_DST_X = 7;
+    private static final int SLOT_DST_Y = 34;
+    /** 布局常量（与 UniversalPipeMenu 槽位 / gl_general_gui.png 三处同步）。 */
     private static final int FILTER_Y = UniversalPipeMenu.FILTER_Y;
-    private static final int STATUS_Y = 55;
-    private static final int STRIP_Y = 74;
+    private static final int STATUS_Y = 94;                     // 状态带 y=94..104
+    private static final int STRIP_Y = 108;                     // 图标条
     private static final int STRIP_W = 162;
-    private static final int INVENTORY_LABEL_Y = GUI_HEIGHT - 94; // vanilla 相对几何 = 114
-    /** 标签模式：tag 列表占过滤槽区（槽隐藏；MAX_TAGS=5 但空间只容 4 行，同一期 PipeScreen）。 */
-    private static final int TAG_LIST_Y = 16;
-    private static final int TAG_LIST_MAX_ROWS = 4;
+    private static final int INVENTORY_LABEL_Y = GUI_HEIGHT - 105; // 235-105 = 130
+    /** 标签模式：tag 列表占洞区（3 行，与 Router 一致）。 */
+    private static final int TAG_LIST_Y = 34;
+    private static final int TAG_LIST_MAX_ROWS = 3;
     private static final int TAG_INPUT_Y = 57;
     private static final int TAG_INPUT_W = 160;
-    /** 标签模式盖板：遮住 PNG 静态过滤槽槽底（槽区 16..52 + 1px 描边缓冲）。 */
-    private static final int TAG_COVER_Y0 = 15;
-    private static final int TAG_COVER_Y1 = 56;
-    /** 页签：面板上缘之外（GuiGraphics 不裁剪面板外绘制）。 */
-    private static final int TABS_Y = -18;
+    /** 页签：面板内顶部（GL_General_GUI 格顶 y=0）。 */
+    private static final int TABS_Y = 0;
+    /** 概览页信息行（洞区内）。 */
+    private static final int INFO_Y = 34;
+    private static final int INFO_W = 162;
+    private static final String PAGE_OVERVIEW = "overview";
     /** 浅底深字（0xE8E8E8 全废弃）。 */
     private static final int TEXT_MAIN = GLGuiColors.TEXT_MAIN;
     /** 通用管道 accent（青，与 universal_pipe.png 标题竖条同色）。 */
@@ -75,6 +88,12 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
     private net.minecraft.client.gui.components.EditBox tagInput;
     private GLIconStrip iconStrip;
     private GLStatusLine statusLine;
+    /** 过滤槽滚动条（128 格 / 可视 3 行）。 */
+    private GLScrollbar filterScrollbar;
+    /** 概览页信息行（纯展示，非控件）。 */
+    private GLInfoRows infoRows;
+    /** 当前页：概览（纯展示）或介质过滤页。 */
+    private String page = PAGE_OVERVIEW;
     private GLSettingButton filterModeBtn, listTypeBtn, nbtBtn, durabilityBtn, transferBtn;
     /** P-10：编辑中的 tag 下标（-1 = 非编辑态，回车走 addTag）。 */
     private int editingIndex = -1;
@@ -100,19 +119,27 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
         super.init();
         this.titleLabelX = (this.imageWidth - this.font.width(this.title)) / 2;
 
-        // 页签：物品/流体/气体（sprite 13/14/15，icons.png 二期新增）。
-        this.tabs = new GLIconTabs(this.leftPos + 7, this.topPos + TABS_Y, List.of(
+        // 页签：概览/物品/流体/气体（一体页签，与 Router 一致，取贴图顶部 4 格）。
+        this.tabs = new GLIconTabs(this.leftPos, this.topPos + TABS_Y, List.of(
+                new GLIconTabs.Tab(PAGE_OVERVIEW, 16,
+                        Component.translatable("gui.general_logistics.tab.overview")),
                 new GLIconTabs.Tab("item", 13,
                         Component.translatable("gui.general_logistics.type.item")),
                 new GLIconTabs.Tab("fluid", 14,
                         Component.translatable("gui.general_logistics.type.fluid")),
                 new GLIconTabs.Tab("gas", 15,
                         Component.translatable("gui.general_logistics.type.gas"))),
-                tabId(this.menu.getItemType()), ACCENT);
+                PAGE_OVERVIEW, ACCENT,
+                23, 20, 23,
+                new GLIconTabs.Style(() -> TEX, TEX_W, TEX_H,
+                        0, -1, 240, 23,    // 常态交给整图(-1 不叠)、选中整格 y=240、每格源步进 23
+                        -1, 0, 0,           // 一体页签：无独立图标层
+                        23, 20));
+        this.infoRows = new GLInfoRows(this.leftPos + 7, this.topPos + INFO_Y, INFO_W);
 
         // P-10/X30：tagInput 初始化（三页共用一个 EditBox，切页清空防跨页残留误提交）。
         this.tagInput = GLTagEditor.create(this.font, this.leftPos, this.topPos,
-                () -> this.filterMode == 1, TAG_INPUT_Y, TAG_INPUT_W);
+                () -> !PAGE_OVERVIEW.equals(this.page) && this.filterMode == 1, TAG_INPUT_Y, TAG_INPUT_W);
         this.addRenderableWidget(this.tagInput);
 
         registerAppearances();
@@ -150,7 +177,18 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
                             updateStatusLine();
                         })));
 
-        this.statusLine = new GLStatusLine(this.leftPos + 7, this.topPos + STATUS_Y, STRIP_W);
+        this.statusLine = new GLStatusLine(this.leftPos + 7, this.topPos + STATUS_Y, STRIP_W, 11);
+        // 初始停在概览页（menu 侧让过滤槽失活，与 Router 一致）。
+        this.menu.setOverviewPage(true);
+        // 过滤槽滚动条（128 格 / 可视 3 行）：轨道烘焙在贴图洞区素材块里。
+        this.filterScrollbar = new GLScrollbar(
+                this.leftPos + 156, this.topPos + FILTER_Y,
+                UniversalPipeMenu.VISIBLE_ROWS * 18 - 2);
+        this.filterScrollbar.setDrawTrack(false);
+        this.filterScrollbar.setHandleTexture(
+                ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller.png"),
+                ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller_disabled.png"));
+        this.filterScrollbar.setRange(0, UniversalPipeMenu.maxFilterScroll(), 1);
         updateStatusLine();
         syncPipeMode();
     }
@@ -243,13 +281,29 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
     }
 
     private void syncPipeMode() {
-        GLTagEditor.syncVisible(this.tagInput, this.filterMode == 1);
-        if (this.filterMode != 1) {
+        boolean filterPage = !PAGE_OVERVIEW.equals(this.page);
+        GLTagEditor.syncVisible(this.tagInput, filterPage && this.filterMode == 1);
+        if (!filterPage || this.filterMode != 1) {
             this.tagInput.setValue("");
             this.editingIndex = -1;
         }
-        // 标签模式：状态行让位给 tag 列表（图标条常驻，过滤模式按钮可切回）。
-        this.statusLine.setVisible(this.filterMode == 0);
+        // 标签模式/概览页：状态行让位（图标条常驻，过滤模式按钮可切回）。
+        this.statusLine.setVisible(filterPage && this.filterMode == 0);
+        // 概览页隐藏过滤四开关，保留传输模式入口（与 Router 概览一致）。
+        this.filterModeBtn.visible = filterPage;
+        this.listTypeBtn.visible = filterPage;
+        this.nbtBtn.visible = filterPage;
+        this.durabilityBtn.visible = filterPage;
+        rebuildInfoRows();
+    }
+
+    /** 概览信息行重建（介质 / 传输模式）。 */
+    private void rebuildInfoRows() {
+        this.infoRows.clear();
+        this.infoRows.addRow(Component.translatable("gui.general_logistics.setting.media"),
+                Component.translatable(typeKey(this.menu.getItemType())));
+        this.infoRows.addRow(Component.translatable("gui.general_logistics.transfer_mode"),
+                Component.translatable(transferModeKey(this.transferMode)));
     }
 
     /**
@@ -258,8 +312,19 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
      * 输入框与编辑态清空（P-10 防残留）。
      */
     private void switchTab(String id) {
-        this.menu.setType(typeOf(id));
+        if (PAGE_OVERVIEW.equals(id)) {
+            this.page = PAGE_OVERVIEW;
+        } else {
+            this.menu.setType(typeOf(id));
+            this.page = id;
+        }
+        this.menu.setOverviewPage(PAGE_OVERVIEW.equals(this.page));
         this.tabs.setSelected(id);
+        // 切页重置滚动（各页 128 格，回顶更直观）。
+        this.menu.setFilterScroll(0);
+        if (this.filterScrollbar != null) {
+            this.filterScrollbar.setCurrentScroll(0);
+        }
         this.filterMode = this.menu.getFilterMode();
         this.blacklist = this.menu.isBlacklist();
         this.ignoreNbt = this.menu.isIgnoreNbt();
@@ -269,16 +334,17 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
         this.nbtBtn.setCurrentValue(this.ignoreNbt ? 1 : 0);
         this.durabilityBtn.setCurrentValue(this.ignoreDurability ? 1 : 0);
         // 切页后菜单 tag 现值已载新页，输入框与编辑态必须清空，防上一页编辑内容误提交。
-        GLTagEditor.syncVisible(this.tagInput, this.filterMode == 1);
         this.tagInput.setValue("");
         this.editingIndex = -1;
         updateStatusLine();
+        syncPipeMode();
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         // P-10：Enter 提交（257/335）——共享助手（editingIndex≥0 走 editTag，否则 addTag）。
-        Integer next = GLTagEditor.handleTagEnter(this.filterMode == 1, this.tagInput, keyCode, this.editingIndex, this.menu);
+        boolean tagMode = !PAGE_OVERVIEW.equals(this.page) && this.filterMode == 1;
+        Integer next = GLTagEditor.handleTagEnter(tagMode, this.tagInput, keyCode, this.editingIndex, this.menu);
         if (next != null) {
             this.editingIndex = next;
             return true;
@@ -290,7 +356,13 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
         // 页签命中（先于槽位/其他区域，页签在面板外无冲突）。
         int tab = this.tabs.tabAt(mouseX, mouseY);
         if (tab >= 0) {
-            switchTab(tabIdOf(tab));
+            switchTab(this.tabs.getId(tab));
+            return true;
+        }
+        // 滚动条优先（列表模式）：拖滑块或点轨道翻页。
+        if (!PAGE_OVERVIEW.equals(this.page) && this.filterMode == 0 && this.filterScrollbar != null
+                && this.filterScrollbar.onMouseDown(toGuiX(mouseX), toGuiY(mouseY), button)) {
+            this.menu.setFilterScroll(this.filterScrollbar.getCurrentScroll());
             return true;
         }
         // 问题2：手持流体/化学容器点 ghost 槽 → 录介质（流体页走 setGhostFluid、气体页走 setGhostChem）。
@@ -302,7 +374,7 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
         int mediaType = this.menu.getMediaType();
         boolean mediaPage = mediaType == UniversalPipeMenu.TYPE_FLUID
                 || mediaType == UniversalPipeMenu.TYPE_GAS;
-        if (mediaPage && this.filterMode == 0
+        if (!PAGE_OVERVIEW.equals(this.page) && mediaPage && this.filterMode == 0
                 && GhostContainerResolver.handleGhostSlotClickScrolled(mouseX, mouseY, button,
                 this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
                 new GhostContainerResolver.ToggleSink() {
@@ -317,14 +389,14 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
                                 net.minecraft.world.item.ItemStack.EMPTY);
                     }
                 },
-                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS, 0)) {
+                this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, UniversalPipeMenu.VISIBLE_ROWS, this.menu.getFilterScroll())) {
             return true;
         }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的主录入通道）。
         // 2026-11-28 交互简化为 toggle：有标记→清除、无标记→写入手持物，不分左右键。
         // 路径分流：只有物品页才走物品路径（见上，避免「装流体的桶」被当成流体 ghost）。
         boolean itemPage = mediaType == UniversalPipeMenu.TYPE_ITEM;
-        if (itemPage && this.filterMode == 0 && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
+        if (!PAGE_OVERVIEW.equals(this.page) && itemPage && this.filterMode == 0 && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
                 this.leftPos, this.topPos,
                 new GLTagEditor.GhostSink() {
                     @Override
@@ -338,11 +410,11 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
                     }
                 },
                 this.menu.getCarried(), FILTER_Y,
-                GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS, 0)) {
+                GLTagEditor.GHOST_COLS, UniversalPipeMenu.VISIBLE_ROWS, this.menu.getFilterScroll())) {
             return true;
         }
         // P-10：tag 列表点击（左键编辑 / 右键删除）——先于 super 吞事件，防槽位误触。
-        if (this.filterMode == 1) {
+        if (!PAGE_OVERVIEW.equals(this.page) && this.filterMode == 1) {
             int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos,
                     Math.min(this.menu.getTags().size(), TAG_LIST_MAX_ROWS), TAG_LIST_Y);
             if (hit >= 0) {
@@ -363,6 +435,40 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
         return false;
     }
 
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (!PAGE_OVERVIEW.equals(this.page) && this.filterMode == 0 && this.filterScrollbar != null && scrollY != 0) {
+            double ly = toGuiY(mouseY);
+            double lx = toGuiX(mouseX);
+            boolean inList = ly >= this.topPos + FILTER_Y
+                    && ly < this.topPos + FILTER_Y + UniversalPipeMenu.VISIBLE_ROWS * 18
+                    && lx >= this.leftPos + 7 && lx < this.leftPos + 164;
+            if (inList && this.filterScrollbar.onMouseWheel(scrollY)) {
+                this.menu.setFilterScroll(this.filterScrollbar.getCurrentScroll());
+                return true;
+            }
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (this.filterScrollbar != null) {
+            this.filterScrollbar.onMouseUp(button);
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (!PAGE_OVERVIEW.equals(this.page) && this.filterMode == 0 && this.filterScrollbar != null
+                && this.filterScrollbar.onMouseDrag(toGuiY(mouseY))) {
+            this.menu.setFilterScroll(this.filterScrollbar.getCurrentScroll());
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
     private static String tabIdOf(int index) {
         return switch (index) {
             case 1 -> "fluid";
@@ -376,31 +482,42 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
         int x = (this.width - this.imageWidth) / 2;
         int y = (this.height - this.imageHeight) / 2;
-        // 9 参 blit 显式纹理尺寸（176×208）：7 参版本硬编码 256×256 基准（t1 定论）。
-        gg.blit(TEXTURE, x, y, 0, 0, this.imageWidth, this.imageHeight, GUI_WIDTH, GUI_HEIGHT);
-        // 容器组件（纯 Renderable，非控件）在 renderBg 手动渲染：页签/深带先于按钮/槽位。
+        // 2026-12-04：统一 GL_General_GUI（480×272），texWidth/texHeight 传真实像素尺寸。
+        gg.blit(TEX, x, y, 0, 0, GUI_WIDTH, GUI_HEIGHT, TEX_W, TEX_H);
         this.tabs.render(gg, mouseX, mouseY, partialTick);
         this.iconStrip.render(gg, mouseX, mouseY, partialTick);
         this.statusLine.render(gg, mouseX, mouseY, partialTick);
-        // 标签模式：面板色盖板遮住 PNG 静态过滤槽槽底，让位给 tag 列表。
-        if (this.filterMode == 1) {
-            int gx = (this.width - this.imageWidth) / 2;
-            int gy = (this.height - this.imageHeight) / 2;
-            gg.fill(gx + 7, gy + TAG_COVER_Y0, gx + 7 + STRIP_W, gy + TAG_COVER_Y1,
+        if (PAGE_OVERVIEW.equals(this.page)) {
+            // 概览页：面板色盖板覆盖过滤槽透明洞，画信息行（过滤槽 isActive=false 不渲染）。
+            gg.fill(x + SLOT_DST_X, y + SLOT_DST_Y,
+                    x + SLOT_DST_X + SLOT_SRC_W, y + SLOT_DST_Y + SLOT_SRC_H,
                     0xFF000000 | GLGuiColors.PANEL);
+            this.infoRows.render(gg, mouseX, mouseY, partialTick);
+        } else if (this.filterMode == 1) {
+            // 标签模式：面板色盖板遮住过滤槽透明洞（tag 列表/输入框画在洞区）。
+            gg.fill(x + SLOT_DST_X, y + SLOT_DST_Y,
+                    x + SLOT_DST_X + SLOT_SRC_W, y + SLOT_DST_Y + SLOT_SRC_H,
+                    0xFF000000 | GLGuiColors.PANEL);
+        } else {
+            // 列表模式：把右物料区的过滤槽整块 blit 到左侧透明洞。
+            gg.blit(TEX, x + SLOT_DST_X, y + SLOT_DST_Y,
+                    SLOT_SRC_X, SLOT_SRC_Y, SLOT_SRC_W, SLOT_SRC_H, TEX_W, TEX_H);
         }
-        // 槽内物品由 AbstractContainerScreen.render 统一渲染；此处切勿再手动画 slot。
-        // 2026-11-23：流体/化学 ghost 补自绘层（三介质页共享同一过滤槽，按 ghost 类型自动分派）。
-        if (this.filterMode == 0) {
-            GLGhostRenderer.drawGrid(gg, this.menu::getGhost,
-                    this.leftPos, this.topPos, FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS);
+        if (!PAGE_OVERVIEW.equals(this.page) && this.filterMode == 0) {
+            GLGhostRenderer.drawGridScrolled(gg, this.menu::getGhost,
+                    this.leftPos, this.topPos, FILTER_Y, GLTagEditor.GHOST_COLS, UniversalPipeMenu.VISIBLE_ROWS,
+                    this.menu.getFilterScroll());
+            if (this.filterScrollbar != null) {
+                this.filterScrollbar.tick();
+                this.filterScrollbar.render(gg, mouseX, mouseY, partialTick);
+            }
         }
     }
 
     @Override
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // AE2 浅灰紫：浅底深字 #2F2F3A（设计方案 §6-9，0xE8E8E8 全废弃）。
-        gg.drawString(this.font, this.title, this.titleLabelX, 6, TEXT_MAIN, false);
+        gg.drawString(this.font, this.title, this.titleLabelX, 23, TEXT_MAIN, false);
         gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN, false);
         // 页签 / 图标条按钮 tooltip：图标即状态，hover 即显（未按下也显示）。
         // 2026-11-22 修复 tooltip 错位：renderLabels 在 GUI 局部坐标系，mouseX/mouseY
@@ -416,8 +533,8 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
                 gg.renderComponentTooltip(this.font, b.getTooltipMessage(), lmX, lmY);
             }
         }
-        // P-10：tag 列表（深字、4 行上限，编辑中行高亮）+ 悬停行提示。
-        if (this.filterMode == 1) {
+        // P-10：tag 列表（深字、3 行上限，编辑中行高亮）+ 悬停行提示。
+        if (!PAGE_OVERVIEW.equals(this.page) && this.filterMode == 1) {
             GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos,
                     this.editingIndex, TAG_LIST_Y, TEXT_MAIN, TAG_LIST_MAX_ROWS);
             int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos,
@@ -429,11 +546,13 @@ public class UniversalPipeScreen extends FitContainerScreen<UniversalPipeMenu> {
             }
         }
         // ghost hover tooltip：流体/化学自绘条目需自补提示（物品 ghost 走 vanilla 槽位 tooltip）。
-        if (this.filterMode == 0) {
+        if (!PAGE_OVERVIEW.equals(this.page) && this.filterMode == 0) {
             int hs = GLTagEditor.ghostSlotAt(mouseX, mouseY, this.leftPos, this.topPos, FILTER_Y,
-                    GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS);
+                    GLTagEditor.GHOST_COLS, UniversalPipeMenu.VISIBLE_ROWS);
             if (hs >= 0) {
-                GLGhostRenderer.drawTooltip(gg, this.font, this.menu.getGhost(hs), lmX, lmY);
+                // 局部索引 + 滚动偏移 = 真实数据索引（否则悬停显示错格子）。
+                int real = this.menu.getFilterScroll() * GLTagEditor.GHOST_COLS + hs;
+                GLGhostRenderer.drawTooltip(gg, this.font, this.menu.getGhost(real), lmX, lmY);
             }
         }
     }

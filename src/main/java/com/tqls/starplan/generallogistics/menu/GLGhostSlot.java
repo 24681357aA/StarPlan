@@ -31,7 +31,7 @@ import java.util.function.IntSupplier;
  * {@link #set}/{@link #remove} 空实现）。录入走 Screen 里的自定义逻辑
  * （{@code GLTagEditor.handleGhostSlotClickScrolled} → {@code PipeMenu.setGhostItem}）。</p>
  */
-public final class GLGhostSlot extends Slot {
+public class GLGhostSlot extends Slot {
     /**
      * 空容器占位：AE2 {@code ClientReadOnlySlot} 同款做法——
      * 防止第三方 mod 基于本槽的 container/index 尝试读写。
@@ -113,6 +113,6 @@ public final class GLGhostSlot extends Slot {
 
     @Override
     public boolean isActive() {
-        return true;   // 显隐由 Screen 决定（标签模式时整片不画）
+        return true;   // 默认恒真；子类/匿名类可覆写做显隐（如路由器概览页/标签模式）
     }
 }

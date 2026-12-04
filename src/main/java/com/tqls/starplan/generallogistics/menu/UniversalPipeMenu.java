@@ -26,16 +26,22 @@ import org.jetbrains.annotations.NotNull;
  */
 public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls.starplan.generallogistics.menu.TagHost {
     /**
-     * 二期 GUI 重设计（AE2 风格，设计方案 v3 §5.2）：过滤槽 8×2=16（原 9×3=27），
-     * 与 {@link PipeMenu} 同款截断先例——旧存档 Ghosts 27 项按本值截断读入
-     * （{@link #loadFrom}），协议格式不变；回传侧 storeCurrentTo 只写 16 项。
+     * 过滤槽总数（2026-12-04：16 → 128，与 PipeMenu/Router 统一）。
+     * 16 行 × 8 列 = 128 格全部固定挂载，靠滚动查看；可视 3 行。
+     * 旧存档 Ghosts 按本值截断读入（{@link #loadFrom}），协议格式不变。
      */
-    public static final int SLOT_COUNT = 16;
-    /** 过滤槽区顶 y（与 UniversalPipeScreen / universal_pipe.png 三处同步）。 */
-    public static final int FILTER_Y = 16;
-    /** 玩家背包首行 / hotbar y（176×208 新布局）。 */
-    public static final int PLAYER_INV_Y = 132;
-    public static final int HOTBAR_Y = 184;
+    public static final int SLOT_COUNT = 128;
+    /** 每行格数（与 gl_general_gui.png 的 8 列一致）。 */
+    public static final int COLS = 8;
+    /** 总行数 = SLOT_COUNT / COLS。 */
+    public static final int ROWS = SLOT_COUNT / COLS;
+    /** 可视行数（洞区 34..87 高 54 ÷ 行距 18 = 3 行）。 */
+    public static final int VISIBLE_ROWS = 3;
+    /** 过滤槽区顶 y（与 UniversalPipeScreen / gl_general_gui.png 三处同步）。 */
+    public static final int FILTER_Y = 35;
+    /** 玩家背包首行 / hotbar y（2026-12-04 统一 GL_General_GUI：142/200）。 */
+    public static final int PLAYER_INV_Y = 142;
+    public static final int HOTBAR_Y = 200;
     /** GUI 介质页下标：0=物品 / 1=流体 / 2=化学（与统一 schema 的 Filters 下标一致）。 */
     public static final int TYPE_ITEM = 0;
     public static final int TYPE_FLUID = 1;
@@ -58,6 +64,10 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
     private boolean ignoreDurability;
     /** 当前介质页的 Tag 模式过滤串（最多 {@link PipeFilter#MAX_TAGS} 个），随整包往返服务端。 */
     private final com.tqls.starplan.generallogistics.menu.TagList tags = new com.tqls.starplan.generallogistics.menu.TagList();
+    /** 过滤槽滚动偏移（首行索引，0..ROWS-VISIBLE_ROWS）：纯客户端视图状态，Slot 每次取用读它。 */
+    private int filterScroll;
+    /** 是否处于概览页（纯展示页：过滤槽失活不渲染，与 Router 一致）。 */
+    private boolean overviewPage;
 
     public UniversalPipeMenu(int windowId, Inventory inv, FriendlyByteBuf buf) {
         this(windowId, inv, buf.readBlockPos(), buf.readEnum(Direction.class), GuiPayloads.readNbt(buf));
@@ -77,16 +87,17 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
         // 从统一 schema 读当前介质页的过滤器现值
         loadFrom(this.config, this.type);
 
-        // Filter slots (8×2 = 16)：坐标与 UniversalPipeScreen 布局常量 / universal_pipe.png
-        // 严格同步（PipeMenu 一期同款写法）
-        for (int i = 0; i < SLOT_COUNT; i++) {
-            addSlot(new Slot(filter, i, 8 + i % 8 * 18, FILTER_Y + i / 8 * 18) {
+        // Filter slots：可视 24 格（8×3），真相源 ghosts[] 按滚动偏移取（同 PipeMenu）。
+        // ⚠ 必须两端都建（Menu 构造器内），只建客户端会让 slotId 两端错位。
+        for (int i = 0; i < VISIBLE_ROWS * COLS; i++) {
+            addSlot(new GLGhostSlot(this::getGhost, i,
+                    8 + i % COLS * 18, FILTER_Y + i / COLS * 18,
+                    COLS, this::getFilterScroll) {
                 @Override
-                public boolean mayPlace(@NotNull ItemStack stack) { return false; }
-                @Override
-                public boolean mayPickup(@NotNull Player player) { return false; }
-                @Override
-                public boolean isActive() { return UniversalPipeMenu.this.filterMode == 0; }
+                public boolean isActive() {
+                    return UniversalPipeMenu.this.filterMode == 0
+                            && !UniversalPipeMenu.this.overviewPage;
+                }
             });
         }
 
@@ -219,6 +230,29 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
     public SimpleContainer getFilter() { return filter; }
     public CompoundTag getConfig() { return config; }
     public java.util.List<String> getTags() { return tags.get(); }
+
+    /** 最大滚动偏移（首行索引上限）。 */
+    public static int maxFilterScroll() {
+        return Math.max(0, ROWS - VISIBLE_ROWS);
+    }
+
+    public int getFilterScroll() {
+        return this.filterScroll;
+    }
+
+    /** 设置滚动偏移（Slot 的 realIndex 每次取用都读它，无需改 Slot 坐标）。 */
+    public void setFilterScroll(int scroll) {
+        this.filterScroll = Math.max(0, Math.min(maxFilterScroll(), scroll));
+    }
+
+    /** 是否概览页（过滤槽失活）。 */
+    public boolean isOverviewPage() {
+        return this.overviewPage;
+    }
+
+    public void setOverviewPage(boolean v) {
+        this.overviewPage = v;
+    }
 
     /** 添加 tag（去重、去空白、上限 {@link PipeFilter#MAX_TAGS}），成功返回 true。 */
     public boolean addTag(String raw) {

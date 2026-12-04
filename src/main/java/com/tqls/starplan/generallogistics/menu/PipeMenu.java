@@ -49,10 +49,10 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
      * 供将来扩容；当前不挂槽，视觉上空着。
      * 用户实测槽位视觉偏下 1px → 17。
      */
-    public static final int FILTER_Y = 17;
-    /** 玩家背包首行 / hotbar y（2026-11-28 pipe.png 176×208 实测：125/143/161 + 183，各上移 1px 对齐）。 */
-    public static final int PLAYER_INV_Y = 124;
-    public static final int HOTBAR_Y = 182;
+    public static final int FILTER_Y = 16;
+    /** 玩家背包首行 / hotbar y（2026-12-04 裁顶 19px：洞 15..68、背包 123/141/159、hotbar 181）。 */
+    public static final int PLAYER_INV_Y = 123;
+    public static final int HOTBAR_Y = 181;
     public static final MenuType<PipeMenu> TYPE = IMenuTypeExtension.create(PipeMenu::new);
 
     private final BlockPos pos;

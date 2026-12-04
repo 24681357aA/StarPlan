@@ -4,6 +4,8 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGhostRenderer;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGuiColors;
 import com.tqls.starplan.generallogistics.client.gui.components.GLIconStrip;
+import com.tqls.starplan.generallogistics.client.gui.components.GLIconTabs;
+import com.tqls.starplan.generallogistics.client.gui.components.GLInfoRows;
 import com.tqls.starplan.generallogistics.client.gui.components.GLScrollbar;
 import com.tqls.starplan.generallogistics.client.gui.components.GLSettingButton;
 import com.tqls.starplan.generallogistics.client.gui.components.GLStatusLine;
@@ -47,22 +49,36 @@ import java.util.List;
  */
 @OnlyIn(Dist.CLIENT)
 public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMenu> {
-    private static final ResourceLocation TEXTURE =
-            ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/wireless_channel.png");
+    /** 统一通用背景（480×272）。 */
+    private static final ResourceLocation TEX =
+            ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/gl_general_gui.png");
+    private static final int TEX_W = 480;
+    private static final int TEX_H = 272;
     private static final int GUI_WIDTH = 176;
-    private static final int GUI_HEIGHT = 208;
-    /** 布局常量（与 WirelessChannelMenu 槽位 / wireless_channel.png 三处同步）。 */
-    private static final int FILTER_Y = 16;
-    private static final int STRIP_Y = 74;
+    private static final int GUI_HEIGHT = 235;
+    // ---- 过滤槽整块素材（从右物料区 blit 到左面板透明洞，同 Router）----
+    private static final int SLOT_SRC_X = 180;
+    private static final int SLOT_SRC_Y = 83;
+    private static final int SLOT_SRC_W = 163;
+    private static final int SLOT_SRC_H = 54;
+    private static final int SLOT_DST_X = 7;
+    private static final int SLOT_DST_Y = 34;
+    /** 布局常量（与 WirelessChannelMenu 槽位 / gl_general_gui.png 三处同步）。 */
+    private static final int FILTER_Y = WirelessChannelMenu.FILTER_Y;
+    private static final int STATUS_Y = 94;                     // 状态带 y=94..104
+    private static final int STRIP_Y = 108;                     // 图标条
     private static final int STRIP_W = 162;
-    private static final int INVENTORY_LABEL_Y = GUI_HEIGHT - 94; // 114
-    private static final int TAG_LIST_Y = 16;
-    private static final int TAG_LIST_MAX_ROWS = 4;
+    private static final int INVENTORY_LABEL_Y = GUI_HEIGHT - 105; // 235-105 = 130
+    private static final int TAG_LIST_Y = 34;
+    private static final int TAG_LIST_MAX_ROWS = 3;
     private static final int TAG_INPUT_Y = 57;
     private static final int TAG_INPUT_W = 160;
-    /** 标签模式 / Faces 展开盖板：遮住 PNG 静态过滤槽槽底（槽区 16..52 + 描边缓冲）。 */
-    private static final int COVER_Y0 = 15;
-    private static final int COVER_Y1 = 56;
+    /** 页签：面板内顶部（GL_General_GUI 格顶 y=0）。 */
+    private static final int TABS_Y = 0;
+    /** 概览页信息行（洞区内）。 */
+    private static final int INFO_Y = 34;
+    private static final int INFO_W = 162;
+    private static final String PAGE_OVERVIEW = "overview";
     /** Faces 行条目：行底 12px + 1px 间隙，3 行上限（更多走汇总提示）。 */
     private static final int FACE_ROW_H = 13;
     private static final int FACE_MAX_ROWS = 3;
@@ -90,7 +106,7 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
 
     private GLIconStrip iconStrip;
     private GLStatusLine statusLine;
-    private GLSettingButton mediaBtn, transferBtn, filterModeBtn, listTypeBtn, nbtBtn, durabilityBtn, facesBtn;
+    private GLSettingButton transferBtn, filterModeBtn, listTypeBtn, nbtBtn, durabilityBtn, facesBtn;
     private ArrowButton prevBtn, nextBtn;
     private net.minecraft.client.gui.components.EditBox tagInput;
     private int editingIndex = -1;
@@ -101,6 +117,12 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
      * 必须能滚动查看全部。滚动状态由组件自持，本类只用 getCurrentScroll() 决定渲染哪一段。
      */
     private GLScrollbar facesScrollbar;
+    /** 过滤槽滚动条（128 格 / 可视 3 行）。 */
+    private GLScrollbar filterScrollbar;
+    private GLIconTabs tabs;
+    private GLInfoRows infoRows;
+    /** 当前页：概览（纯展示）或介质过滤页。 */
+    private String page = PAGE_OVERVIEW;
 
     public WirelessChannelScreen(WirelessChannelMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
@@ -113,12 +135,31 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
         super.init();
         this.titleLabelX = (this.imageWidth - this.font.width(this.title)) / 2;
 
+        // 页签：概览/物品/流体/气体（一体页签，取贴图顶部 4 格，与 Router/集合管道一致）。
+        this.tabs = new GLIconTabs(this.leftPos, this.topPos + TABS_Y, List.of(
+                new GLIconTabs.Tab(PAGE_OVERVIEW, 16,
+                        Component.translatable("gui.general_logistics.tab.overview")),
+                new GLIconTabs.Tab("item", 13,
+                        Component.translatable("gui.general_logistics.type.item")),
+                new GLIconTabs.Tab("fluid", 14,
+                        Component.translatable("gui.general_logistics.type.fluid")),
+                new GLIconTabs.Tab("gas", 15,
+                        Component.translatable("gui.general_logistics.type.gas"))),
+                PAGE_OVERVIEW, ACCENT,
+                23, 20, 23,
+                new GLIconTabs.Style(() -> TEX, TEX_W, TEX_H,
+                        0, -1, 240, 23,   // 常态交给整图(-1 不叠)、选中整格 y=240、每格源步进 23
+                        -1, 0, 0,          // 一体页签：无独立图标层
+                        23, 20));
+        this.infoRows = new GLInfoRows(this.leftPos + 7, this.topPos + INFO_Y, INFO_W);
+
         // 顶部窄箭头页导航（保留服务端 SwitchManagerChannelPacket 换页协议）。
-        this.prevBtn = this.addRenderableWidget(new ArrowButton(this.leftPos + 8, this.topPos + 4, 10,
+        // 2026-12-04：页签占左侧 4 格，箭头随便放到顶部右侧空白（贴图 x>=92 透明处）。
+        this.prevBtn = this.addRenderableWidget(new ArrowButton(this.leftPos + 100, this.topPos + 2, 10,
                 Component.translatable("gui.general_logistics.channel_prev"),
                 b -> PacketDistributor.sendToServer(new SwitchManagerChannelPacket(
                         this.menu.getManagerPos(), ((this.menu.getChannel() - 2 + 64) % 64) + 1))));
-        this.nextBtn = this.addRenderableWidget(new ArrowButton(this.leftPos + 152, this.topPos + 4, 11,
+        this.nextBtn = this.addRenderableWidget(new ArrowButton(this.leftPos + 150, this.topPos + 2, 11,
                 Component.translatable("gui.general_logistics.channel_next"),
                 b -> PacketDistributor.sendToServer(new SwitchManagerChannelPacket(
                         this.menu.getManagerPos(), (this.menu.getChannel() % 64) + 1))));
@@ -130,9 +171,6 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
 
         registerAppearances();
         this.iconStrip = new GLIconStrip(this.leftPos + 7, this.topPos + STRIP_Y, STRIP_W);
-        this.mediaBtn = this.addRenderableWidget(this.iconStrip.addButton(
-                new GLSettingButton(SETTING_MEDIA, this.menu.getItemType(), new int[]{0, 1, 2},
-                        b -> this.menu.setType(b.getCurrentValue()))));
         this.transferBtn = this.addRenderableWidget(this.iconStrip.addButton(
                 new GLSettingButton(SETTING_TRANSFER_MODE, this.menu.getTransferMode(), new int[]{0, 1, 2},
                         b -> this.menu.setTransferMode(b.getCurrentValue()))));
@@ -158,7 +196,18 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                             syncPageUi();
                         })));
 
-        this.statusLine = new GLStatusLine(this.leftPos + 7, this.topPos + 55, STRIP_W);
+        this.statusLine = new GLStatusLine(this.leftPos + 7, this.topPos + STATUS_Y, STRIP_W, 11);
+        // 初始停在概览页（menu 侧让过滤槽失活）。
+        this.menu.setOverviewPage(true);
+        // 过滤槽滚动条（128 格 / 可视 3 行）：轨道烘焙在贴图洞区素材块里。
+        this.filterScrollbar = new GLScrollbar(
+                this.leftPos + 156, this.topPos + FILTER_Y,
+                WirelessChannelMenu.VISIBLE_ROWS * 18 - 2);
+        this.filterScrollbar.setDrawTrack(false);
+        this.filterScrollbar.setHandleTexture(
+                ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller.png"),
+                ResourceLocation.fromNamespaceAndPath("starplan", "textures/gui/btn/big_scroller_disabled.png"));
+        this.filterScrollbar.setRange(0, WirelessChannelMenu.maxFilterScroll(), 1);
         // 面列表滚动条：贴在面板右内侧，与面行条目同高（FILTER_Y 起，3 行高度）。
         // 2026-11-28 修重叠：行条目收窄到 FACE_ROW_W，滑块放在其右侧留 2px 间隙
         // （原先把滑块压在行条目上，文字「west」与滑块重叠）。
@@ -229,8 +278,13 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
 
     /** 模式变化后的统一同步：按钮图标镜像、tag 编辑态清空、状态行文本重建。 */
     private void syncPageUi() {
+        boolean filterPage = !PAGE_OVERVIEW.equals(this.page);
+        // 概览页不允许展开面列表（与信息行冲突）：强制收起。
+        if (!filterPage && this.showFaces) {
+            this.showFaces = false;
+        }
         this.facesBtn.setCurrentValue(this.showFaces ? 1 : 0);
-        // 面列表页：只翻 isActive() 标志让 16 格自动隐藏（不动 menu.slots，
+        // 面列表页：只翻 isActive() 标志让槽自动隐藏（不动 menu.slots，
         // 否则两端槽数不一致 → ContainerSetSlot 下标错位 → 背包错位并断连）。
         this.menu.setFacesPageActive(this.showFaces);
         // 面列表滚动条：仅面列表页可见；范围 = [0, 总数-可见行数]，步长 = 可见行数（滚轮翻 3 行）。
@@ -239,12 +293,13 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
             int total = this.showFaces ? faceEntries().size() : 0;
             this.facesScrollbar.setRange(0, Math.max(0, total - FACE_MAX_ROWS), FACE_MAX_ROWS);
         }
-        boolean tagMode = this.menu.getFilterMode() == 1 && !this.showFaces;
+        boolean tagMode = filterPage && this.menu.getFilterMode() == 1 && !this.showFaces;
         GLTagEditor.syncVisible(this.tagInput, tagMode);
         this.tagInput.setValue("");
         this.editingIndex = -1;
-        // 状态行：标签模式让位给 tag 输入框（y55 深带），Faces 展开让位给行条目。
-        boolean statusVisible = this.menu.getFilterMode() != 1 && !this.showFaces;
+        // 状态行：概览页显示（频道·抽出·输出）；过滤页在标签/Faces 时让位。
+        boolean statusVisible = PAGE_OVERVIEW.equals(this.page)
+                || (filterPage && this.menu.getFilterMode() != 1 && !this.showFaces);
         this.statusLine.setVisible(statusVisible);
         if (statusVisible) {
             int[] counts = countFaces();
@@ -252,6 +307,64 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                     "gui.general_logistics.channel_status_summary",
                     this.menu.getChannel(), counts[0], counts[1]));
         }
+        // 概览页隐藏过滤四开关与面列表入口，只留传输模式。
+        this.filterModeBtn.visible = filterPage;
+        this.listTypeBtn.visible = filterPage;
+        this.nbtBtn.visible = filterPage;
+        this.durabilityBtn.visible = filterPage;
+        this.facesBtn.visible = filterPage;
+        rebuildInfoRows();
+    }
+
+    /** 概览信息行重建（介质 / 传输模式；频道与抽出·输出由状态行承担）。 */
+    private void rebuildInfoRows() {
+        this.infoRows.clear();
+        this.infoRows.addRow(Component.translatable("gui.general_logistics.setting.media"),
+                Component.translatable(typeKey(this.menu.getItemType())));
+        this.infoRows.addRow(Component.translatable("gui.general_logistics.transfer_mode"),
+                Component.translatable(transferModeKey(this.menu.getTransferMode())));
+    }
+
+    private static String typeKey(int type) {
+        return switch (type) {
+            case 1 -> "gui.general_logistics.type.fluid";
+            case 2 -> "gui.general_logistics.type.gas";
+            default -> "gui.general_logistics.type.item";
+        };
+    }
+
+    private static String transferModeKey(int mode) {
+        return switch (mode) {
+            case 1 -> "gui.general_logistics.mode.nearest";
+            case 2 -> "gui.general_logistics.mode.farthest";
+            default -> "gui.general_logistics.mode.round_robin";
+        };
+    }
+
+    private static int typeOf(String tabId) {
+        return switch (tabId) {
+            case "fluid" -> 1;
+            case "gas" -> 2;
+            default -> 0;
+        };
+    }
+
+    /** 页签切换：概览页不动菜单；介质页走 menu.setType（内部存旧载新）。 */
+    private void switchPage(String id) {
+        if (PAGE_OVERVIEW.equals(id)) {
+            this.page = PAGE_OVERVIEW;
+        } else {
+            this.menu.setType(typeOf(id));
+            this.page = id;
+        }
+        this.menu.setOverviewPage(PAGE_OVERVIEW.equals(this.page));
+        this.tabs.setSelected(id);
+        this.showFaces = false;
+        this.menu.setFilterScroll(0);
+        if (this.filterScrollbar != null) {
+            this.filterScrollbar.setCurrentScroll(0);
+        }
+        syncPageUi();
     }
 
     /** Faces 统计：{抽出数, 输出数}（状态行「频道 N · 抽出 x · 输出 y」）。 */
@@ -310,10 +423,23 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     }
 
     protected boolean onGuiClick(double mouseX, double mouseY, int button) {
+        // 页签命中（先于其它区域）。
+        int tab = this.tabs.tabAt(mouseX, mouseY);
+        if (tab >= 0) {
+            switchPage(this.tabs.getId(tab));
+            return true;
+        }
         // 面列表滚动条优先（方案 B）：点击滑块开始拖拽，点滑块上下方翻页。
         // 组件用 GUI 绝对坐标（与 GLStatusLine 一致），onGuiClick 收到的已是绝对坐标，直接用。
         if (this.showFaces && this.facesScrollbar != null
                 && this.facesScrollbar.onMouseDown(mouseX, mouseY, button)) {
+            return true;
+        }
+        // 过滤槽滚动条（列表模式）：拖滑块或点轨道翻页。
+        if (!PAGE_OVERVIEW.equals(this.page) && !this.showFaces && this.menu.getFilterMode() == 0
+                && this.filterScrollbar != null
+                && this.filterScrollbar.onMouseDown(mouseX, mouseY, button)) {
+            this.menu.setFilterScroll(this.filterScrollbar.getCurrentScroll());
             return true;
         }
         // 2026-11-28 介质标记路径：流体/气体页手持罐 → 录介质。
@@ -324,7 +450,7 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
         int mediaType = this.menu.getMediaType();
         boolean mediaPage = mediaType == 1 || mediaType == 2;
         boolean itemPage = mediaType == 0;
-        if (mediaPage && this.menu.getFilterMode() == 0 && !this.showFaces
+        if (!PAGE_OVERVIEW.equals(this.page) && mediaPage && this.menu.getFilterMode() == 0 && !this.showFaces
                 && GhostContainerResolver.handleGhostSlotClickScrolled(mouseX, mouseY, button,
                         this.leftPos, this.topPos, this.menu::setGhostFluid, this.menu::setGhostChem,
                         new GhostContainerResolver.ToggleSink() {
@@ -339,12 +465,12 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                                         net.minecraft.world.item.ItemStack.EMPTY);
                             }
                         },
-                        this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS, 0)) {
+                        this.menu.getCarried(), FILTER_Y, GLTagEditor.GHOST_COLS, WirelessChannelMenu.VISIBLE_ROWS, this.menu.getFilterScroll())) {
             return true;
         }
         // 问题1：幽灵过滤槽原版点击标记（列表模式；EMI 环境无 JEI 拖放的录入通道）。
         // 2026-11-28 交互简化为 toggle：有标记→清除、无标记→写入手持物，不分左右键。
-        if (itemPage && this.menu.getFilterMode() == 0 && !this.showFaces
+        if (!PAGE_OVERVIEW.equals(this.page) && itemPage && this.menu.getFilterMode() == 0 && !this.showFaces
                 && GLTagEditor.handleGhostSlotClickScrolled(mouseX, mouseY, button,
                 this.leftPos, this.topPos,
                 new GLTagEditor.GhostSink() {
@@ -359,11 +485,11 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                     }
                 },
                 this.menu.getCarried(), FILTER_Y,
-                GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS, 0)) {
+                GLTagEditor.GHOST_COLS, WirelessChannelMenu.VISIBLE_ROWS, this.menu.getFilterScroll())) {
             return true;
         }
         // 标签模式：点击已有 tag 编辑（左键）/ 删除（右键）。
-        if (this.menu.getFilterMode() == 1 && !this.showFaces) {
+        if (!PAGE_OVERVIEW.equals(this.page) && this.menu.getFilterMode() == 1 && !this.showFaces) {
             int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos,
                     Math.min(this.menu.getTags().size(), TAG_LIST_MAX_ROWS), TAG_LIST_Y);
             if (hit >= 0) {
@@ -399,6 +525,18 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                 return true;
             }
         }
+        // 过滤槽滚轮滚动（列表模式，128 格）。
+        if (!this.showFaces && this.menu.getFilterMode() == 0 && this.filterScrollbar != null && scrollY != 0) {
+            double lx = toGuiX(mouseX);
+            double ly = toGuiY(mouseY);
+            boolean inList = ly >= this.topPos + FILTER_Y
+                    && ly < this.topPos + FILTER_Y + WirelessChannelMenu.VISIBLE_ROWS * 18
+                    && lx >= this.leftPos + 7 && lx < this.leftPos + 164;
+            if (inList && this.filterScrollbar.onMouseWheel(scrollY)) {
+                this.menu.setFilterScroll(this.filterScrollbar.getCurrentScroll());
+                return true;
+            }
+        }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
@@ -406,6 +544,9 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         if (this.facesScrollbar != null) {
             this.facesScrollbar.onMouseUp(button);
+        }
+        if (this.filterScrollbar != null) {
+            this.filterScrollbar.onMouseUp(button);
         }
         return super.mouseReleased(mouseX, mouseY, button);
     }
@@ -418,6 +559,11 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                 && this.facesScrollbar.onMouseDrag(toGuiY(mouseY))) {
             return true;
         }
+        if (!this.showFaces && this.menu.getFilterMode() == 0 && this.filterScrollbar != null
+                && this.filterScrollbar.onMouseDrag(toGuiY(mouseY))) {
+            this.menu.setFilterScroll(this.filterScrollbar.getCurrentScroll());
+            return true;
+        }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
@@ -427,20 +573,34 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
         if (this.facesScrollbar != null) {
             this.facesScrollbar.tick();
         }
+        if (this.filterScrollbar != null) {
+            this.filterScrollbar.tick();
+        }
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
         int x = (this.width - this.imageWidth) / 2;
         int y = (this.height - this.imageHeight) / 2;
-        // 9 参 blit 显式纹理尺寸（176×208）：7 参版本硬编码 256×256 基准（t1 定论）。
-        gg.blit(TEXTURE, x, y, 0, 0, this.imageWidth, this.imageHeight, GUI_WIDTH, GUI_HEIGHT);
-        // 容器组件（纯 Renderable，非控件）在 renderBg 手动渲染。
+        // 2026-12-04：统一 GL_General_GUI（480×272），texWidth/texHeight 传真实像素尺寸。
+        gg.blit(TEX, x, y, 0, 0, GUI_WIDTH, GUI_HEIGHT, TEX_W, TEX_H);
+        // 容器组件：页签（顶部 4 格）/ 图标条 / 状态行。
+        this.tabs.render(gg, mouseX, mouseY, partialTick);
         this.iconStrip.render(gg, mouseX, mouseY, partialTick);
         this.statusLine.render(gg, mouseX, mouseY, partialTick);
-        if (this.menu.getFilterMode() == 1 && !this.showFaces) {
-            // 标签模式：面板色盖板遮住 PNG 静态过滤槽槽底。
-            gg.fill(x + 7, y + COVER_Y0, x + 7 + STRIP_W, y + COVER_Y1, 0xFF000000 | GLGuiColors.PANEL);
+        if (PAGE_OVERVIEW.equals(this.page)) {
+            // 概览页：面板色盖板覆盖过滤槽透明洞，画信息行。
+            gg.fill(x + SLOT_DST_X, y + SLOT_DST_Y,
+                    x + SLOT_DST_X + SLOT_SRC_W, y + SLOT_DST_Y + SLOT_SRC_H,
+                    0xFF000000 | GLGuiColors.PANEL);
+            this.infoRows.render(gg, mouseX, mouseY, partialTick);
+        } else if (this.menu.getFilterMode() == 1 && !this.showFaces) {
+            // 标签模式：面板色盖板遮住过滤槽透明洞（tag 列表/输入框画在洞区）。
+            gg.fill(x + SLOT_DST_X, y + SLOT_DST_Y,
+                    x + SLOT_DST_X + SLOT_SRC_W, y + SLOT_DST_Y + SLOT_SRC_H,
+                    0xFF000000 | GLGuiColors.PANEL);
         } else if (this.showFaces) {
             // Faces 展开：盖板 + 绑定面行条目（行底/状态点在此画，文字在 renderLabels）。
-            gg.fill(x + 7, y + COVER_Y0, x + 7 + STRIP_W, y + COVER_Y1, 0xFF000000 | GLGuiColors.PANEL);
+            gg.fill(x + SLOT_DST_X, y + SLOT_DST_Y,
+                    x + SLOT_DST_X + SLOT_SRC_W, y + SLOT_DST_Y + SLOT_SRC_H,
+                    0xFF000000 | GLGuiColors.PANEL);
             List<FaceEntry> rows = faceEntries();
             // 滚动偏移（方案 B）：只渲染 [offset, offset+FACE_MAX_ROWS) 这一段。
             int offset = this.facesScrollbar == null ? 0 : this.facesScrollbar.getCurrentScroll();
@@ -459,13 +619,19 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
             if (this.facesScrollbar != null) {
                 this.facesScrollbar.render(gg, mouseX, mouseY, partialTick);
             }
+        } else {
+            // 列表模式：把右物料区的过滤槽整块（8列×3行槽位格 + 滚动条轨道）blit 到左侧透明洞。
+            gg.blit(TEX, x + SLOT_DST_X, y + SLOT_DST_Y,
+                    SLOT_SRC_X, SLOT_SRC_Y, SLOT_SRC_W, SLOT_SRC_H, TEX_W, TEX_H);
         }
         // 2026-11-28 补 ghost 自绘层：流体/化学 ghost 无 ItemStack 镜像（装不下），
-        // 必须自绘才看得见（物品 ghost 仍交给 vanilla 槽位）。
-        // 此前本屏缺这一层，导致流体/气体页标记成功后界面上什么都不显示。
-        if (!this.showFaces && this.menu.getFilterMode() == 0) {
-            GLGhostRenderer.drawGrid(gg, this.menu::getGhost, x, y, FILTER_Y,
-                    GLTagEditor.GHOST_COLS, GLTagEditor.GHOST_ROWS);
+        // 必须自绘才看得见（物品 ghost 仍交给 vanilla 槽位）。2026-12-04 加滚动偏移。
+        if (!PAGE_OVERVIEW.equals(this.page) && !this.showFaces && this.menu.getFilterMode() == 0) {
+            GLGhostRenderer.drawGridScrolled(gg, this.menu::getGhost, x, y, FILTER_Y,
+                    GLTagEditor.GHOST_COLS, WirelessChannelMenu.VISIBLE_ROWS, this.menu.getFilterScroll());
+            if (this.filterScrollbar != null) {
+                this.filterScrollbar.render(gg, mouseX, mouseY, partialTick);
+            }
         }
         // 槽内物品由 AbstractContainerScreen.render 统一渲染；此处切勿再手动画 slot。
     }
@@ -473,10 +639,10 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     @Override
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // AE2 浅灰紫：浅底深字 #2F2F3A（设计方案 §6-9，0xE8E8E8 全废弃）。
-        gg.drawString(this.font, this.title, this.titleLabelX, 6, TEXT_MAIN, false);
+        gg.drawString(this.font, this.title, this.titleLabelX, 23, TEXT_MAIN, false);
         gg.drawString(this.font, this.playerInventoryTitle, 8, INVENTORY_LABEL_Y, TEXT_MAIN, false);
         // Faces 展开行条目文字（renderBg 已画行底与状态点；盖板遮槽，槽物品不会覆盖文字）。
-        if (this.showFaces) {
+        if (!PAGE_OVERVIEW.equals(this.page) && this.showFaces) {
             List<FaceEntry> rows = faceEntries();
             // 滚动偏移（方案 B）：与 renderBg 用同一个 offset，保证行底与文字对齐。
             int offset = this.facesScrollbar == null ? 0 : this.facesScrollbar.getCurrentScroll();
@@ -508,8 +674,8 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                         20, FILTER_Y + 2, GLGuiColors.TEXT_SECONDARY, false);
             }
         }
-        // 标签模式 tag 列表（深字、4 行上限）+ 悬停行提示。
-        if (this.menu.getFilterMode() == 1 && !this.showFaces) {
+        // 标签模式 tag 列表（深字、3 行上限）+ 悬停行提示。
+        if (!PAGE_OVERVIEW.equals(this.page) && this.menu.getFilterMode() == 1 && !this.showFaces) {
             GLTagEditor.renderList(gg, this.font, this.menu.getTags(), this.leftPos, this.topPos,
                     this.editingIndex, TAG_LIST_Y, TEXT_MAIN, TAG_LIST_MAX_ROWS);
             int hit = GLTagEditor.handleClick(mouseX, mouseY, this.leftPos, this.topPos,
@@ -523,8 +689,12 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                         lmX, lmY);
             }
         }
-        // 箭头页导航 / 图标条按钮 tooltip：图标即状态，hover 即显（局部坐标规范同上）。
+        // 页签 / 箭头页导航 / 图标条按钮 tooltip：图标即状态，hover 即显（局部坐标规范同上）。
         int lmX = mouseX - this.leftPos, lmY = mouseY - this.topPos;
+        Component tabTip = this.tabs.tooltipAt(mouseX, mouseY);
+        if (tabTip != null) {
+            gg.renderTooltip(this.font, tabTip, lmX, lmY);
+        }
         this.prevBtn.renderTooltip(gg, this.font, lmX, lmY);
         this.nextBtn.renderTooltip(gg, this.font, lmX, lmY);
         for (GLSettingButton b : this.iconStrip.getButtons()) {
