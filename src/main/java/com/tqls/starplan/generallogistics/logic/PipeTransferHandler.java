@@ -1799,17 +1799,10 @@ public final class PipeTransferHandler {
         /**
          * 探测目标可收量（SIMULATE）。
          * <p>
-         * 探针重= {@code min(源槽存量, probeCap)}，与 budget 无关。
-          * 返回值为目标真实可收量，供上层按容量分配；budget 只在执行层截断。
+         * 探针量 = {@code min(probeCap, probeAmount)}，不受源槽单叠视图 {@code stack.getCount()}
+         * 钳制（2026-11-21 改造）；与 budget 无关，返回目标真实可收量供上层按容量分配。
          *
-         * @param budgetLimit 保留参数（调用方语义兼容），不影响探针量
-         */
-        /**
-         * 探测目标可收量（SIMULATE）。
-         * <p>
-         * 探针重= {@code min(源槽存量, probeCap)}，与 budget 无关。
-         *
-          * @param slots 目标 handler 的槽数（由 {@link Pass#cachedSlots} 缓存，避免重复 getSlots）
+         * @param slots 目标 handler 的槽数（由 {@link Pass#cachedSlots} 缓存，避免重复 getSlots）
          */
         static long probeItem(Level level, BlockPos destPos, IItemHandler handler, Direction destSide, ItemStack stack, int slots, long probeAmount) {
             // 2026-11-21：探针不再受 stack.getCount() 钳制——探针恒 = min(probeCap, probeAmount)。

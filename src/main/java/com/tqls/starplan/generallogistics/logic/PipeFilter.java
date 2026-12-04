@@ -231,10 +231,19 @@ public class PipeFilter {
         tag.put("Tags", tagsTag);
 
         ListTag ghostsTag = new ListTag();
+        int lastNonEmpty = -1;
         for (int i = 0; i < MAX_SLOTS; i++) {
             CompoundTag entry = new CompoundTag();
             writeGhost(ghosts[i], entry, lookupProvider);
             ghostsTag.add(entry);
+            if (!entry.isEmpty()) {
+                lastNonEmpty = i;
+            }
+        }
+        // M-1：只保留到最后一个非空槽 + 1（空 filter 存 0 条），避免每 filter 写 128 条空占位；
+        // 读侧按 i < size 截断，天然向后兼容。
+        while (ghostsTag.size() > lastNonEmpty + 1) {
+            ghostsTag.remove(ghostsTag.size() - 1);
         }
         tag.put("Ghosts", ghostsTag);
         return tag;

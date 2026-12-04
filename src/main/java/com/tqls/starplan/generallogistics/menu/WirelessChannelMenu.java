@@ -182,6 +182,7 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         ItemStack copy = clearing ? ItemStack.EMPTY : stack.copyWithCount(1);
         this.ghosts[index] = copy;
         filter.setItem(index, copy);
+        storeCurrentTo(this.config, this.type);
     }
 
     /**
@@ -199,6 +200,7 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         }
         this.ghosts[index] = clearing ? null : fluid.copy();
         filter.setItem(index, ItemStack.EMPTY);
+        storeCurrentTo(this.config, this.type);
     }
 
     public Object getGhost(int index) {
@@ -242,6 +244,7 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         }
         this.ghosts[index] = chemicalStack;
         filter.setItem(index, ItemStack.EMPTY);
+        storeCurrentTo(this.config, this.type);
     }
 
     /**
@@ -265,6 +268,27 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
                 this.ghosts[i] = fluid.copy();
             }
         }
+    }
+
+    /**
+     * W-1 修复：把当前 GUI 编辑值（四开关 + tags + ghosts[] 真相源）写入
+     * config 的 {@code Filters.<media>}。三介质页共用 ghosts[]，序列化以真相源为准。
+     */
+    private void storeCurrentTo(CompoundTag cfg, int media) {
+        CompoundTag filterTag = new CompoundTag();
+        filterTag.putInt("FilterMode", Math.max(0, Math.min(1, filterMode)));
+        filterTag.putBoolean("Blacklist", blacklist);
+        filterTag.putBoolean("IgnoreNbt", ignoreNbt);
+        filterTag.putBoolean("IgnoreDurability", ignoreDurability);
+        tags.saveTo(filterTag);
+        var ghostsTag = new net.minecraft.nbt.ListTag();
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            CompoundTag entry = new CompoundTag();
+            com.tqls.starplan.generallogistics.logic.PipeFilter.writeGhost(this.ghosts[i], entry, registryAccess);
+            ghostsTag.add(entry);
+        }
+        filterTag.put("Ghosts", ghostsTag);
+        com.tqls.starplan.generallogistics.logic.PipeConfigSchema.putFilter(cfg, media, filterTag);
     }
 
     private void loadTags(CompoundTag filterTag) {
@@ -337,6 +361,8 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         if (nt == this.type) {
             return;
         }
+        // W-1 修复：切页前先把当前页 store 回 config，避免被下面的 loadGhosts 覆盖丢失。
+        storeCurrentTo(this.config, this.type);
         this.type = nt;
         // 从 payload 里取出该介质的过滤器并重载 tags/ghosts/四开关。
         CompoundTag f = this.config.getCompound("Filters").getCompound(String.valueOf(nt));
@@ -370,32 +396,14 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
      * Tags 以真相源 {@link #tags} 序列化——空 GUI 开/关窗原样往返 = 零副作用。
      */
     public CompoundTag buildConfig() {
-        CompoundTag filterTag = new CompoundTag();
-        filterTag.putInt("FilterMode", Math.max(0, Math.min(1, filterMode)));
-        filterTag.putBoolean("Blacklist", blacklist);
-        filterTag.putBoolean("IgnoreNbt", ignoreNbt);
-        filterTag.putBoolean("IgnoreDurability", ignoreDurability);
-        tags.saveTo(filterTag);
-
-        var ghostsTag = new net.minecraft.nbt.ListTag();
-        for (int i = 0; i < SLOT_COUNT; i++) {
-            CompoundTag entry = new CompoundTag();
-            // 以真相源 ghosts[] 序列化（保留流体 ghost），不是容器槽
-            com.tqls.starplan.generallogistics.logic.PipeFilter.writeGhost(this.ghosts[i], entry, registryAccess);
-            ghostsTag.add(entry);
-        }
-        filterTag.put("Ghosts", ghostsTag);
-        CompoundTag filters = new CompoundTag();
-        // P0-1：按当前介质类型写下标——此前恒写 "0"，导致在流体/气体页编辑时覆盖物品过滤器，
-        // 且 Filters.1/Filters.2 永不被写入（流体/气体过滤器实际无法配置）。
-        filters.put(String.valueOf(type), filterTag);
-        CompoundTag out = new CompoundTag();
-        out.putInt("Channel", channel);
-        out.put("Filters", filters);
-        out.putInt("Mode", Math.max(0, Math.min(2, transferMode)));
-        // 遗留项 A8：介质焦点态随整包往返（此前 payload 无 Type 键 = 死键恒 0）。
-        // 服务端 applyChannelConfig 不消费 Type（GUI 焦点态不落库）。
-        out.putInt("Type", Math.max(0, Math.min(2, type)));
-        return out;
+        // W-1 修复：先把当前介质页写回 config（Filters 三页都齐全），再整体回传，
+        // 避免「只序列化当前页」导致此前切过的介质页 ghost 丢失。
+        // 服务端 applyChannelConfig 遍历 Filters.0/1/2 且键存在即 loadPartial，三页齐全即完整更新。
+        storeCurrentTo(this.config, this.type);
+        this.config.putInt("Channel", channel);
+        this.config.putInt("Mode", Math.max(0, Math.min(2, transferMode)));
+        // 遗留项 A8：介质焦点态随整包往返（服务端 applyChannelConfig 不消费 Type）。
+        this.config.putInt("Type", Math.max(0, Math.min(2, type)));
+        return this.config;
     }
 }
