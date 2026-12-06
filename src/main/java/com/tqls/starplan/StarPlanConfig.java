@@ -133,6 +133,47 @@ public class StarPlanConfig {
         BUILDER.pop();
     }
 
+    // ============================================================
+    // ae2ltaddon: 特殊过载 ME 控制器（T1/T2/T3）倍率
+    // ============================================================
+    static {
+        BUILDER.push("ae2ltaddon");
+    }
+
+    public static final ModConfigSpec.DoubleValue SEO_CHANNEL_MULT_T1 = BUILDER
+            .translation("starplan.config.seo.channel_mult_t1")
+            .comment("Special Overloaded Controller T1: channel multiplier applied to regular overloaded controllers in the network.")
+            .defineInRange("channelMultiplierT1", 2.0, 1.0, 1024.0);
+
+    public static final ModConfigSpec.DoubleValue SEO_CHANNEL_MULT_T2 = BUILDER
+            .translation("starplan.config.seo.channel_mult_t2")
+            .comment("Special Overloaded Controller T2: channel multiplier applied to regular overloaded controllers in the network.")
+            .defineInRange("channelMultiplierT2", 4.0, 1.0, 1024.0);
+
+    public static final ModConfigSpec.DoubleValue SEO_CHANNEL_MULT_T3 = BUILDER
+            .translation("starplan.config.seo.channel_mult_t3")
+            .comment("Special Overloaded Controller T3: channel multiplier applied to regular overloaded controllers in the network.")
+            .defineInRange("channelMultiplierT3", 8.0, 1.0, 1024.0);
+
+    public static final ModConfigSpec.DoubleValue SEO_AE_MULT_T1 = BUILDER
+            .translation("starplan.config.seo.ae_mult_t1")
+            .comment("Special Overloaded Controller T1: passive AE charge rate multiplier (charge speed, not capacity).")
+            .defineInRange("aeMultiplierT1", 2.0, 1.0, 1024.0);
+
+    public static final ModConfigSpec.DoubleValue SEO_AE_MULT_T2 = BUILDER
+            .translation("starplan.config.seo.ae_mult_t2")
+            .comment("Special Overloaded Controller T2: passive AE charge rate multiplier (charge speed, not capacity).")
+            .defineInRange("aeMultiplierT2", 4.0, 1.0, 1024.0);
+
+    public static final ModConfigSpec.DoubleValue SEO_AE_MULT_T3 = BUILDER
+            .translation("starplan.config.seo.ae_mult_t3")
+            .comment("Special Overloaded Controller T3: passive AE charge rate multiplier (charge speed, not capacity). Default 7x, intentionally below the 8x channel multiplier.")
+            .defineInRange("aeMultiplierT3", 7.0, 1.0, 1024.0);
+
+    static {
+        BUILDER.pop();
+    }
+
     /** P-4：public 化——GLModule 的 ModConfigEvent.Reloading 监听按 spec 判等过滤。 */
     public static final ModConfigSpec SPEC = BUILDER.build();
 

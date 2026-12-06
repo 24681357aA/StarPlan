@@ -6,6 +6,8 @@
   "client": [],
   "server": [],
   "mixins": [
+    "ChannelBoostMixin",
+    "WirelessOverloadedControllerGridMixin"
   ],
   "injectors": {
     "defaultRequire": 1

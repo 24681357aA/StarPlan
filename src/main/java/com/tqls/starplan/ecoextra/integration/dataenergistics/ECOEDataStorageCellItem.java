@@ -5,7 +5,7 @@ import appeng.api.stacks.AEKeyType;
 import appeng.api.stacks.AEKeyTypes;
 import appeng.api.storage.cells.ISaveProvider;
 import cn.dancingsnow.neoecoae.api.IECOTier;
-import cn.dancingsnow.neoecoae.impl.storage.ECOStorageCell;
+import cn.dancingsnow.neoecoae.grid.storage.cell.ECOStorageCell;
 import cn.dancingsnow.neoecoae.integration.dataenergistics.NEDataCellTypes;
 import cn.dancingsnow.neoecoae.items.ECOStorageCellItem;
 import net.minecraft.resources.ResourceLocation;

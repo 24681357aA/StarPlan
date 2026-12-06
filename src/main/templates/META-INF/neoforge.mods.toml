@@ -97,14 +97,12 @@ config="${mod_id}.ae2ltaddon.mixins.json"
 [[dependencies.${mod_id}]]
     modId="neoecoae"
     type="required"
-    versionRange="[21.2.0,)"
-    ordering="NONE"
-    side="BOTH"
+    versionRange="[21.3.0,)"
 
 [[dependencies.${mod_id}]]
     modId = "ae2lt"
-    type = "required"
-    versionRange = "[2.0.9,)"
+    type = "optional"
+    versionRange = "[2.1.4-beta3,)"
 
 [[dependencies.${mod_id}]]
     modId = "mekanism"

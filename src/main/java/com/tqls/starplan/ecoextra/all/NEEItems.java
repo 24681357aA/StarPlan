@@ -41,10 +41,10 @@ public class NEEItems {
                         Math.toIntExact(Math.min(capacity, Integer.MAX_VALUE)), (double)capacity / 1048576.0F))
                 .recipe((ctx, prov) -> {
                     ShapelessRecipeBuilder.shapeless(RecipeCategory.MISC, ctx.get())
-                            .requires(NEItems.ECO_BULK_ITEM_CELL_HOUSING).requires(component)
+                            .requires(NEItems.ECO_ITEM_CELL_HOUSING).requires(component)
                             .unlockedBy("has_component", RegistrateRecipeProvider.has(component)).save(prov);
                     StorageCellDisassemblyRecipe recipe = new StorageCellDisassemblyRecipe(
-                            ctx.get(), List.of(NEItems.ECO_BULK_ITEM_CELL_HOUSING.asStack(), component.asStack()));
+                            ctx.get(), List.of(NEItems.ECO_ITEM_CELL_HOUSING.asStack(), component.asStack()));
                     prov.accept(ctx.getId().withPrefix("disassembly/"), recipe, null);})
                 .lang("ECO - LE" + level + " Storage Matrix (Bulk Item)")
                 .model(ItemModelUtil.cellModel("bulk_item", size))
