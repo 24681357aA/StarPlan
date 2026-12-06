@@ -105,6 +105,13 @@ config="${mod_id}.ae2ltaddon.mixins.json"
     versionRange = "[2.1.4-beta3,)"
 
 [[dependencies.${mod_id}]]
+    modId = "thunderbolt"
+    type = "optional"
+    versionRange = "[2.0.3,3.0.0)"
+    ordering = "AFTER"
+    side = "BOTH"
+
+[[dependencies.${mod_id}]]
     modId = "mekanism"
     type = "optional"
     versionRange = "[10.7.19,)"
