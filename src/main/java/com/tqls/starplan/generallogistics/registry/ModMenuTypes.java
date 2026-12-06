@@ -26,7 +26,7 @@ public final class ModMenuTypes {
     public static final DeferredHolder<MenuType<?>, MenuType<?>> MENU_WIRELESS_CONNECTOR = MENUS.register("wireless_connector", () -> WirelessConnectorMenu.TYPE);
     public static final DeferredHolder<MenuType<?>, MenuType<?>> MENU_WIRELESS_CHANNEL = MENUS.register("wireless_channel", () -> WirelessChannelMenu.TYPE);
 
-    public static void register(IEventBus bus) {
-        MENUS.register(bus);
+    /** 仅触发本类静态初始化（entry 已登记进 DeferredRegister）；绑定总线统一由 ModuleRegistry 负责。 */
+    public static void init() {
     }
 }

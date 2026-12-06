@@ -47,7 +47,7 @@ public final class ModBlockEntities {
             BLOCK_ENTITIES.register("wireless_manager", () -> BlockEntityType.Builder.of(
                     (pos, state) -> new WirelessManagerTileEntity(ModBlockEntities.WIRELESS_MANAGER_BE.get(), pos, state), ModBlocks.WIRELESS_MANAGER.get()).build(null));
 
-    public static void register(IEventBus bus) {
-        BLOCK_ENTITIES.register(bus);
+    /** 仅触发本类静态初始化（entry 已登记进 DeferredRegister）；绑定总线统一由 ModuleRegistry 负责。 */
+    public static void init() {
     }
 }

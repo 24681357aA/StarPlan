@@ -34,7 +34,7 @@ public final class ModItems {
     public static final DeferredItem<LogisticsCoreItem> LOGISTICS_CORE = ITEMS.register("logistics_core", LogisticsCoreItem::new);
     public static final DeferredItem<FactoryWrenchItem> FACTORY_WRENCH = ITEMS.register("factory_wrench", FactoryWrenchItem::new);
 
-    public static void register(IEventBus bus) {
-        ITEMS.register(bus);
+    /** 仅触发本类静态初始化（entry 已登记进 DeferredRegister）；绑定总线统一由 ModuleRegistry 负责。 */
+    public static void init() {
     }
 }

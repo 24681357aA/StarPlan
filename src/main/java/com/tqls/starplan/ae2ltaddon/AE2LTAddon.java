@@ -40,15 +40,9 @@ public class AE2LTAddon {
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> AE2LTA_TAB;
 
     public AE2LTAddon(IEventBus modEventBus, ModContainer modContainer) {
-        // 触发注册器静态初始化（方块/物品/BE 类型登记进共享注册器）
-        ModABlocks.register();
-        ModABlockEntities.register();
-
-        // 共享注册器只在此处注册一次（避免重复注册崩溃）
-        ModABlocks.BLOCKS.register(modEventBus);
-        ModABlocks.ITEMS.register(modEventBus);
-        ModABlockEntities.BLOCK_ENTITY_TYPES.register(modEventBus);
-
+        // 注册（静态初始化触发 + register(bus)）已收敛到 StarPlan 底部的 ModuleRegistry.registerAll(...)。
+        // 原此处 5 行（ModABlocks.register/ModABlockEntities.register/BLOCKS/ITEMS/BLOCK_ENTITY_TYPES.register）
+        // 已移交，避免「共享注册器只被本模块注册、而未装 ae2lt 时静默漏注册」的隐患。
         modEventBus.addListener(this::registerCapabilities);
         modEventBus.addListener(this::commonSetup);
 

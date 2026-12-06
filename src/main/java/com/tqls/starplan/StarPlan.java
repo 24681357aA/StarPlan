@@ -7,9 +7,11 @@ import com.tqls.starplan.ecoextra.ECOExtra;
 import com.tqls.starplan.ecoextra.all.*;
 import com.tqls.starplan.compat.CompatInitializer;
 import com.tqls.starplan.generallogistics.GLModule;
+import com.tqls.starplan.generallogistics.datagen.GLDataGen;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
@@ -43,7 +45,7 @@ public class StarPlan {
         new ECOExtra(modEventBus, modContainer);
         // ae2lt 为软依赖：未安装 ae2lt 时不得实例化该模块，否则其方块继承
         // ae2lt 的 OverloadedControllerBlock 会触发 NoClassDefFoundError 导致整体启动崩溃。
-        if (net.neoforged.fml.ModList.get().isLoaded("ae2lt")) {
+        if (ModList.get().isLoaded("ae2lt")) {
             new AE2LTAddon(modEventBus, modContainer);
         }
         //new AE2LTEx(modEventBus, modContainer);
@@ -63,7 +65,11 @@ public class StarPlan {
 
         // 阶段 2 步骤 2.1：GL 数据生成挂点（GatherDataEvent → loot/recipe/tags 4 provider）。
         // 挂 mod 总线；仅 ./gradlew runData 时触发，正常游戏启动零开销。
-        com.tqls.starplan.generallogistics.datagen.GLDataGen.init(modEventBus);
+        GLDataGen.init(modEventBus);
+
+        // ★ 统一注册入口：所有 DeferredRegister 在此各绑定事件总线一次，模块 registry 静态初始化也集中触发。
+        // 必须在构造器内（早于 RegisterEvent）且在全部 new Xxx 模块之后执行。
+        ModuleRegistry.registerAll(modEventBus);
 
         outInfo();
     }

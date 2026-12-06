@@ -44,14 +44,8 @@ public class GLModule {
     private static final Logger log = LoggerFactory.getLogger(GLModule.class);
 
     public GLModule(IEventBus modEventBus, ModContainer modContainer) {
-        // ★ 构造器内<b>无条件</b>完成全部注册（早于 RegisterEvent，且绝不读配置——
-        // 构造阶段配置尚未加载，读 get() 必崩，见 crash-2026-10-24）。
-        log.info("GLModule: registering GL registries on mod bus (GL always enabled, no config gating)...");
-        ModBlocks.register(modEventBus);
-        ModItems.register(modEventBus);
-        ModBlockEntities.register(modEventBus);
-        ModMenuTypes.register(modEventBus);
-        ModCreativeTabs.register(modEventBus);
+        // ★ 注册已收敛到 StarPlan 底部的 ModuleRegistry.registerAll(...)（构造器内、早于 RegisterEvent）。
+        // 本构造器只做非注册逻辑；原 5 行 ModBlocks/ModItems/... .register(modEventBus) 已移除。
 
         // 纯 setup（不做 registry 注册）
         modEventBus.addListener(this::onCommonSetup);
