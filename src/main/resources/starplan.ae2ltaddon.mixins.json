@@ -1,6 +1,7 @@
 {
   "required": false,
   "package": "com.tqls.starplan.ae2ltaddon.mixin",
+  "plugin": "com.tqls.starplan.ae2ltaddon.mixinplugin.AE2LTAddonMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "minVersion": "0.8",
   "client": [],
