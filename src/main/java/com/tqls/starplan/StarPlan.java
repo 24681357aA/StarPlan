@@ -8,6 +8,10 @@ import com.tqls.starplan.ecoextra.all.*;
 import com.tqls.starplan.compat.CompatInitializer;
 import com.tqls.starplan.generallogistics.GLModule;
 import com.tqls.starplan.generallogistics.datagen.GLDataGen;
+import com.tqls.starplan.register.SPBlockEntities;
+import com.tqls.starplan.register.SPBlocks;
+import com.tqls.starplan.register.SPItems;
+import com.tqls.starplan.register.SPModMenuTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
@@ -50,16 +54,6 @@ public class StarPlan {
         }
         //new AE2LTEx(modEventBus, modContainer);
 
-        modEventBus.addListener(this::commonSetup);
-        modEventBus.addListener(CompatInitializer::onLoadComplete);
-        // 将册表注延迟注册到模组事件总线，以便注册标签页
-        CREATIVE_MODE_TABS.register(modEventBus);
-        NeoForge.EVENT_BUS.register(this);
-        // 将物品注册到创造模式标签页
-        modEventBus.addListener(this::addCreative);
-        // 注册模组的 ModConfigSpec，以便 FML 为我们创建并加载配置文件
-        modContainer.registerConfig(ModConfig.Type.COMMON, StarPlanConfig.SPEC);
-
         // General Logistics 模块（步骤 4.8：GL_ENABLED 死配置已删，注册无条件是既成事实）
         new GLModule(modEventBus, modContainer);
 
@@ -69,7 +63,20 @@ public class StarPlan {
 
         // ★ 统一注册入口：所有 DeferredRegister 在此各绑定事件总线一次，模块 registry 静态初始化也集中触发。
         // 必须在构造器内（早于 RegisterEvent）且在全部 new Xxx 模块之后执行。
-        ModuleRegistry.registerAll(modEventBus);
+        CREATIVE_MODE_TABS.register(modEventBus);
+        SPBlocks.BLOCKS.register(modEventBus);
+        SPItems.ITEMS.register(modEventBus);
+        SPBlockEntities.BLOCK_ENTITY_TYPES.register(modEventBus);
+        SPModMenuTypes.MENUS.register(modEventBus);
+
+        modEventBus.addListener(this::commonSetup);
+        modEventBus.addListener(CompatInitializer::onLoadComplete);
+        // 将册表注延迟注册到模组事件总线，以便注册标签页
+        NeoForge.EVENT_BUS.register(this);
+        // 将物品注册到创造模式标签页
+        modEventBus.addListener(this::addCreative);
+        // 注册模组的 ModConfigSpec，以便 FML 为我们创建并加载配置文件
+        modContainer.registerConfig(ModConfig.Type.COMMON, StarPlanConfig.SPEC);
 
         outInfo();
     }

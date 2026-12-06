@@ -13,16 +13,15 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.util.function.Supplier;
 
+import static com.tqls.starplan.register.SPBlocks.BLOCKS;
+import static com.tqls.starplan.register.SPItems.ITEMS;
+
 /**
  * 特殊过载控制器方块注册器。
- * <p>复用 StarPlan 的共享方块注册器 {@link SPBlocks#BLOCK}（只由 ae2ltaddon 注册一次，避免重复注册崩溃）。
+ * <p>复用 StarPlan 的共享方块注册器 {@link SPBlocks#BLOCKS}（只由 ae2ltaddon 注册一次，避免重复注册崩溃）。
  * BlockItem 注册进 StarPlan 自己的物品注册器，保持 {@code starplan:} 命名空间。
  */
 public class ModABlocks {
-
-    public static final DeferredRegister.Blocks BLOCKS = SPBlocks.BLOCK;
-    public static final DeferredRegister.Items ITEMS = SPItems.ITEMS;
-
     public static final DeferredBlock<T1SEOControllerBlock> SPECIAL_OVERLOADED_CONTROLLER_T1 =
             registerBlock("special_overloaded_controller_t1", T1SEOControllerBlock::new);
     public static final DeferredBlock<T2SEOControllerBlock> SPECIAL_OVERLOADED_CONTROLLER_T2 =

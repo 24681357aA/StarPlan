@@ -8,12 +8,10 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
+import static com.tqls.starplan.register.SPBlockEntities.BLOCK_ENTITY_TYPES;
+
 /** 特殊过载控制器 BlockEntityType 注册器。复用 SPBlockEntities 共享注册器。 */
 public class ModABlockEntities {
-
-    public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITY_TYPES =
-            SPBlockEntities.BLOCK_ENTITY_TYPES;
-
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<T1SEOControllerBlockEntity>>
             SPECIAL_OVERLOADED_CONTROLLER_T1 = BLOCK_ENTITY_TYPES.register(
                     "special_overloaded_controller_t1",

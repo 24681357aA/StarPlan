@@ -156,12 +156,12 @@ dependencies {
     jarJar "com.tterrag.registrate:Registrate:MC1.21.1-1.4.8"
 
     //前置库MOD
-    //FerriteCore
+    //铁氧体磁心(FerriteCore)
     implementation "curse.maven:ferritecore-429235:7524151"
-    //Guide ME
+    //指南(Guideme)
     implementation "curse.maven:guideme-1173950:9366366"
     //Ldlib2aw
-    implementation "curse.maven:ldlib-626676:9866424"
+    implementation "curse.maven:ldlib-626676:9304898"
     //Glodium
     implementation "curse.maven:glodium-957920:5821676"
     //Geckolib
@@ -170,7 +170,7 @@ dependencies {
     implementation "curse.maven:placebo-283644:8463693"
     //Kotlin For Forge
     implementation "curse.maven:kotlin-for-forge-351264:9641139"
-    //Simple Updates Checker
+    //简易更新检查(Simple Updates Checker)
     implementation "curse.maven:simple-updates-checker-1742631:9235503"
     //MEZZConfig
     implementation "curse.maven:mezzconfig-1689768:9527937"
@@ -182,41 +182,42 @@ dependencies {
     implementation "curse.maven:emi-580555:8081408"
 
     //AE2系列
-    // AE2
+    //应用能源2(AE2)
     implementation "curse.maven:applied-energistics-2-223794:9676922"
-    //AE2VM
+    //AE2虚拟机(AE2VM)
     //implementation files("libs/ae2vm-nodetect-1.10.10_neoforge_1.21.1.jar")
     // NEOECO
     implementation "curse.maven:neo-eco-ae-extension-1460639:9813970"
-    //MAGE Cells
+    //MEGA Cells
     implementation "curse.maven:mega-cells-622112:7952621"
-    // Omni Cells
+    //全能单元(Omni Cells)
     implementation "curse.maven:omni-cells-1359517:8050965"
-    //Advancedae AE
+    //高级AE(Advancedae AE)
     implementation "curse.maven:advancedae-1084104:8564177"
-    // Data Energistics
+    //数据能源(Data Energistics)
     implementation "curse.maven:data-energistics-1565514:9449535"
-    //AE2 Crystal Science
+    //AE2水晶科学(AE2 Crystal Science)
     implementation "curse.maven:ae2-crystal-science-1435174:8498888"
-    //Applied Generators
+    //应用能源发电机(Applied Generators)
     implementation "curse.maven:applied-generators-1320369:8388947"
-    //AE2 Overclocked
+    //AE2超频(AE2 Overclocked)
     implementation "curse.maven:ae2-overclocked-1472240:7930483"
-    //AE2 Crafting Tree
+    //AE2合成树(AE2 Crafting Tree)
     implementation "curse.maven:ae2-crafting-tree-1086241:7182163"
-    //Bigger AE2
+    //更大的AE2(Bigger AE2)
     implementation "curse.maven:bigger-ae2-1013772:9224112"
-    //AE2 Import Export Card
+    //AE2输入输出卡(AE2 Import Export Card)
     implementation "curse.maven:ae2-import-export-card-982512:8961599"
     //thunderbolt
     implementation "curse.maven:thunderbolt-core-1631756:9363797"
-    //ae2lt
+    //AE2闪电科技(ae2lt)
     implementation "curse.maven:ae2-lightning-tech-1527395:9480008"
-    //NeoECO Prototype
+    //NeoECO原型(NeoECO Prototype)
     implementation "curse.maven:neoecoprototype-1695260:9872871"
-    //ME Beam Former
+    //ME光束成型器(ME Beam Former)
     implementation "curse.maven:me-beam-former-1351545:7765462"
     implementation "curse.maven:ae2-pattern-disk-1698612:9865804"
+    //AE2加速火把(torcherinoae)
     implementation "curse.maven:torcherinoae-1680384:8820828"
     implementation "curse.maven:wcwt-omniversal-bridge-1721300:9131726"
     implementation "curse.maven:ae2-sampleintegration-1505429:7981132"
@@ -224,25 +225,26 @@ dependencies {
     implementation "curse.maven:ae2-modular-energy-units-1745043:9236582"
     implementation "curse.maven:omnisequence-transfinite-1624558:10048484"
     implementation "curse.maven:ae2-split-cpu-1820962:9883040"
+    //疯狂的AE2(crazyae)
     implementation "curse.maven:crazyae-1111042:9360488"
     implementation "curse.maven:appliedagriculture-1807905:9951633"
-    //EAE
+    //AE2扩展(EAE)
     implementation "curse.maven:ex-pattern-provider-892005:9884657"
-    //EAEP
+    //AE2扩展plus(EAEP)
     implementation "curse.maven:extendedae-plus-1337639:9677920"
     //AQE
     //implementation "curse.maven:advanced-quantum-engineering-1608643:8688196"
-    // AE2WT
+    //AE2无线终端(AE2WT)
     implementation "curse.maven:applied-energistics-2-wireless-terminals-459929:8450398"
-    //AE2WCWT
+    //AE2综合终端(AE2WCWT)
     implementation "curse.maven:ae2-wcwt-1546802:10039075"
-    // AppFlux
+    //应用通量(AppFlux)
     implementation "curse.maven:applied-flux-965012:8970797"
-    //Pattern Checker
+    //样板检查器(Pattern Checker)
     implementation "curse.maven:pattern-checker-1653507:9024304"
-    //AE2Batchcraft
+    //AE2批量合成(AE2Batchcraft)
     implementation "curse.maven:ae2-batchcraft-1637278:9930232"
-    //UltraCell
+    //究极元件(UltraCell)
     implementation "curse.maven:ultra-cell-1708221:8990398"
 
     //mekanism及附属
@@ -255,7 +257,7 @@ dependencies {
     implementation "curse.maven:applied-mekanistics-574300:7096962" //Applied Mekanistics
     implementation "curse.maven:mek-energistics-1564287:9666689" //Mek Energistics
 
-    //UseLess
+    //无用之物(UseLess)
     implementation "curse.maven:some-useless-things-1401600:9814364"
 
     //pipez

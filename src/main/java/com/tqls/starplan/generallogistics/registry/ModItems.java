@@ -1,23 +1,17 @@
 package com.tqls.starplan.generallogistics.registry;
 
-import com.tqls.starplan.StarPlan;
 import com.tqls.starplan.generallogistics.items.FactoryWrenchItem;
 import com.tqls.starplan.generallogistics.items.GhostWrenchItem;
 import com.tqls.starplan.generallogistics.items.LogisticsCoreItem;
 import com.tqls.starplan.generallogistics.items.WrenchItem;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
-import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredItem;
-import net.neoforged.neoforge.registries.DeferredRegister;
+
+import static com.tqls.starplan.register.SPItems.ITEMS;
 
 /** GL 物品注册（BlockItem 跟随方块 + 扳手/核心独立物品，starplan 命名空间）。 */
 public final class ModItems {
-    private ModItems() {
-    }
-
-    public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(StarPlan.MODID);
-
     // 8 个方块物品（同 ns/path 对齐方块）
     public static final DeferredItem<BlockItem> ITEM_PIPE_ITEM = ITEMS.register("item_pipe", () -> new BlockItem(ModBlocks.ITEM_PIPE.get(), new Item.Properties()));
     public static final DeferredItem<BlockItem> FLUID_PIPE_ITEM = ITEMS.register("fluid_pipe", () -> new BlockItem(ModBlocks.FLUID_PIPE.get(), new Item.Properties()));

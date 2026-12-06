@@ -9,19 +9,15 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
+import static com.tqls.starplan.StarPlan.CREATIVE_MODE_TABS;
+
 /**
  * GL 创造模式标签页（1 页，含 8 方块物品 + 3 扳手 + logistics_core）。
  * 字段初始化器 lambda 里自引用其它类的字段必须用限定名（{@code ModItems.XXX}）。
  */
 public final class ModCreativeTabs {
-    private ModCreativeTabs() {
-    }
-
-    public static final DeferredRegister<CreativeModeTab> CREATIVE =
-            DeferredRegister.create(Registries.CREATIVE_MODE_TAB, StarPlan.MODID);
-
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> GL_CREATIVE_TAB =
-            CREATIVE.register("general_logistics", () -> CreativeModeTab.builder()
+            CREATIVE_MODE_TABS.register("general_logistics", () -> CreativeModeTab.builder()
                     .title(Component.translatable("itemGroup.starplan.general_logistics"))
                     .icon(() -> new ItemStack(ModItems.WRENCH.get()))
                     .displayItems((parameters, output) -> {

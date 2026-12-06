@@ -25,6 +25,8 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import org.slf4j.Logger;
 
+import static com.tqls.starplan.StarPlan.CREATIVE_MODE_TABS;
+
 /**
  * ae2ltaddon 模块入口：注册三档特殊过载 ME 控制器（T1/T2/T3）。
  *
@@ -34,15 +36,13 @@ import org.slf4j.Logger;
  */
 public class AE2LTAddon {
     public static final String ModuleID = "ae2ltaddon";
-    public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS = StarPlan.CREATIVE_MODE_TABS;
     public static final Logger LOGGER = StarPlan.LOGGER;
 
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> AE2LTA_TAB;
 
     public AE2LTAddon(IEventBus modEventBus, ModContainer modContainer) {
-        // 注册（静态初始化触发 + register(bus)）已收敛到 StarPlan 底部的 ModuleRegistry.registerAll(...)。
-        // 原此处 5 行（ModABlocks.register/ModABlockEntities.register/BLOCKS/ITEMS/BLOCK_ENTITY_TYPES.register）
-        // 已移交，避免「共享注册器只被本模块注册、而未装 ae2lt 时静默漏注册」的隐患。
+        ModABlocks.register();
+        ModABlockEntities.register();
         modEventBus.addListener(this::registerCapabilities);
         modEventBus.addListener(this::commonSetup);
 
