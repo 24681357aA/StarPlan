@@ -41,7 +41,11 @@ public class StarPlan {
         MOD_BUS = modEventBus;
 
         new ECOExtra(modEventBus, modContainer);
-        new AE2LTAddon(modEventBus, modContainer);
+        // ae2lt 为软依赖：未安装 ae2lt 时不得实例化该模块，否则其方块继承
+        // ae2lt 的 OverloadedControllerBlock 会触发 NoClassDefFoundError 导致整体启动崩溃。
+        if (net.neoforged.fml.ModList.get().isLoaded("ae2lt")) {
+            new AE2LTAddon(modEventBus, modContainer);
+        }
         //new AE2LTEx(modEventBus, modContainer);
 
         modEventBus.addListener(this::commonSetup);
