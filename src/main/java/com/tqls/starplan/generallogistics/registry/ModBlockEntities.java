@@ -43,7 +43,7 @@ public final class ModBlockEntities {
             BLOCK_ENTITY_TYPES.register("wireless_manager", () -> BlockEntityType.Builder.of(
                     (pos, state) -> new WirelessManagerTileEntity(ModBlockEntities.WIRELESS_MANAGER_BE.get(), pos, state), ModBlocks.WIRELESS_MANAGER.get()).build(null));
 
-    /** 仅触发本类静态初始化（entry 已登记进 DeferredRegister）；绑定总线统一由 ModuleRegistry 负责。 */
+    /** 仅触发本类静态初始化（entry 已登记进 DeferredRegister）；绑定总线由 StarPlan 构造器统一负责。 */
     public static void init() {
     }
 }

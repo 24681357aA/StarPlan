@@ -25,7 +25,7 @@ public final class ModBlocks {
     public static final DeferredBlock<WirelessConnectorBlock> WIRELESS_CONNECTOR = BLOCKS.register("wireless_connector", WirelessConnectorBlock::new);
     public static final DeferredBlock<WirelessManagerBlock> WIRELESS_MANAGER = BLOCKS.register("wireless_manager", WirelessManagerBlock::new);
 
-    /** 仅触发本类静态初始化（entry 已登记进 DeferredRegister）；绑定总线统一由 ModuleRegistry 负责。 */
+    /** 仅触发本类静态初始化（entry 已登记进 DeferredRegister）；绑定总线由 StarPlan 构造器统一负责。 */
     public static void init() {
     }
 }
