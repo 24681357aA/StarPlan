@@ -10,7 +10,8 @@ public class AE2LTEx {
     public static final String ModuleID = "ae2lt_excessive";
 
     public AE2LTEx(IEventBus modEventBus, ModContainer modContainer) {
-        ModItems.ITEMS.register(modEventBus);
+        ModItems.register();
+
         StarPlan.moduleLoaded(ModuleID);
     }
 
