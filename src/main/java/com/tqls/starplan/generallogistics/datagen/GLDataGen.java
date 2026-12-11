@@ -1,7 +1,9 @@
 package com.tqls.starplan.generallogistics.datagen;
 
 import com.tqls.starplan.StarPlan;
+import com.tqls.starplan.ecoextra.NERegister;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.data.event.GatherDataEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,8 +39,13 @@ public final class GLDataGen {
 
     public static void init(IEventBus modEventBus) {
         modEventBus.addListener(GLDataGen::onGatherData);
-        // GL 英文翻译走 Registrate 的 LANG provider（与 ecoextra .lang() 合写 en_us.json）
-        StarPlan.REGISTRATE.addDataGenerator(com.tterrag.registrate.providers.ProviderType.LANG, GLLangProvider::accept);
+        // GL 英文翻译：经主类桥接写入「当前唯一活跃的 Registrate LANG provider」，
+        // 与 ecoextra 的 .lang() 条目合写同一份 en_us.json。
+        // 路线 1（2026-12-10）：此处不再直接引用 ProviderType / RegistrateLangProvider，
+        // GL 侧对 registrate 零 import；由 StarPlan.addGLLang 承担类型适配。
+        if (ModList.get().isLoaded("neoecoae")) {
+            NERegister.addGLLang(GLLangProvider::accept);
+        }
     }
 
     private static void onGatherData(GatherDataEvent event) {

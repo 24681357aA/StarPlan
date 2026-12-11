@@ -1,6 +1,5 @@
 package com.tqls.starplan;
 
-import cn.dancingsnow.neoecoae.registration.NERegistrate;
 import com.tqls.starplan.ae2lt_excessive.AE2LTEx;
 import com.tqls.starplan.ae2ltaddon.AE2LTAddon;
 import com.tqls.starplan.ecoextra.ECOExtra;
@@ -8,6 +7,7 @@ import com.tqls.starplan.ecoextra.all.*;
 import com.tqls.starplan.compat.CompatInitializer;
 import com.tqls.starplan.generallogistics.GLModule;
 import com.tqls.starplan.generallogistics.datagen.GLDataGen;
+import com.tqls.starplan.generallogistics.datagen.GLLangSink;
 import com.tqls.starplan.register.SPBlockEntities;
 import com.tqls.starplan.register.SPBlocks;
 import com.tqls.starplan.register.SPItems;
@@ -40,26 +40,19 @@ public class StarPlan {
      */
     public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS =
             DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MODID);
-    public static final NERegistrate REGISTRATE = NERegistrate.create(MODID);
 
     // FML 会识别某些参数类型（如 IEventBus 或 ModContainer）并自动传入。
     public StarPlan(IEventBus modEventBus, ModContainer modContainer) {
         MOD_BUS = modEventBus;
 
-        new ECOExtra(modEventBus, modContainer);
-        // ae2lt 为软依赖：未安装 ae2lt 时不得实例化该模块，否则其方块继承
-        // ae2lt 的 OverloadedControllerBlock 会触发 NoClassDefFoundError 导致整体启动崩溃。
+        if (ModList.get().isLoaded("neoecoae")) {
+            new ECOExtra(modEventBus, modContainer);
+        }
         if (ModList.get().isLoaded("ae2lt")) {
             new AE2LTAddon(modEventBus, modContainer);
         }
         //new AE2LTEx(modEventBus, modContainer);
-
-        // General Logistics 模块（步骤 4.8：GL_ENABLED 死配置已删，注册无条件是既成事实）
         new GLModule(modEventBus, modContainer);
-
-        // 阶段 2 步骤 2.1：GL 数据生成挂点（GatherDataEvent → loot/recipe/tags 4 provider）。
-        // 挂 mod 总线；仅 ./gradlew runData 时触发，正常游戏启动零开销。
-        GLDataGen.init(modEventBus);
 
         // ★ 统一注册入口：所有 DeferredRegister 在此各绑定事件总线一次，模块 registry 静态初始化也集中触发。
         // 必须在构造器内（早于 RegisterEvent）且在全部 new Xxx 模块之后执行。

@@ -96,7 +96,7 @@ config="${mod_id}.ae2ltaddon.mixins.json"
 
 [[dependencies.${mod_id}]]
     modId="neoecoae"
-    type="required"
+    type="optional"
     versionRange="[21.3.0,)"
 
 [[dependencies.${mod_id}]]

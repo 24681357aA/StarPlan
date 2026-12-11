@@ -21,11 +21,13 @@ import net.neoforged.neoforge.registries.NewRegistryEvent;
 
 import java.util.List;
 
+import static com.tqls.starplan.StarPlan.MODID;
+
 public class ECOExtra {
     public static final String ModuleID = "ecoextra";
     private static final IntegrationManager integrationManager = new IntegrationManager();
     public static IEventBus MOD_BUS = StarPlan.MOD_BUS;
-    public static final NERegistrate REGISTRATE = StarPlan.REGISTRATE;
+    public static final NERegistrate REGISTRATE = NERegister.REGISTRATE;
 
     public ECOExtra(IEventBus modEventBus, ModContainer modContainer) {
         NEECreativeTabs.register();

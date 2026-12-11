@@ -2,6 +2,7 @@ package com.tqls.starplan.generallogistics;
 
 import com.tqls.starplan.StarPlan;
 import com.tqls.starplan.generallogistics.api.GLCapabilities;
+import com.tqls.starplan.generallogistics.datagen.GLDataGen;
 import com.tqls.starplan.generallogistics.events.BlockEvents;
 import com.tqls.starplan.generallogistics.logic.PipeTransferHandler;
 import com.tqls.starplan.generallogistics.logic.RouterNetwork;
@@ -49,6 +50,7 @@ public class GLModule {
         ModBlockEntities.init();
         ModMenuTypes.init();
         ModCreativeTabs.init();
+        GLDataGen.init(modEventBus);
 
         // 纯 setup（不做 registry 注册）
         modEventBus.addListener(this::onCommonSetup);

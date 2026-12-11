@@ -6,15 +6,11 @@ import com.tqls.starplan.ecoextra.all.NEEItems;
 import com.tqls.starplan.ecoextra.api.ECOETier;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.resources.ResourceLocation;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ModelEvent;
 
 import java.util.HashSet;
 import java.util.Set;
 
-@EventBusSubscriber(value = Dist.CLIENT)
 public class NEEExtraModels {
     private static final Set<ResourceLocation> MODELS = new HashSet<>();
 
@@ -45,7 +41,6 @@ public class NEEExtraModels {
         return id;
     }
 
-    @SubscribeEvent
     public static void onRegisterExtraModels(ModelEvent.RegisterAdditional event) {
         for (ResourceLocation model : MODELS) {
             event.register(ModelResourceLocation.standalone(model));
