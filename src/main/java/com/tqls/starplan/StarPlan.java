@@ -6,8 +6,6 @@ import com.tqls.starplan.ecoextra.ECOExtra;
 import com.tqls.starplan.ecoextra.all.*;
 import com.tqls.starplan.compat.CompatInitializer;
 import com.tqls.starplan.generallogistics.GLModule;
-import com.tqls.starplan.generallogistics.datagen.GLDataGen;
-import com.tqls.starplan.generallogistics.datagen.GLLangSink;
 import com.tqls.starplan.register.SPBlockEntities;
 import com.tqls.starplan.register.SPBlocks;
 import com.tqls.starplan.register.SPItems;

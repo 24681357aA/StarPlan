@@ -21,8 +21,6 @@ import net.neoforged.neoforge.registries.NewRegistryEvent;
 
 import java.util.List;
 
-import static com.tqls.starplan.StarPlan.MODID;
-
 public class ECOExtra {
     public static final String ModuleID = "ecoextra";
     private static final IntegrationManager integrationManager = new IntegrationManager();
