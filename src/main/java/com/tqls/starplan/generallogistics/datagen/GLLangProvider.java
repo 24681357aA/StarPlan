@@ -178,7 +178,7 @@ public final class GLLangProvider {
         //  缺失才回退 comment；这里与 zh_cn.json 保持同键）。
         provider.add("starplan.configuration.title", "StarPlan Configuration");
         provider.add("starplan.configuration.section.starplan.common.toml.title", "StarPlan Common Configuration");
-        provider.add("starplan.config.pipeBidirectional", "Bidirectional Extract Faces");
+        provider.add("starplan.config.pipeBidirectional", "Bidirectional Extract Faces(beta)");
         provider.add("starplan.config.pipeBidirectional.tooltip", "Whether extract faces may push into other extract faces. ON = legacy bidirectional (tug-of-war allowed); OFF = strict one-way (extract faces only output).");
         provider.add("starplan.config.pipePassSources", "Extraction Sources per Pass");
         provider.add("starplan.config.pipePassSources.tooltip", "Max extraction sources processed per pipe engine pass; unfinished sources resume next pass.");

@@ -248,7 +248,7 @@
   "starplan.configuration.basic": "基础",
   "starplan.configuration.performance": "性能调参",
   "starplan.configuration.debug": "调试",
-  "starplan.config.pipeBidirectional": "管道双向对抽",
+  "starplan.config.pipeBidirectional": "管道双向对抽(beta)",
   "starplan.config.pipeBidirectional.tooltip": "抽取面是否允许向其他抽取面推送内容。开启 = 旧版双向对抽（允许拉扯）；关闭 = 严格单向（抽取面只出不进）。",
   "starplan.config.pipePassSources": "每 pass 抽取源上限",
   "starplan.config.pipePassSources.tooltip": "管道引擎每轮最多处理的抽取源数量，未跑完的源顺延到下一轮。",

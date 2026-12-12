@@ -35,7 +35,7 @@ public final class GLConfig {
         PIPE_BIDIRECTIONAL = BUILDER
                 .translation("starplan.config.pipeBidirectional")
                 .comment("Pipe extract-face directionality. true = legacy bidirectional (extract faces may push into other extract faces, tug-of-war allowed, v1.0.3 behavior); false = strict one-way (extract faces only output).")
-                .define("basic.pipeBidirectional", true);
+                .define("basic.pipeBidirectional", false);
 
         PIPE_PASS_SOURCES = BUILDER
                 .translation("starplan.config.pipePassSources")
