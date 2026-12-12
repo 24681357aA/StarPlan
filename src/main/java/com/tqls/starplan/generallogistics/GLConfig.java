@@ -45,7 +45,7 @@ public final class GLConfig {
         PIPE_PROBE_CAP = BUILDER
                 .translation("starplan.config.pipeProbeCap")
                 .comment("Probe amount cap = max items moved per pipe pass. Throughput = min(probeCap, sourceSupply, targetSpace) / activeInterval. 1024=conservative, 4096=recommended, 16384=aggressive.")
-                .defineInRange("performance.pipeProbeCap", 1024, 64, 67108864);
+                .defineInRange("performance.pipeProbeCap", 67108864, 64, 67108864);
 
         PIPE_ACTIVE_INTERVAL = BUILDER
                 .translation("starplan.config.pipeActiveInterval")
