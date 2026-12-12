@@ -4,7 +4,7 @@ import com.tqls.starplan.ae2lt_excessive.AE2LTEx;
 import com.tqls.starplan.ae2ltaddon.AE2LTAddon;
 import com.tqls.starplan.ecoextra.ECOExtra;
 import com.tqls.starplan.ecoextra.all.*;
-import com.tqls.starplan.compat.CompatInitializer;
+
 import com.tqls.starplan.generallogistics.GLModule;
 import com.tqls.starplan.register.SPBlockEntities;
 import com.tqls.starplan.register.SPBlocks;
@@ -61,7 +61,7 @@ public class StarPlan {
         SPModMenuTypes.MENUS.register(modEventBus);
 
         modEventBus.addListener(this::commonSetup);
-        modEventBus.addListener(CompatInitializer::onLoadComplete);
+
         // 将册表注延迟注册到模组事件总线，以便注册标签页
         NeoForge.EVENT_BUS.register(this);
         // 将物品注册到创造模式标签页

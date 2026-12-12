@@ -42,4 +42,11 @@ public class NERegister {
                 (RegistrateLangProvider provider) -> consumer.accept(provider::add)
         );
     }
+
+    public static void addLTALang(Consumer<GLLangSink> consumer) {
+        REGISTRATE.addDataGenerator(
+                ProviderType.LANG,
+                (RegistrateLangProvider provider) -> consumer.accept(provider::add)
+        );
+    }
 }

@@ -261,5 +261,8 @@
   "starplan.config.pipeRoleTableBatchN": "角色分表每 tick 上限",
   "starplan.config.pipeRoleTableBatchN.tooltip": "角色分表构建时每 tick 最多处理的机器数。调大建表更快但单 tick 更重；调小更平滑但更慢。非专业人士请勿修改。",
   "starplan.config.debug": "调试模式",
-  "starplan.config.debug.tooltip": "开启后强制显示自研能量条（与 Mekanism 条并存对比），并开放实验性传输模式与诊断日志。"
+  "starplan.config.debug.tooltip": "开启后强制显示自研能量条（与 Mekanism 条并存对比），并开放实验性传输模式与诊断日志。",
+  "block.starplan.special_overloaded_controller_t1": "特殊过载 ME 控制器 - T1",
+  "block.starplan.special_overloaded_controller_t2": "特殊过载 ME 控制器 - T2",
+  "block.starplan.special_overloaded_controller_t3": "特殊过载 ME 控制器 - T3"
 }

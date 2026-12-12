@@ -9,8 +9,10 @@ import com.tqls.starplan.ae2ltaddon.blockentity.SEOCBlockEntity.T1SEOControllerB
 import com.tqls.starplan.ae2ltaddon.blockentity.SEOCBlockEntity.T2SEOControllerBlockEntity;
 import com.tqls.starplan.ae2ltaddon.blockentity.SEOCBlockEntity.T3SEOControllerBlockEntity;
 import com.tqls.starplan.ae2ltaddon.blockentity.SEOControllerBlockEntity;
+import com.tqls.starplan.ae2ltaddon.datagen.LTALangProvider;
 import com.tqls.starplan.ae2ltaddon.registry.ModABlockEntities;
 import com.tqls.starplan.ae2ltaddon.registry.ModABlocks;
+import com.tqls.starplan.ecoextra.NERegister;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
@@ -18,11 +20,11 @@ import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
-import net.neoforged.neoforge.registries.DeferredRegister;
 import org.slf4j.Logger;
 
 import static com.tqls.starplan.StarPlan.CREATIVE_MODE_TABS;
@@ -43,6 +45,9 @@ public class AE2LTAddon {
     public AE2LTAddon(IEventBus modEventBus, ModContainer modContainer) {
         ModABlocks.register();
         ModABlockEntities.register();
+        if (ModList.get().isLoaded("neoecoae")) {
+            NERegister.addLTALang(LTALangProvider::accept);
+        }
         modEventBus.addListener(this::registerCapabilities);
         modEventBus.addListener(this::commonSetup);
 

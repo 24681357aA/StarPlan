@@ -10,10 +10,11 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Mixin 补丁：在 NEMultiBlocks 的三个 switch 方法中，当 tier=4 (L13) 且
- * 原方法返回 null 时，触发懒加载初始化并返回 L13 多方块定义。
- * ensureInitialized() 确保多方块定义在运行时（方块已注册后）才创建，
- * 避免 static block 在构造阶段因 DeferredHolder unbound 而 NPE。
+ * Mixin 补丁：在 NEMultiBlocks 的三个 getXxxSystemDefinition 方法 RETURN 处，
+ * 无条件以 NEEMultiBlocks 的定义覆盖返回值——对 tier 1/2/3 复用原生多方块字段
+ * （经 import static 原生 NEMultiBlocks.*），对 tier 4~7 返回本模块 L13~L31 定义。
+ * 说明（以代码为准）：NEEMultiBlocks 的定义在 static 块中创建（类初始化时），
+ * 非懒加载；本覆盖依赖「tier 1/2/3 返回与原生相同对象」这一前提。
  */
 @Mixin(NEMultiBlocks.class)
 public class NEMultiBlocksMixin {

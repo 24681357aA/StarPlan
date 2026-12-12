@@ -18,7 +18,7 @@ import net.minecraft.resources.ResourceLocation;
  * - cpuThreads: 4^tier       (L4=4, L6=16, L9=64, L13=256)
  * - cpuTotalBytes: 1<<(24+2*tier) (L4=64M, L6=256M, L9=1G, L13=4G)
  * - storageTotalBytes: 1<<(22+2*tier) (L4=16M, L6=64M, L9=256M, L13=1G)
- * - powerStorageSize: 10^(6+tier)  (L4=10M, L6=100M, L9=1B, L13=10B)
+ * - powerStorageSize: L4~L13 按 10^(6+tier)；L18/L24/L31 为 10B/100B/100B（以代码为准，高 tier 不随公式增长）
  * - crafterParallel: L9 × 3
  */
 public enum ECOETier implements IECOTier {
