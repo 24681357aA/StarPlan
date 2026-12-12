@@ -10,6 +10,7 @@ import com.tqls.starplan.StarPlan;
 import com.tqls.starplan.ecoextra.all.*;
 import com.tqls.starplan.ecoextra.api.integration.IntegrationManager;
 import com.tqls.starplan.ecoextra.data.NEEDataGen;
+import com.tqls.starplan.register.NERegister;
 import com.tterrag.registrate.util.entry.ItemEntry;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;

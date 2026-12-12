@@ -12,7 +12,7 @@ import com.tqls.starplan.ae2ltaddon.blockentity.SEOControllerBlockEntity;
 import com.tqls.starplan.ae2ltaddon.datagen.LTALangProvider;
 import com.tqls.starplan.ae2ltaddon.registry.ModABlockEntities;
 import com.tqls.starplan.ae2ltaddon.registry.ModABlocks;
-import com.tqls.starplan.ecoextra.NERegister;
+import com.tqls.starplan.register.NERegister;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
@@ -46,7 +46,7 @@ public class AE2LTAddon {
         ModABlocks.register();
         ModABlockEntities.register();
         if (ModList.get().isLoaded("neoecoae")) {
-            NERegister.addLTALang(LTALangProvider::accept);
+            NERegister.addLang(LTALangProvider::accept);
         }
         modEventBus.addListener(this::registerCapabilities);
         modEventBus.addListener(this::commonSetup);

@@ -1,7 +1,7 @@
 package com.tqls.starplan.generallogistics.datagen;
 
 import com.tqls.starplan.StarPlan;
-import com.tqls.starplan.ecoextra.NERegister;
+import com.tqls.starplan.register.NERegister;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.data.event.GatherDataEvent;
@@ -44,7 +44,7 @@ public final class GLDataGen {
         // 路线 1（2026-12-10）：此处不再直接引用 ProviderType / RegistrateLangProvider，
         // GL 侧对 registrate 零 import；由 StarPlan.addGLLang 承担类型适配。
         if (ModList.get().isLoaded("neoecoae")) {
-            NERegister.addGLLang(GLLangProvider::accept);
+            NERegister.addLang(GLLangProvider::accept);
         }
     }
 

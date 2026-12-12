@@ -1,14 +1,16 @@
 package com.tqls.starplan.generallogistics.datagen;
 
+import com.tqls.starplan.datagen.LangSink;
+
 /**
- * GL 模块英文翻译，经 {@link GLLangSink} 出口写入 datagen 的 en_us.json，
+ * GL 模块英文翻译，经 {@link LangSink} 出口写入 datagen 的 en_us.json，
  * 与 ecoextra 的 {@code .lang()} 条目合写同一份文件。条目迁移自 main 手工
  * en_us.json 中 GL 独有的 138 条（2026-11-07 自构建 jar 抢救），此后英文按
  * 项目惯例以 datagen 输出为准。
  *
  * <p><b>为什么不直接依赖 Registrate（2026-12-10 路线 1 改造）</b>：本类原先签名是
  * {@code accept(RegistrateLangProvider)}，把 GL 绑死在 registrate + neoecoae 的类上。
- * 改为 {@link GLLangSink} 后，GL 源码零 {@code com.tterrag.registrate} 依赖，
+ * 改为 {@link LangSink} 后，GL 源码零 {@code com.tterrag.registrate} 依赖，
  * 具体实现由 {@code StarPlan.addGLLang} 桥接——为 neoecoae 变软依赖铺路。</p>
  *
  * <p><b>单一 writer 不变</b>：桥接方法每次都从当前唯一活跃的 Registrate 实例现取
@@ -20,7 +22,7 @@ public final class GLLangProvider {
     private GLLangProvider() {
     }
 
-    public static void accept(GLLangSink provider) {
+    public static void accept(LangSink provider) {
         provider.add("block.starplan.energy_router", "Energy Router");
         provider.add("block.starplan.fluid_pipe", "Fluid Pipe");
         provider.add("block.starplan.gas_pipe", "Gas Pipe");

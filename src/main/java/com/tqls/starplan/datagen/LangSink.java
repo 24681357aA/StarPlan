@@ -1,4 +1,4 @@
-package com.tqls.starplan.generallogistics.datagen;
+package com.tqls.starplan.datagen;
 
 /**
  * GL 英文翻译写入出口（路线 1：语言出口抽象化）。
@@ -22,7 +22,7 @@ package com.tqls.starplan.generallogistics.datagen;
  * 出现双 writer。</p>
  */
 @FunctionalInterface
-public interface GLLangSink {
+public interface LangSink {
 
     /**
      * 追加一条翻译。语义与 {@code LanguageProvider.add(String, String)} 一致：
