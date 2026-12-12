@@ -1,6 +1,7 @@
 package com.tqls.starplan.generallogistics.logic;
 
-import com.tqls.starplan.StarPlanConfig;
+import com.tqls.starplan.core.GlobalConfig;
+import com.tqls.starplan.generallogistics.GLConfig;
 import com.tqls.starplan.generallogistics.blocks.PipeBlock;
 import com.tqls.starplan.generallogistics.blockentity.PipeTileEntity;
 import com.tqls.starplan.generallogistics.utils.ModLog;
@@ -226,16 +227,16 @@ public final class PipeTransferHandler {
 
     /** 问题4（P-4 / 决策 B）：COMMON 配置快照应用（COMMON spec 在mod loading 期已加载完成）。*/
     public static void applyEngineConfig() {
-        passSources = StarPlanConfig.PIPE_PASS_SOURCES.get();
+        passSources = GLConfig.PIPE_PASS_SOURCES.get();
         // 吞吐调参（2026-11-15，借鉴 Pipez 升级系统）：探针量与 pass 间隔可配。
-        probeCap = StarPlanConfig.PIPE_PROBE_CAP.get();
-        activeInterval = StarPlanConfig.PIPE_ACTIVE_INTERVAL.get();
+        probeCap = GLConfig.PIPE_PROBE_CAP.get();
+        activeInterval = GLConfig.PIPE_ACTIVE_INTERVAL.get();
         // 时间预算改造：pipePassBudget（数量预算）已删除，改为硬编码 PASS_TIME_BUDGET_NS。
-        bidirectionalFlag = StarPlanConfig.PIPE_BIDIRECTIONAL.get();
+        bidirectionalFlag = GLConfig.PIPE_BIDIRECTIONAL.get();
         // P0-2 后续：诊断日志总闸 = debug 总开先&& 管道诊断独立开关（pipeDiagLog）。
-        diagLogOn = StarPlanConfig.DEBUG_FORCE_SELF_BAR.get() && StarPlanConfig.PIPE_DIAG_LOG.get();
+        diagLogOn = GlobalConfig.DEBUG.get() && GLConfig.PIPE_DIAG_LOG.get();
         // R1：解析缓存分级日志随 debug 开关热切换（关闭时清空状态表）。
-        CapabilityCache.setVerbose(StarPlanConfig.DEBUG_FORCE_SELF_BAR.get());
+        CapabilityCache.setVerbose(GlobalConfig.DEBUG.get());
     }
 
     /** 抽取面目标集合是否含其它抽取面（true=旧玩法双向对抽，false=strict 只出不进）。*/

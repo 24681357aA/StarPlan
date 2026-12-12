@@ -45,6 +45,8 @@ public class AE2LTAddon {
     public AE2LTAddon(IEventBus modEventBus, ModContainer modContainer) {
         ModABlocks.register();
         ModABlockEntities.register();
+        // 独立配置文件（仅装了 ae2lt 时本模块才实例化，未装则此文件不生成）
+        modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.COMMON, AE2LTConfig.SPEC, "starplan-ae2ltaddon-common.toml");
         if (ModList.get().isLoaded("neoecoae")) {
             NERegister.addLang(LTALangProvider::accept);
         }

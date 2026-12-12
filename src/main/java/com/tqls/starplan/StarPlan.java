@@ -66,7 +66,7 @@ public class StarPlan {
         // 将物品注册到创造模式标签页
         modEventBus.addListener(this::addCreative);
         // 注册模组的 ModConfigSpec，以便 FML 为我们创建并加载配置文件
-        modContainer.registerConfig(ModConfig.Type.COMMON, StarPlanConfig.SPEC);
+        modContainer.registerConfig(ModConfig.Type.COMMON, com.tqls.starplan.core.GlobalConfig.SPEC, "starplan-common.toml");
 
         outInfo();
     }

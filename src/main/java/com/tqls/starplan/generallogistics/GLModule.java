@@ -35,7 +35,7 @@ import org.slf4j.LoggerFactory;
  * {@code RegisterEvent} 已跑完），导致注册不上 → 冻结崩溃 → 拖垮全模组。本版彻底纠正。
  *
  * <h2>开关（GL 常开，无配置门控）</h2>
- * GL 模块<b>始终启用</b>，不经 {@code StarPlanConfig} 配置开关控制（用户决定）。
+ * GL 模块<b>始终启用</b>，不经配置开关控制（用户决定，GL 常开）。
  * 构造器无条件完成全部 registry 注册 + 挂全部副作用回调；唯一的运行时守卫是
  * {@link com.tqls.starplan.generallogistics.utils.MekanismUtils}（无 Mekanism 时气类自动禁用，纯 vanilla 安全）。
  * 与 ecoextra / ae2ltaddon / ae2lt_excessive 共享 mod 体，按需共存。
@@ -45,6 +45,8 @@ public class GLModule {
     private static final Logger log = LoggerFactory.getLogger(GLModule.class);
 
     public GLModule(IEventBus modEventBus, ModContainer modContainer) {
+        // 独立配置文件 starplan-gl-common.toml（GL 常开，无条件注册）
+        modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.COMMON, GLConfig.SPEC, "starplan-gl-common.toml");
         ModBlocks.init();
         ModItems.init();
         ModBlockEntities.init();
@@ -65,7 +67,7 @@ public class GLModule {
         // 问题4（P-4/决策 B）：COMMON 配置运行中 reload → 引擎快照热重载。
         // 构造器纪律不破坏：这里只挂监听，读配置发生在事件回调（配置此时必然已加载）。
         modEventBus.addListener((net.neoforged.fml.event.config.ModConfigEvent.Reloading evt) -> {
-            if (evt.getConfig().getSpec() == com.tqls.starplan.StarPlanConfig.SPEC) {
+            if (evt.getConfig().getSpec() == GLConfig.SPEC) {
                 PipeTransferHandler.applyEngineConfig();
                 log.info("GLModule: pipe engine config reloaded (bidirectional/sources/budget)");
             }

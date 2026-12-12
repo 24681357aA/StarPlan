@@ -47,7 +47,7 @@ public final class CapabilityCache {
      *   <li>{@code DEBUG}：解析结果变化（首次解析 / 从空变有 / 从有变空）；</li>
      *   <li>{@code WARN}：解析抛异常（带 pos / face / type / BE 类名上下文）。</li>
      * </ul>
-     * 由 {@code StarPlanConfig.DEBUG_FORCE_SELF_BAR}（配置键 {@code debug}）驱动，热重载生效。
+     * 由 {@code GlobalConfig.DEBUG}（配置键 {@code debug}）驱动，热重载生效。
      */
     private static volatile boolean verbose = false;
 
@@ -67,7 +67,7 @@ public final class CapabilityCache {
      */
     private static final Map<Long, InvalidationHolder> INVALIDATION_HOLDERS = new ConcurrentHashMap<>();
 
-    /** 由 {@code StarPlanConfig} 热重载时调用；关闭时顺带清空状态表避免残留。 */
+    /** 由配置热重载（GLConfig.SPEC）时调用；关闭时顺带清空状态表避免残留。 */
     public static void setVerbose(boolean enabled) {
         verbose = enabled;
         if (!enabled) {

@@ -191,7 +191,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                         })));
         // 2026-11-23：传输模式 3(均分+逐台灌满)/4(槽缓存试验变体) 属实验档位，
         // 仅 debug 开关打开时进循环；正式环境只暴露稳定档 0/1/2。
-        final int[] transferModes = com.tqls.starplan.StarPlanConfig.DEBUG_FORCE_SELF_BAR.get()
+        final int[] transferModes = com.tqls.starplan.core.GlobalConfig.DEBUG.get()
                 ? new int[]{0, 1, 2, 3, 4}
                 : new int[]{0, 1, 2};
         int initialMode = this.menu.getTransferMode();
@@ -211,7 +211,7 @@ public class RouterScreen extends FitContainerScreen<RouterMenu> {
                 new GLSettingButton(SETTING_FILTER_MODE, this.menu.getFilterMode(), new int[]{0, 1},
                         b -> {
                             // 标签过滤暂不对正常游戏开放，列入 debug：debug=false 时点击无效并回滚显示。
-                            if (!com.tqls.starplan.StarPlanConfig.DEBUG_FORCE_SELF_BAR.get()) {
+                            if (!com.tqls.starplan.core.GlobalConfig.DEBUG.get()) {
                                 b.setCurrentValue(this.menu.getFilterMode());
                                 return;
                             }

@@ -264,5 +264,17 @@
   "starplan.config.debug.tooltip": "开启后强制显示自研能量条（与 Mekanism 条并存对比），并开放实验性传输模式与诊断日志。",
   "block.starplan.special_overloaded_controller_t1": "特殊过载 ME 控制器 - T1",
   "block.starplan.special_overloaded_controller_t2": "特殊过载 ME 控制器 - T2",
-  "block.starplan.special_overloaded_controller_t3": "特殊过载 ME 控制器 - T3"
+  "block.starplan.special_overloaded_controller_t3": "特殊过载 ME 控制器 - T3",
+  "starplan.config.seo.channel_mult_t1": "特殊过载控制器 T1：频道倍率",
+  "starplan.config.seo.channel_mult_t1.tooltip": "作用于网络中普通过载控制器的频道产出倍率。",
+  "starplan.config.seo.channel_mult_t2": "特殊过载控制器 T2：频道倍率",
+  "starplan.config.seo.channel_mult_t2.tooltip": "作用于网络中普通过载控制器的频道产出倍率。",
+  "starplan.config.seo.channel_mult_t3": "特殊过载控制器 T3：频道倍率",
+  "starplan.config.seo.channel_mult_t3.tooltip": "作用于网络中普通过载控制器的频道产出倍率。",
+  "starplan.config.seo.ae_mult_t1": "特殊过载控制器 T1：AE 充能倍率",
+  "starplan.config.seo.ae_mult_t1.tooltip": "被动 AE 充能速率倍率（放大充速，不放大容量）。",
+  "starplan.config.seo.ae_mult_t2": "特殊过载控制器 T2：AE 充能倍率",
+  "starplan.config.seo.ae_mult_t2.tooltip": "被动 AE 充能速率倍率（放大充速，不放大容量）。",
+  "starplan.config.seo.ae_mult_t3": "特殊过载控制器 T3：AE 充能倍率",
+  "starplan.config.seo.ae_mult_t3.tooltip": "被动 AE 充能速率倍率（放大充速，不放大容量）。"
 }

@@ -2,7 +2,7 @@ package com.tqls.starplan.generallogistics.client.gui;
 import com.tqls.starplan.generallogistics.blocks.FluidPipeBlock;
 import com.tqls.starplan.generallogistics.blocks.GasPipeBlock;
 import com.tqls.starplan.generallogistics.blockentity.PipeTileEntity;
-import com.tqls.starplan.StarPlanConfig;
+import com.tqls.starplan.core.GlobalConfig;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGhostRenderer;
 import com.tqls.starplan.generallogistics.client.gui.components.GLGuiColors;
 import com.tqls.starplan.generallogistics.client.gui.components.GLIconStrip;
@@ -156,7 +156,7 @@ public class PipeScreen extends FitContainerScreen<PipeMenu> {
                         b -> {
                             // 2026-11-28：标签过滤暂不对正常游戏开放，列入 debug。
                             // debug=false 时按钮照常显示，但点击无效（切不过去也切不回来）。
-                            if (!StarPlanConfig.DEBUG_FORCE_SELF_BAR.get()) {
+                            if (!GlobalConfig.DEBUG.get()) {
                                 // 回滚按钮显示值，避免视觉上「切了但没生效」。
                                 b.setCurrentValue(this.filterMode);
                                 return;

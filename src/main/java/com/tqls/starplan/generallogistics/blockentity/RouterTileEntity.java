@@ -613,7 +613,7 @@ public class RouterTileEntity extends BlockEntity {
     /** 单 tick 处理量上限的基准 N（配置项，默认 64）。 */
     private static int roleTableBatchN() {
         try {
-            return Math.max(8, com.tqls.starplan.StarPlanConfig.PIPE_ROLE_TABLE_BATCH_N.get());
+            return Math.max(8, com.tqls.starplan.generallogistics.GLConfig.PIPE_ROLE_TABLE_BATCH_N.get());
         } catch (Throwable t) {
             return 64;
         }

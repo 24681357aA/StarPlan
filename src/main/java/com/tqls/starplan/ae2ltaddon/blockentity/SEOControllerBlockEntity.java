@@ -3,7 +3,7 @@ package com.tqls.starplan.ae2ltaddon.blockentity;
 import appeng.api.networking.IManagedGridNode;
 import com.moakiee.ae2lt.blockentity.OverloadedControllerBlockEntity;
 import com.moakiee.ae2lt.logic.energy.PassiveAeCharger;
-import com.tqls.starplan.StarPlanConfig;
+import com.tqls.starplan.ae2ltaddon.AE2LTConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
@@ -66,10 +66,10 @@ public class SEOControllerBlockEntity extends OverloadedControllerBlockEntity {
 
     // ---- 配置读取辅助（供子类构造时取默认倍率；运行时通过 getter 暴露） ----
 
-    protected static double cfgChannelT1() { return StarPlanConfig.SEO_CHANNEL_MULT_T1.get(); }
-    protected static double cfgChannelT2() { return StarPlanConfig.SEO_CHANNEL_MULT_T2.get(); }
-    protected static double cfgChannelT3() { return StarPlanConfig.SEO_CHANNEL_MULT_T3.get(); }
-    protected static double cfgAeT1() { return StarPlanConfig.SEO_AE_MULT_T1.get(); }
-    protected static double cfgAeT2() { return StarPlanConfig.SEO_AE_MULT_T2.get(); }
-    protected static double cfgAeT3() { return StarPlanConfig.SEO_AE_MULT_T3.get(); }
+    protected static double cfgChannelT1() { return AE2LTConfig.SEO_CHANNEL_MULT_T1.get(); }
+    protected static double cfgChannelT2() { return AE2LTConfig.SEO_CHANNEL_MULT_T2.get(); }
+    protected static double cfgChannelT3() { return AE2LTConfig.SEO_CHANNEL_MULT_T3.get(); }
+    protected static double cfgAeT1() { return AE2LTConfig.SEO_AE_MULT_T1.get(); }
+    protected static double cfgAeT2() { return AE2LTConfig.SEO_AE_MULT_T2.get(); }
+    protected static double cfgAeT3() { return AE2LTConfig.SEO_AE_MULT_T3.get(); }
 }

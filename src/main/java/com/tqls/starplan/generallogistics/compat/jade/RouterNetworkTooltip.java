@@ -1,7 +1,7 @@
 package com.tqls.starplan.generallogistics.compat.jade;
 
 import com.tqls.starplan.StarPlan;
-import com.tqls.starplan.StarPlanConfig;
+import com.tqls.starplan.core.GlobalConfig;
 import com.tqls.starplan.generallogistics.utils.MekanismUtils;
 import mekanism.common.integration.lookingat.ChemicalElement;
 import mekanism.common.integration.lookingat.FluidElement;
@@ -58,7 +58,7 @@ public final class RouterNetworkTooltip implements IBlockComponentProvider {
         CompoundTag diag = accessor.getServerData();
         // [GL诊断] 行归 debug 开关（config/starplan-common.toml 的 debug 选项）：
         // 正式版不向玩家显示内部诊断数据；debug=true 才显示（与自研条强制开启同一开关）。
-        if (StarPlanConfig.DEBUG_FORCE_SELF_BAR.get() && diag.contains("Handlers")) {
+        if (GlobalConfig.DEBUG.get() && diag.contains("Handlers")) {
             // 用户反馈：同一方块两次查看显示不一致（未被推送过的路由器 diag 全 0 时整行隐藏）。
             // 改为恒显示：无数据时也列出 0 值，保证同类型方块 tooltip 结构一致。
             if (diag.getInt("Handlers") > 0) {
@@ -75,7 +75,7 @@ public final class RouterNetworkTooltip implements IBlockComponentProvider {
         }
         // 自研能量条：由 config/starplan-common.toml 的 debug 选项控制——
         // debug=true 强制露出（与 Mekanism 条并存对比）；false 恢复「有 MEK 时 Mekanism 条唯一、无 MEK 才用自研条」。
-        if (StarPlanConfig.DEBUG_FORCE_SELF_BAR.get() || !MekanismUtils.isMekanismInstalled()) {
+        if (GlobalConfig.DEBUG.get() || !MekanismUtils.isMekanismInstalled()) {
             long eStored = diag.getLong("EnergyStored");
             long eCap = diag.getLong("EnergyCapacity");
             if (eCap > 0L) {

@@ -192,7 +192,7 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
                 new GLSettingButton(SETTING_FILTER_MODE, this.menu.getFilterMode(), new int[]{0, 1},
                         b -> {
                             // 标签过滤暂不对正常游戏开放，列入 debug：debug=false 时点击无效并回滚显示。
-                            if (!com.tqls.starplan.StarPlanConfig.DEBUG_FORCE_SELF_BAR.get()) {
+                            if (!com.tqls.starplan.core.GlobalConfig.DEBUG.get()) {
                                 b.setCurrentValue(this.menu.getFilterMode());
                                 return;
                             }
