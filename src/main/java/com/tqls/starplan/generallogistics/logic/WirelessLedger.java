@@ -10,6 +10,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -92,7 +93,7 @@ public final class WirelessLedger {
         if (keys.isEmpty()) {
             return;
         }
-        keys.sort((a, b) -> Integer.compare(a.slot(), b.slot()));
+        keys.sort(Comparator.comparingInt(ItemKey::slot));
         IItemHandler dst = CapabilityCache.item(lvl, pos, null);
         if (dst == null) {
             return;

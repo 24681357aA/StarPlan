@@ -4,6 +4,8 @@ import com.tqls.starplan.generallogistics.blockentity.PipeTileEntity;
 import com.tqls.starplan.generallogistics.logic.PipeConfigSchema;
 import com.tqls.starplan.generallogistics.logic.PipeFilter;
 import com.tqls.starplan.generallogistics.network.GuiPayloads;
+import lombok.Getter;
+import lombok.Setter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -65,8 +67,14 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
     /** 当前介质页的 Tag 模式过滤串（最多 {@link PipeFilter#MAX_TAGS} 个），随整包往返服务端。 */
     private final com.tqls.starplan.generallogistics.menu.TagList tags = new com.tqls.starplan.generallogistics.menu.TagList();
     /** 过滤槽滚动偏移（首行索引，0..ROWS-VISIBLE_ROWS）：纯客户端视图状态，Slot 每次取用读它。 */
+    @Getter
     private int filterScroll;
-    /** 是否处于概览页（纯展示页：过滤槽失活不渲染，与 Router 一致）。 */
+    /** 是否处于概览页（纯展示页：过滤槽失活不渲染，与 Router 一致）。
+     * -- GETTER --
+     * 是否概览页（过滤槽失活）。
+     */
+    @Setter
+    @Getter
     private boolean overviewPage;
 
     public UniversalPipeMenu(int windowId, Inventory inv, FriendlyByteBuf buf) {
@@ -129,7 +137,7 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
         if (filterTag == null) {
             return;
         }
-        this.filterMode = Math.max(0, Math.min(1, filterTag.getInt("FilterMode")));
+        this.filterMode = Math.clamp(filterTag.getInt("FilterMode"), 0, 1);
         this.blacklist = !filterTag.contains("Blacklist") || filterTag.getBoolean("Blacklist");
         this.ignoreNbt = !filterTag.contains("IgnoreNbt") || filterTag.getBoolean("IgnoreNbt");
         this.ignoreDurability = !filterTag.contains("IgnoreDurability") || filterTag.getBoolean("IgnoreDurability");
@@ -174,7 +182,7 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
      *  无法在物品槽呈现——切页时原样保留 config 里已有的 Ghosts 列表，防止被空槽覆盖清掉。 */
     private void storeCurrentTo(CompoundTag cfg, int media) {
         CompoundTag filterTag = new CompoundTag();
-        filterTag.putInt("FilterMode", Math.max(0, Math.min(1, filterMode)));
+        filterTag.putInt("FilterMode", Math.clamp(filterMode, 0, 1));
         filterTag.putBoolean("Blacklist", blacklist);
         filterTag.putBoolean("IgnoreNbt", ignoreNbt);
         filterTag.putBoolean("IgnoreDurability", ignoreDurability);
@@ -236,22 +244,9 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
         return Math.max(0, ROWS - VISIBLE_ROWS);
     }
 
-    public int getFilterScroll() {
-        return this.filterScroll;
-    }
-
     /** 设置滚动偏移（Slot 的 realIndex 每次取用都读它，无需改 Slot 坐标）。 */
     public void setFilterScroll(int scroll) {
-        this.filterScroll = Math.max(0, Math.min(maxFilterScroll(), scroll));
-    }
-
-    /** 是否概览页（过滤槽失活）。 */
-    public boolean isOverviewPage() {
-        return this.overviewPage;
-    }
-
-    public void setOverviewPage(boolean v) {
-        this.overviewPage = v;
+        this.filterScroll = Math.clamp(scroll, 0, maxFilterScroll());
     }
 
     /** 添加 tag（去重、去空白、上限 {@link PipeFilter#MAX_TAGS}），成功返回 true。 */
@@ -356,16 +351,12 @@ public class UniversalPipeMenu extends AbstractContainerMenu implements com.tqls
      */
     public boolean hasGhost(int index) {
         Object g = getGhost(index);
-        if (g == null) {
-            return false;
-        }
-        if (g instanceof ItemStack stack) {
-            return !stack.isEmpty();
-        }
-        if (g instanceof net.neoforged.neoforge.fluids.FluidStack fluid) {
-            return !fluid.isEmpty();
-        }
-        return true;
+        return switch (g) {
+            case null -> false;
+            case ItemStack stack -> !stack.isEmpty();
+            case net.neoforged.neoforge.fluids.FluidStack fluid -> !fluid.isEmpty();
+            default -> true;
+        };
     }
 
     /**

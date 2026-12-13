@@ -10,6 +10,7 @@ import cn.dancingsnow.neoecoae.integration.dataenergistics.NEDataCellTypes;
 import cn.dancingsnow.neoecoae.items.ECOStorageCellItem;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Set;
@@ -55,7 +56,7 @@ public class ECOEDataStorageCellItem extends ECOStorageCellItem {
     }
 
     @Override
-    protected ECOStorageCell createCellInventory(ItemStack stack, @Nullable ISaveProvider host) {
+    protected @NotNull ECOStorageCell createCellInventory(@NotNull ItemStack stack, @Nullable ISaveProvider host) {
         return new ECOStorageCell(stack, host) {
             @Override
             protected boolean acceptsKey(AEKey key) {

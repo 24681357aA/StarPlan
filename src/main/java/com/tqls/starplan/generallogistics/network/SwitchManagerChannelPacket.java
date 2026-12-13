@@ -69,7 +69,7 @@ public record SwitchManagerChannelPacket(BlockPos pos, int channel) implements C
                     || !(serverLevel.getBlockEntity(pos) instanceof WirelessManagerTileEntity te)) {
                 return;
             }
-            int channel = Math.max(1, Math.min(64, msg.channel()));
+            int channel = Math.clamp(msg.channel(), 1, 64);
             if (channel == menu.getChannel()) {
                 return;
             }

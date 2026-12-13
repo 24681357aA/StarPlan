@@ -4,6 +4,7 @@ import com.tqls.starplan.generallogistics.blockentity.PipeTileEntity;
 import com.tqls.starplan.generallogistics.logic.PipeConfigSchema;
 import com.tqls.starplan.generallogistics.logic.PipeFilter;
 import com.tqls.starplan.generallogistics.network.GuiPayloads;
+import lombok.Getter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -72,6 +73,7 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
      * 滚动的本质是「重算各槽 y + 改 isActive」。服务端不需要它（服务端不看坐标），
      * 但两端 Menu 是同一份代码，故保留字段，由客户端滚动时改。</p>
      */
+    @Getter
     private int filterScroll;
     /**
      * 本管道支持的介质位掩码（2026-11-28）。
@@ -81,7 +83,12 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
      * 通用管道三者按位或。</p>
      *
      * <p>用途：GUI 只启用对应类型的标记路径，避免「物品管道标流体」这类跨介质死数据。</p>
+     * -- GETTER --
+     * 本管道支持的介质位掩码（
+     *  等按位或）。
+
      */
+    @Getter
     private int mediaMask;
     /** Tag 模式过滤串（最多 {@link PipeFilter#MAX_TAGS} 个），随整包往返服务端。 */
     private final com.tqls.starplan.generallogistics.menu.TagList tags = new com.tqls.starplan.generallogistics.menu.TagList();
@@ -167,18 +174,13 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
         return PipeTileEntity.MEDIA_ITEM;
     }
 
-    /** 本管道支持的介质位掩码（{@link PipeTileEntity#MEDIA_ITEM} 等按位或）。 */
-    public int getMediaMask() {
-        return this.mediaMask;
-    }
-
     /** 是否支持指定介质（GUI 用它决定哪条标记路径可用）。 */
     public boolean supportsMedia(int mediaBit) {
         return (this.mediaMask & mediaBit) != 0;
     }
 
     private static int clamp(int v, int min, int max) {
-        return Math.max(min, Math.min(max, v));
+        return Math.clamp(v, min, max);
     }
 
     // ---- 过滤槽滚动（2026-11-28）----
@@ -186,10 +188,6 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
     /** 最大滚动偏移（首行索引上限）。 */
     public static int maxFilterScroll() {
         return Math.max(0, ROWS - VISIBLE_ROWS);
-    }
-
-    public int getFilterScroll() {
-        return this.filterScroll;
     }
 
     /**
@@ -303,17 +301,14 @@ public class PipeMenu extends AbstractContainerMenu implements com.tqls.starplan
      */
     public boolean hasGhost(int index) {
         Object g = getGhost(index);
-        if (g == null) {
-            return false;
-        }
-        if (g instanceof ItemStack stack) {
-            return !stack.isEmpty();
-        }
-        if (g instanceof net.neoforged.neoforge.fluids.FluidStack fluid) {
-            return !fluid.isEmpty();
-        }
-        // 化学栈（Mek ChemicalStack，软依赖隔离）：非 null 即视为已标记。
-        return true;
+        return switch (g) {
+            case null -> false;
+            case ItemStack stack -> !stack.isEmpty();
+            case net.neoforged.neoforge.fluids.FluidStack fluid -> !fluid.isEmpty();
+            default ->
+                // 化学栈（Mek ChemicalStack，软依赖隔离）：非 null 即视为已标记。
+                    true;
+        };
     }
 
     private void loadTags(CompoundTag filterTag) {

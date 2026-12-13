@@ -5,6 +5,7 @@ import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 
@@ -59,7 +60,7 @@ public final class GLTabBar implements Renderable {
     }
 
     @Override
-    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+    public void render(@NotNull GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         var font = net.minecraft.client.Minecraft.getInstance().font;
         int tabW = this.width / this.tabs.size();
         for (int i = 0; i < this.tabs.size(); i++) {

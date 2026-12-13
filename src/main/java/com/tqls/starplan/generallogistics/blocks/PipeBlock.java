@@ -123,12 +123,23 @@ public abstract class PipeBlock extends Block implements SimpleWaterloggedBlock,
         boolean sneak = player.isShiftKeyDown();
         if (side != null) {
             if (worldIn.getBlockState(pos.relative(side)).getBlock() != this) {
+                // 空面守卫（2026-12-13）：邻居不是同类管道，也未必是容器——空气/石头等无关方块
+                // 同样满足「!= this」，旧实现据此把它当"容器面"，导致扳手能对空面改抽取、改连接位，
+                // 且 shift 开抽取会留下「抽取已开 + disconnected 仍为 true」的矛盾状态（旁边后来放了
+                // 容器却连不上，要再按一次扳手清位才连）。这里要求该面确实可连，否则一律不写状态。
+                if (!isAbleToConnect(worldIn, pos, side)) {
+                    return InteractionResult.PASS;
+                }
                 if (sneak) {
                     // 容器面 shift = 抽取开关：只切抽取不强制断开（删旧"关抽取连带断开"——
                     // 二态循环副作用根因）；开抽取隐含恢复连接；过滤器不因关抽取丢失。
                     boolean extracting = isExtracting(worldIn, pos, side);
                     setExtracting(worldIn, pos, side, !extracting);
-                    if (!extracting && isAbleToConnect(worldIn, pos, side)) {
+                    // 开抽取必须清掉该面残留的断开位：可连性已在上方守卫确认为真，
+                    // 此时若还留着 disconnected=true，isConnected 会因 canSelfConnect=false 短路，
+                    // 表现为"抽取开着但连接位不亮/不工作"。旧实现只在 !extracting 分支里清，
+                    // 空面场景永远进不来，是"放容器后不连"的直接成因。
+                    if (!extracting) {
                         setDisconnected(worldIn, pos, side, false);
                     }
                     wrenchFeedback(player, extracting ? "extract_off" : "extract_on");

@@ -1,11 +1,12 @@
 package com.tqls.starplan.generallogistics.client.gui.components;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import lombok.Setter;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.NotNull;
 
 /**
  * 底部状态行（设计方案 v3 §4）：#9A9FB4 深带 + 白字，图标 + 文字
@@ -23,8 +24,15 @@ public final class GLStatusLine implements Renderable {
     private final int width;
     /** 实际绘制高度（2026-11-28：不同屏的深带高度不同，如 pipe.png 是 13、wireless 是 14）。 */
     private final int height;
+    /**
+     * -- SETTER --
+     * icons.png sprite 集索引；-1 表示无图标。
+     */
+    @Setter
     private int iconIndex = -1;
+    @Setter
     private Component text = Component.empty();
+    @Setter
     private boolean visible = true;
     /** 是否绘制底色（2026-11-28 默认 false：贴图已手绘深带，代码不再叠画）。 */
     private boolean background = false;
@@ -56,21 +64,8 @@ public final class GLStatusLine implements Renderable {
         this.height = height;
     }
 
-    public void setText(Component text) {
-        this.text = text;
-    }
-
-    /** icons.png sprite 集索引；-1 表示无图标。 */
-    public void setIconIndex(int spriteIndex) {
-        this.iconIndex = spriteIndex;
-    }
-
-    public void setVisible(boolean visible) {
-        this.visible = visible;
-    }
-
     @Override
-    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+    public void render(@NotNull GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         if (!this.visible) {
             return;
         }

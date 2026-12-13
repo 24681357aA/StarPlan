@@ -45,7 +45,7 @@ public class WirelessManagerTileEntity extends BlockEntity {
     public FaceResult setFace(int channel, BlockPos pos, Direction side, boolean extract) {
         if (channel >= 1 && channel <= 64) {
             ChannelConfig cfg = ensureChannel(channel);
-            List list = extract ? cfg.extracts : cfg.outputs;
+            List<FaceRef> list = extract ? cfg.extracts : cfg.outputs;
             FaceRef ref = new FaceRef(pos, side);
             if (list.contains(ref)) {
                 list.remove(ref);
@@ -97,7 +97,7 @@ public class WirelessManagerTileEntity extends BlockEntity {
     public boolean ensureFace(int channel, BlockPos pos, Direction side, boolean extract) {
         if (channel < 1 || channel > 64) return false;
         ChannelConfig cfg = ensureChannel(channel);
-        List list = extract ? cfg.extracts : cfg.outputs;
+        List<FaceRef> list = extract ? cfg.extracts : cfg.outputs;
         FaceRef ref = new FaceRef(pos, side);
         if (list.contains(ref)) return false;
         if (list.size() >= 256) return false;
@@ -169,7 +169,7 @@ public class WirelessManagerTileEntity extends BlockEntity {
     }
 
     @Override
-    public void saveAdditional(CompoundTag compound, HolderLookup.@NotNull Provider provider) {
+    public void saveAdditional(@NotNull CompoundTag compound, HolderLookup.@NotNull Provider provider) {
         ListTag channelList = new ListTag();
         for (Map.Entry<Integer, ChannelConfig> entry : channels.entrySet()) {
             CompoundTag channelTag = new CompoundTag();
@@ -251,7 +251,7 @@ public class WirelessManagerTileEntity extends BlockEntity {
             }
         }
         if (cfg.contains("Mode")) {
-            c.transferMode = Math.max(0, Math.min(2, cfg.getInt("Mode")));
+            c.transferMode = Math.clamp(cfg.getInt("Mode"), 0, 2);
         }
         setChanged();
     }
@@ -329,26 +329,12 @@ public class WirelessManagerTileEntity extends BlockEntity {
         return changed;
     }
 
-    public static class FaceRef {
-        public final BlockPos pos;
-        public final Direction side;
-
-        public FaceRef(BlockPos pos, Direction side) {
-            this.pos = pos;
-            this.side = side;
-        }
-
+    public record FaceRef(BlockPos pos, Direction side) {
         @Override
         public boolean equals(Object o) {
             if (this == o) return true;
-            if (!(o instanceof FaceRef)) return false;
-            FaceRef faceRef = (FaceRef) o;
-            return pos.equals(faceRef.pos) && side == faceRef.side;
-        }
-
-        @Override
-        public int hashCode() {
-            return 31 * pos.hashCode() + side.hashCode();
+            if (!(o instanceof FaceRef(BlockPos pos1, Direction side1))) return false;
+            return pos.equals(pos1) && side == side1;
         }
     }
 

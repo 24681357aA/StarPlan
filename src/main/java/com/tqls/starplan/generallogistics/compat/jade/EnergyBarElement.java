@@ -28,7 +28,7 @@ public final class EnergyBarElement extends Element {
     private int width = -1;
 
     public EnergyBarElement(float progress, Component text) {
-        this.progress = Math.max(0.0F, Math.min(1.0F, progress));
+        this.progress = Math.clamp(progress, 0.0F, 1.0F);
         this.text = text;
     }
 

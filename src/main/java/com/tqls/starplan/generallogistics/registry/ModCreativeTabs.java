@@ -1,13 +1,9 @@
 package com.tqls.starplan.generallogistics.registry;
 
-import com.tqls.starplan.StarPlan;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
-import net.neoforged.neoforge.registries.DeferredRegister;
 
 import static com.tqls.starplan.StarPlan.CREATIVE_MODE_TABS;
 

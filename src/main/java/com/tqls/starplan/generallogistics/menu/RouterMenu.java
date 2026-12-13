@@ -7,7 +7,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.SimpleContainer;
@@ -22,7 +21,6 @@ import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
 import net.neoforged.neoforge.fluids.FluidStack;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -106,7 +104,7 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
     }
 
     public void setScroll(int s) {
-        this.scrollOffset = Math.max(0, Math.min(maxScroll(), s));
+        this.scrollOffset = Math.clamp(s, 0, maxScroll());
     }
 
     public RouterMenu(int windowId, Inventory inv, FriendlyByteBuf buf) {
@@ -120,8 +118,8 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
         this.machinesTag = machinesTag == null ? new CompoundTag() : machinesTag.copy();
         this.filter = new SimpleContainer(SLOT_COUNT);
         this.registryAccess = inv.player != null ? inv.player.level().registryAccess() : null;
-        this.direction = Math.max(0, Math.min(1, this.config.getInt("Dir")));
-        this.type = Math.max(0, Math.min(2, this.config.getInt("Type")));
+        this.direction = Math.clamp(this.config.getInt("Dir"), 0, 1);
+        this.type = Math.clamp(this.config.getInt("Type"), 0, 2);
         this.inputTransferMode = clampMode(this.config.contains("InputMode") ? this.config.getInt("InputMode") : 0);
         this.outputTransferMode = clampMode(this.config.contains("OutputMode") ? this.config.getInt("OutputMode") : 0);
         // 六视图装载：Input.{type} / Output.{type} 子表（7a 扩展下发），缺子表 = PipeFilter 默认值。
@@ -175,13 +173,13 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
      * 与模式 0 的区别：模式 0 按容量比例分配（大容量多拿），模式 3 保持均分意图（先平均分，剩余滚落）。
      */
     private static int clampMode(int m) {
-        return Math.max(0, Math.min(4, m));
+        return Math.clamp(m, 0, 4);
     }
 
     /** 从子表装载视图现值（缺键 = PipeFilter 默认）。 */
     private void loadView(View view, CompoundTag tag) {
         if (!tag.isEmpty()) {
-            view.filterMode = Math.max(0, Math.min(1, tag.getInt("FilterMode")));
+            view.filterMode = Math.clamp(tag.getInt("FilterMode"), 0, 1);
             view.blacklist = !tag.contains("Blacklist") || tag.getBoolean("Blacklist");
             view.ignoreNbt = !tag.contains("IgnoreNbt") || tag.getBoolean("IgnoreNbt");
             view.ignoreDurability = !tag.contains("IgnoreDurability") || tag.getBoolean("IgnoreDurability");
@@ -285,16 +283,12 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
      */
     public boolean hasGhost(int index) {
         Object g = getGhost(index);
-        if (g == null) {
-            return false;
-        }
-        if (g instanceof net.minecraft.world.item.ItemStack stack) {
-            return !stack.isEmpty();
-        }
-        if (g instanceof net.neoforged.neoforge.fluids.FluidStack fluid) {
-            return !fluid.isEmpty();
-        }
-        return true;
+        return switch (g) {
+            case null -> false;
+            case ItemStack stack -> !stack.isEmpty();
+            case FluidStack fluid -> !fluid.isEmpty();
+            default -> true;
+        };
     }
 
     /**
@@ -330,7 +324,7 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
     // ---- Setters（方向/类型 = 存旧载新；其余写当前视图）----
 
     public void setDirection(int d) {
-        int nd = Math.max(0, Math.min(1, d));
+        int nd = Math.clamp(d, 0, 1);
         if (nd != direction) {
             syncToView();
             direction = nd;
@@ -339,7 +333,7 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
     }
 
     public void setType(int t) {
-        int nt = Math.max(0, Math.min(2, t));
+        int nt = Math.clamp(t, 0, 2);
         if (nt != type) {
             syncToView();
             type = nt;
@@ -347,7 +341,7 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
         }
     }
 
-    public void setFilterMode(int m) { current.filterMode = Math.max(0, Math.min(1, m)); }
+    public void setFilterMode(int m) { current.filterMode = Math.clamp(m, 0, 1); }
     public void setBlacklist(boolean b) { current.blacklist = b; }
     public void setIgnoreNbt(boolean i) { current.ignoreNbt = i; }
     public void setIgnoreDurability(boolean i) { current.ignoreDurability = i; }
@@ -417,7 +411,7 @@ public class RouterMenu extends AbstractContainerMenu implements com.tqls.starpl
     /** 单视图 → filter 子表（4 开关 + Tags + Ghosts 27 项，全集回传）。 */
     private CompoundTag viewTag(View view) {
         CompoundTag tag = new CompoundTag();
-        tag.putInt("FilterMode", Math.max(0, Math.min(1, view.filterMode)));
+        tag.putInt("FilterMode", Math.clamp(view.filterMode, 0, 1));
         tag.putBoolean("Blacklist", view.blacklist);
         tag.putBoolean("IgnoreNbt", view.ignoreNbt);
         tag.putBoolean("IgnoreDurability", view.ignoreDurability);

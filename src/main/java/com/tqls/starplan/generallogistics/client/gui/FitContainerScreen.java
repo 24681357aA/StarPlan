@@ -7,6 +7,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.NotNull;
 
 /**
  * 自适应缩放容器屏（P0 补齐参考版 FitContainerScreen）。
@@ -63,7 +64,7 @@ public abstract class FitContainerScreen<M extends AbstractContainerMenu> extend
     }
 
     @Override
-    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+    public void render(@NotNull GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         boolean scaled = this.fitScale < 1.0F;
         if (scaled) {
             gg.pose().pushPose();

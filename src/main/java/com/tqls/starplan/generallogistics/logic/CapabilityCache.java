@@ -9,6 +9,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.capabilities.ICapabilityInvalidationListener;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -228,26 +229,17 @@ public final class CapabilityCache {
     }
 
     /**
-     * R2 监听器：失效时清掉该位置在 {@link #CACHE} 中的条目。
-     * <p>
-     * 返回 {@code true} 表示监听器希望继续接收后续失效通知（NeoForge 语义）。
-     */
-    private static final class InvalidationHolder
-            implements net.neoforged.neoforge.capabilities.ICapabilityInvalidationListener {
-        private final Level level;
-        private final BlockPos pos;
-
-        InvalidationHolder(Level level, BlockPos pos) {
-            this.level = level;
-            this.pos = pos;
+         * R2 监听器：失效时清掉该位置在 {@link #CACHE} 中的条目。
+         * <p>
+         * 返回 {@code true} 表示监听器希望继续接收后续失效通知（NeoForge 语义）。
+         */
+        private record InvalidationHolder(Level level, BlockPos pos) implements ICapabilityInvalidationListener {
+            @Override
+            public boolean onInvalidate() {
+                invalidatePos(level, pos);
+                return true; // 保持监听（方块可能反复失效/恢复）
+            }
         }
-
-        @Override
-        public boolean onInvalidate() {
-            invalidatePos(level, pos);
-            return true; // 保持监听（方块可能反复失效/恢复）
-        }
-    }
 
     /** 清掉某位置在所有类型/面上的缓存条目（保留 chunk 索引，不清整块）。 */
     private static void invalidatePos(Level level, BlockPos pos) {

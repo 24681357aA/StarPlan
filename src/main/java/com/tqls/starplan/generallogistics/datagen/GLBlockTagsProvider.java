@@ -8,6 +8,7 @@ import net.minecraft.data.PackOutput;
 import net.minecraft.tags.BlockTags;
 import net.neoforged.neoforge.common.data.BlockTagsProvider;
 import net.neoforged.neoforge.common.data.ExistingFileHelper;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.concurrent.CompletableFuture;
 
@@ -35,7 +36,7 @@ public class GLBlockTagsProvider extends BlockTagsProvider {
     }
 
     @Override
-    protected void addTags(HolderLookup.Provider provider) {
+    protected void addTags(@NotNull HolderLookup.Provider provider) {
         // mineable/pickaxe：ecoextra 32 条（合并保留）+ GL 8 方块
         var pickaxe = tag(BlockTags.MINEABLE_WITH_PICKAXE);
         pickaxe.add(
@@ -69,7 +70,7 @@ public class GLBlockTagsProvider extends BlockTagsProvider {
     }
 
     @Override
-    public String getName() {
+    public @NotNull String getName() {
         return "GL Block Tags";
     }
 }

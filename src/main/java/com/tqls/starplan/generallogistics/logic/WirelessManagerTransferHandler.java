@@ -12,11 +12,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 public final class WirelessManagerTransferHandler {
     private static final long CAP_UNKNOWN = 0L;
@@ -31,8 +27,8 @@ public final class WirelessManagerTransferHandler {
     }
 
     public static boolean runChannel(Level level, BlockPos managerPos, WirelessManagerTileEntity te, int channel, WirelessManagerTileEntity.ChannelConfig cfg, long deadlineNanos) {
-        List extracts = cfg.extracts;
-        List outputs = cfg.outputs;
+        List<WirelessManagerTileEntity.FaceRef> extracts = cfg.extracts;
+        List<WirelessManagerTileEntity.FaceRef> outputs = cfg.outputs;
         if (!extracts.isEmpty() && !outputs.isEmpty()) {
             WirelessManagerTransferHandler.ChannelPass pass = new WirelessManagerTransferHandler.ChannelPass(level, outputs);
             pass.deadlineNanos = deadlineNanos;
@@ -73,7 +69,7 @@ public final class WirelessManagerTransferHandler {
                 break;
             }
             WirelessManagerTileEntity.FaceRef src = (WirelessManagerTileEntity.FaceRef) extracts.get(si);
-            IItemHandler srcHandler = CapabilityCache.item(pass.level, src.pos, src.side);
+            IItemHandler srcHandler = CapabilityCache.item(pass.level, src.pos(), src.side());
             if (srcHandler == null) {
                 if (si == cfg.itemResumeSrcIdx) {
                     cfg.itemResumeSrcIdx = si + 1;
@@ -81,14 +77,14 @@ public final class WirelessManagerTransferHandler {
                 }
                 continue;
             }
-            int[] order = pass.order(n, src.pos, cfg.transferMode);
+            int[] order = pass.order(n, src.pos(), cfg.transferMode);
             // P0-1 熔断：该源挂账超阈值 → 本轮只补投不抽取（防抽→退→丢死循环）。
-            if (WirelessLedger.itemOverLimit(pass.level.dimension(), src.pos)) {
-                WirelessLedger.retryItems(pass.level, pass.level.dimension(), src.pos, -1);
+            if (WirelessLedger.itemOverLimit(pass.level.dimension(), src.pos())) {
+                WirelessLedger.retryItems(pass.level, pass.level.dimension(), src.pos(), -1);
                 continue;
             }
             // B5：探测前先补投本源历史挂账（对齐管道前移，避免回源余量挤占本轮容量）。
-            WirelessLedger.retryItems(pass.level, pass.level.dimension(), src.pos, -1);
+            WirelessLedger.retryItems(pass.level, pass.level.dimension(), src.pos(), -1);
             // 性能：getSlots() 提到循环外（Mek 每次调用都 new ArrayList）。
             int srcSlots = srcHandler.getSlots();
             // B1：断点续跑——若游标正指向本源，从记录的槽起环形跑。
@@ -172,7 +168,7 @@ public final class WirelessManagerTransferHandler {
             long mekExtracted = -1L;
             if (MekanismUtils.isMekanismInstalled()) {
                 mekExtracted = com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
-                        .extract(pass.level, src.pos, src.side, stack, totalAccepted, false);
+                        .extract(pass.level, src.pos(), src.side(), stack, totalAccepted, false);
             }
             if (mekExtracted >= 0L) {
                 if (mekExtracted > 0L) {
@@ -263,7 +259,7 @@ public final class WirelessManagerTransferHandler {
                     long mekBack = -1L;
                     if (MekanismUtils.isMekanismInstalled()) {
                         mekBack = com.tqls.starplan.generallogistics.compat.mek.GLMekSlotAdapter
-                                .insert(pass.level, src.pos, src.side, moving, moving.getCount(), false);
+                                .insert(pass.level, src.pos(), src.side(), moving, moving.getCount(), false);
                     }
                     if (mekBack >= 0L) {
                         int ins = (int) Math.min(mekBack, moving.getCount());
@@ -289,14 +285,12 @@ public final class WirelessManagerTransferHandler {
                     pass.dbgReturned += (long) (moving.getCount() - left.getCount());
                     pass.dbgParked += left.getCount();
                     if (!left.isEmpty()) {
-                        WirelessLedger.parkItem(pass.level.dimension(), src.pos, slot, left);
+                        WirelessLedger.parkItem(pass.level.dimension(), src.pos(), slot, left);
                     }
                 }
                 // P1-10：净移动——只有真实插入成功才置 moved（回源/挂账不算），
                 // 否则 idleWait 恒被钉在 4t，与 P0-3 叠加形成永久空转。
-                if (insertedTotal > 0L) {
-            return true;
-                }
+                return insertedTotal > 0L;
             }
         return false;
     }
@@ -318,7 +312,7 @@ public final class WirelessManagerTransferHandler {
                 break;
             }
             WirelessManagerTileEntity.FaceRef src = (WirelessManagerTileEntity.FaceRef) extracts.get(si);
-            IFluidHandler srcHandler = CapabilityCache.fluid(pass.level, src.pos, src.side);
+            IFluidHandler srcHandler = CapabilityCache.fluid(pass.level, src.pos(), src.side());
             if (srcHandler == null) {
                 if (si == cfg.fluidResumeSrcIdx) {
                     cfg.fluidResumeSrcIdx = si + 1;
@@ -326,14 +320,14 @@ public final class WirelessManagerTransferHandler {
                 }
                 continue;
             }
-            int[] order = pass.order(n, src.pos, cfg.transferMode);
+            int[] order = pass.order(n, src.pos(), cfg.transferMode);
             // P0-1 熔断：该源挂账超阈值 → 本轮只补投不抽取。
-            if (WirelessLedger.fluidOverLimit(pass.level.dimension(), src.pos)) {
-                WirelessLedger.retryFluids(pass.level, pass.level.dimension(), src.pos);
+            if (WirelessLedger.fluidOverLimit(pass.level.dimension(), src.pos())) {
+                WirelessLedger.retryFluids(pass.level, pass.level.dimension(), src.pos());
                 continue;
             }
             // B5：探测前先补投本源历史挂账（对齐管道前移）。
-            WirelessLedger.retryFluids(pass.level, pass.level.dimension(), src.pos);
+            WirelessLedger.retryFluids(pass.level, pass.level.dimension(), src.pos());
             int tankCount = srcHandler.getTanks();
             // B1：断点续跑——若游标正指向本源，从记录的罐起环形跑。
             int startTank = (si == cfg.fluidResumeSrcIdx && tankCount > 0) ? Math.floorMod(cfg.fluidResumeTank, tankCount) : 0;
@@ -458,13 +452,11 @@ public final class WirelessManagerTransferHandler {
                         moving.shrink(refilled);
                     }
                     if (!moving.isEmpty()) {
-                        WirelessLedger.parkFluid(pass.level.dimension(), src.pos, moving);
+                        WirelessLedger.parkFluid(pass.level.dimension(), src.pos(), moving);
                     }
                 }
                 // P1-10：净移动——仅真实填充成功才置 moved。
-                if (insertedTotal > 0L) {
-            return true;
-                }
+                return insertedTotal > 0L;
             }
         }
         return false;
@@ -476,7 +468,7 @@ public final class WirelessManagerTransferHandler {
         // 内的 Mek 大数分支（GLMekSlotAdapter.probeCapacity）恒短路回退，无线侧只能跑逐槽盲探测。
         WirelessManagerTileEntity.FaceRef d = (WirelessManagerTileEntity.FaceRef) pass.dests.get(di);
         // A1：探针量恒用 probeCap（管道 probeItem 内部再做 min(probeCap, amount)），不再被源槽单叠视图钳制。
-        return PipeTransferHandler.Pass.probeItem(pass.level, d.pos, handler, d.side, stack, pass.cachedSlots(di, handler), PipeTransferHandler.probeCap);
+        return PipeTransferHandler.Pass.probeItem(pass.level, d.pos(), handler, d.side(), stack, pass.cachedSlots(di, handler), PipeTransferHandler.probeCap);
     }
 
     private static long probeFluid(IFluidHandler handler, FluidStack stack) {
@@ -490,7 +482,7 @@ public final class WirelessManagerTransferHandler {
         // 无线侧无槽缓存，传 handler.getSlots() 与原副本自取等价。
         // 2026-11-26：补上目标上下文（level/pos/side）——此前传 null 使 Mek 大数插入分支（GLMekSlotAdapter.insert）恒短路。
         WirelessManagerTileEntity.FaceRef d = (WirelessManagerTileEntity.FaceRef) pass.dests.get(di);
-        return PipeTransferHandler.Pass.insertInto(pass.level, d.pos, handler, d.side, stack, simulate, pass.cachedSlots(di, handler));
+        return PipeTransferHandler.Pass.insertInto(pass.level, d.pos(), handler, d.side(), stack, simulate, pass.cachedSlots(di, handler));
     }
 
     /** B4：该目标当前是否处于空转休眠（应跳过探测/插入；退避到期自动重试）。 */
@@ -509,7 +501,7 @@ public final class WirelessManagerTransferHandler {
         }
         int fail = cfg.destIdleFail.getOrDefault(d, 0) + 1;
         int level = cfg.destIdleLevel.getOrDefault(d, 0);
-        boolean trigger = (level == 0) ? (fail >= IDLE_THRESHOLD) : true;
+        boolean trigger = level != 0 || (fail >= IDLE_THRESHOLD);
         if (trigger) {
             level = Math.min(level + 1, IDLE_MAX_BACKOFF);
             cfg.destIdleLevel.put(d, level);
@@ -596,7 +588,7 @@ public final class WirelessManagerTransferHandler {
             Object h = this.itemHandlers[di];
             if (h == null) {
                 WirelessManagerTileEntity.FaceRef d = (WirelessManagerTileEntity.FaceRef) this.dests.get(di);
-                IItemHandler real = CapabilityCache.item(this.level, d.pos, d.side);
+                IItemHandler real = CapabilityCache.item(this.level, d.pos(), d.side());
                 h = real == null ? NO_HANDLER : real;
                 this.itemHandlers[di] = h;
             }
@@ -610,7 +602,7 @@ public final class WirelessManagerTransferHandler {
             Object h = this.fluidHandlers[di];
             if (h == null) {
                 WirelessManagerTileEntity.FaceRef d = (WirelessManagerTileEntity.FaceRef) this.dests.get(di);
-                IFluidHandler real = CapabilityCache.fluid(this.level, d.pos, d.side);
+                IFluidHandler real = CapabilityCache.fluid(this.level, d.pos(), d.side());
                 h = real == null ? NO_HANDLER : real;
                 this.fluidHandlers[di] = h;
             }
@@ -624,7 +616,7 @@ public final class WirelessManagerTransferHandler {
             Object h = this.chemHandlers[di];
             if (h == null) {
                 WirelessManagerTileEntity.FaceRef d = (WirelessManagerTileEntity.FaceRef) this.dests.get(di);
-                Object real = CapabilityCache.chemical(this.level, d.pos, d.side);
+                Object real = CapabilityCache.chemical(this.level, d.pos(), d.side());
                 h = real == null ? NO_HANDLER : real;
                 this.chemHandlers[di] = h;
             }
@@ -656,10 +648,10 @@ public final class WirelessManagerTransferHandler {
                 boolean nearest = mode == 1;
                 for (int i = 1; i < n; ++i) {
                     int key = order[i];
-                    long keyDist = distSq(((WirelessManagerTileEntity.FaceRef) this.dests.get(key)).pos, srcPos);
+                    long keyDist = distSq(((WirelessManagerTileEntity.FaceRef) this.dests.get(key)).pos(), srcPos);
                     int j;
                     for (j = i - 1; j >= 0; --j) {
-                        long dj = distSq(((WirelessManagerTileEntity.FaceRef) this.dests.get(order[j])).pos, srcPos);
+                        long dj = distSq(((WirelessManagerTileEntity.FaceRef) this.dests.get(order[j])).pos(), srcPos);
                         boolean before = nearest ? keyDist < dj : keyDist > dj;
                         if (!before) {
                             break;
@@ -680,45 +672,19 @@ public final class WirelessManagerTransferHandler {
         }
     }
 
-    static final class ItemKey {
-        final Item item;
-        final ItemStack stack;
-
-        ItemKey(Item item, ItemStack stack) {
-            this.item = item;
-            this.stack = stack;
-        }
-
+    record ItemKey(Item item, ItemStack stack) {
         public boolean equals(Object o) {
             if (this == o) return true;
-            if (!(o instanceof ItemKey)) return false;
-            ItemKey other = (ItemKey) o;
-            return this.item == other.item && java.util.Objects.equals(this.stack, other.stack);
-        }
-
-        public int hashCode() {
-            return 31 * this.item.hashCode() + (this.stack == null ? 0 : this.stack.hashCode());
+            if (!(o instanceof ItemKey(Item item1, ItemStack stack1))) return false;
+            return this.item == item1 && Objects.equals(this.stack, stack1);
         }
     }
 
-    static final class FluidKey {
-        final Fluid fluid;
-        final FluidStack stack;
-
-        FluidKey(Fluid fluid, FluidStack stack) {
-            this.fluid = fluid;
-            this.stack = stack;
-        }
-
+    record FluidKey(Fluid fluid, FluidStack stack) {
         public boolean equals(Object o) {
             if (this == o) return true;
-            if (!(o instanceof FluidKey)) return false;
-            FluidKey other = (FluidKey) o;
-            return this.fluid == other.fluid && java.util.Objects.equals(this.stack, other.stack);
-        }
-
-        public int hashCode() {
-            return 31 * this.fluid.hashCode() + (this.stack == null ? 0 : this.stack.hashCode());
+            if (!(o instanceof FluidKey(Fluid fluid1, FluidStack stack1))) return false;
+            return this.fluid == fluid1 && Objects.equals(this.stack, stack1);
         }
     }
 }

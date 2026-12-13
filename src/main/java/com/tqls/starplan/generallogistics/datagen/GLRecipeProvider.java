@@ -11,6 +11,7 @@ import net.minecraft.data.recipes.ShapedRecipeBuilder;
 import net.minecraft.data.recipes.ShapelessRecipeBuilder;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ItemLike;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.concurrent.CompletableFuture;
 
@@ -37,7 +38,7 @@ public class GLRecipeProvider extends RecipeProvider {
     }
 
     @Override
-    protected void buildRecipes(RecipeOutput out) {
+    protected void buildRecipes(@NotNull RecipeOutput out) {
         var core = ModItems.LOGISTICS_CORE.get();
         var router = ModBlocks.ROUTER.get();
 

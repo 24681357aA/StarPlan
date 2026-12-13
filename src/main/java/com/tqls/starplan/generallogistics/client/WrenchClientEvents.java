@@ -1,6 +1,5 @@
 package com.tqls.starplan.generallogistics.client;
 
-import com.tqls.starplan.generallogistics.GLModule;
 import com.tqls.starplan.generallogistics.items.FactoryWrenchItem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;

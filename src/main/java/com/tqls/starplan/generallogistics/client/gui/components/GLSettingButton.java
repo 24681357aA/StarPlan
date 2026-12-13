@@ -1,7 +1,5 @@
 package com.tqls.starplan.generallogistics.client.gui.components;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.tqls.starplan.StarPlan;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -9,6 +7,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.Arrays;
 import java.util.HashMap;
@@ -158,7 +157,7 @@ public class GLSettingButton extends Button {
         }
         int idx = this.validValues.indexOf(this.currentValue);
         if (idx < 0) {
-            return this.validValues.get(0);
+            return this.validValues.getFirst();
         }
         int next = backwards ? (idx - 1 + n) % n : (idx + 1) % n;
         return this.validValues.get(next);
@@ -198,7 +197,7 @@ public class GLSettingButton extends Button {
     }
 
     @Override
-    protected void renderWidget(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+    protected void renderWidget(@NotNull GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         boolean hovered = mouseX >= this.getX() && mouseY >= this.getY()
                 && mouseX < this.getX() + this.width && mouseY < this.getY() + this.height;
         // 按「按钮」取图：值序号 ×2 + (hovered?1:0) 定位状态格。

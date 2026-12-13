@@ -10,9 +10,11 @@ import net.minecraft.data.tags.TagsProvider;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagEntry;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.common.data.ExistingFileHelper;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.concurrent.CompletableFuture;
 
@@ -36,7 +38,7 @@ import java.util.concurrent.CompletableFuture;
  */
 public class GLItemTagsProvider extends ItemTagsProvider {
     /** {@code c:wrenches}（GL 自有第二判定键；tools/wrench 直接用官方常量）。 */
-    private static final TagKey WRENCHES = TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "wrenches"));
+    private static final TagKey<Item> WRENCHES = TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "wrenches"));
 
     public GLItemTagsProvider(PackOutput output, CompletableFuture<HolderLookup.Provider> lookup,
                               CompletableFuture<TagsProvider.TagLookup<Block>> blockTags,
@@ -45,13 +47,13 @@ public class GLItemTagsProvider extends ItemTagsProvider {
     }
 
     @Override
-    protected void addTags(HolderLookup.Provider provider) {
+    protected void addTags(HolderLookup.@NotNull Provider provider) {
         tag(Tags.Items.TOOLS_WRENCH).add(TagEntry.element(ModItems.WRENCH.getId()));
         tag(WRENCHES).add(TagEntry.element(ModItems.WRENCH.getId()));
     }
 
     @Override
-    public String getName() {
+    public @NotNull String getName() {
         return "GL Item Tags";
     }
 }

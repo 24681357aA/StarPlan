@@ -5,11 +5,13 @@ import net.minecraft.core.WritableRegistry;
 import net.minecraft.data.PackOutput;
 import net.minecraft.data.loot.LootTableProvider;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.level.storage.loot.ValidationContext;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 import java.util.Set;
@@ -29,16 +31,16 @@ import java.util.stream.Collectors;
  * 投递语义：基类 {@code generate(BiConsumer)} 按 {@link #getKnownBlocks()} 从
  * 内部 map 取走 builder（{@code this.generate()} 钩子先填表），子类只填表不投递。</p>
  */
-public class GLLootProvider extends net.minecraft.data.loot.LootTableProvider {
+public class GLLootProvider extends LootTableProvider {
     public GLLootProvider(PackOutput output, CompletableFuture<net.minecraft.core.HolderLookup.Provider> lookup) {
         super(output, loadableTables(), List.of(
                 new SubProviderEntry(GLBlockLoot::new, LootContextParamSets.BLOCK)), lookup);
     }
 
     @Override
-    protected void validate(WritableRegistry<LootTable> writableRegistry,
-                            ValidationContext context,
-                            net.minecraft.util.ProblemReporter.Collector reporter) {
+    protected void validate(@NotNull WritableRegistry<LootTable> writableRegistry,
+                            @NotNull ValidationContext context,
+                            @NotNull ProblemReporter.Collector reporter) {
         // 标准 block loot 校验：每张已生成表必须能解析；再校验 8 方块全部覆盖。
         super.validate(writableRegistry, context, reporter);
         for (Block block : GLBlockLoot.BLOCKS) {
@@ -80,7 +82,7 @@ public class GLLootProvider extends net.minecraft.data.loot.LootTableProvider {
         }
 
         @Override
-        protected Iterable<Block> getKnownBlocks() {
+        protected @NotNull Iterable<Block> getKnownBlocks() {
             return BLOCKS;
         }
     }

@@ -21,7 +21,7 @@ public final class GlobalConfig {
      * 语义是 <b>mod 级调试总开关</b>，被 GL 的诊断（{@code pipeDiagLog} 需它同时为 true）与实验传输模式门禁共同依赖，
      * 并非某个模块专用，故留全局段。键路径保持 {@code debug.debug} 以兼容旧 {@code starplan-common.toml}。
      */
-    public static ModConfigSpec.BooleanValue DEBUG;
+    public static final ModConfigSpec.BooleanValue DEBUG;
 
     static {
         DEBUG = BUILDER

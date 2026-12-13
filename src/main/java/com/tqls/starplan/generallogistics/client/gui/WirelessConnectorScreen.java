@@ -17,6 +17,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -136,7 +137,7 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
         // 新连接的频道若不在列表里（刚创建），补进去保证实时可见（旧语义保留）。
         if (!connectedChannel.isEmpty() && !next.contains(connectedChannel)
                 && (q.isEmpty() || connectedChannel.toLowerCase().contains(q))) {
-            next.add(0, connectedChannel);
+            next.addFirst(connectedChannel);
         }
         filtered = next;
         syncScrollbar();
@@ -223,7 +224,7 @@ public class WirelessConnectorScreen extends FitContainerScreen<WirelessConnecto
     }
 
     @Override
-    protected void renderBg(GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
+    protected void renderBg(@NotNull GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
         // 滚动条长按翻页驱动（方案 B）。
         if (this.scrollbar != null) {
             this.scrollbar.tick();

@@ -683,10 +683,10 @@ public final class PipeTransferHandler {
             if (this == o) {
                 return true;
             }
-            if (!(o instanceof ItemKey other)) {
+            if (!(o instanceof ItemKey(Item item1, Object patch1))) {
                 return false;
             }
-            return item == other.item && java.util.Objects.equals(patch, other.patch);
+            return item == item1 && java.util.Objects.equals(patch, patch1);
         }
 
         @Override
@@ -800,9 +800,8 @@ public final class PipeTransferHandler {
             return;
         }
         net.idleFailCount[ci]++;
-        boolean trigger = (net.idleLevel[ci] == 0)
-                 ? (net.idleFailCount[ci] >= IDLE_THRESHOLD)   // 首次：连续 3 次
-                 : true;                                       // 已在退避：失败即升档
+        // 首次：连续 3 次
+        boolean trigger = net.idleLevel[ci] != 0 || (net.idleFailCount[ci] >= IDLE_THRESHOLD);                                       // 已在退避：失败即升档
         if (trigger) {
             net.idleLevel[ci] = Math.min(net.idleLevel[ci] + 1, IDLE_MAX_BACKOFF);
             net.idleRetryPass[ci] = net.passCounter + net.idleLevel[ci];

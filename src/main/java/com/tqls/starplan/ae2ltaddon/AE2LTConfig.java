@@ -13,12 +13,12 @@ public final class AE2LTConfig {
     /** 独立 SPEC（本类静态初始化即构建）。 */
     public static final ModConfigSpec SPEC;
 
-    public static ModConfigSpec.DoubleValue SEO_CHANNEL_MULT_T1;
-    public static ModConfigSpec.DoubleValue SEO_CHANNEL_MULT_T2;
-    public static ModConfigSpec.DoubleValue SEO_CHANNEL_MULT_T3;
-    public static ModConfigSpec.DoubleValue SEO_AE_MULT_T1;
-    public static ModConfigSpec.DoubleValue SEO_AE_MULT_T2;
-    public static ModConfigSpec.DoubleValue SEO_AE_MULT_T3;
+    public static final ModConfigSpec.DoubleValue SEO_CHANNEL_MULT_T1;
+    public static final ModConfigSpec.DoubleValue SEO_CHANNEL_MULT_T2;
+    public static final ModConfigSpec.DoubleValue SEO_CHANNEL_MULT_T3;
+    public static final ModConfigSpec.DoubleValue SEO_AE_MULT_T1;
+    public static final ModConfigSpec.DoubleValue SEO_AE_MULT_T2;
+    public static final ModConfigSpec.DoubleValue SEO_AE_MULT_T3;
 
     static {
         SEO_CHANNEL_MULT_T1 = BUILDER

@@ -7,7 +7,6 @@ import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.IChemicalHandler;
 import net.minecraft.world.level.Level;
 
-import java.util.Iterator;
 import java.util.List;
 
 public final class WirelessGasSupport {
@@ -31,7 +30,7 @@ public final class WirelessGasSupport {
                 break;
             }
             WirelessManagerTileEntity.FaceRef src = (WirelessManagerTileEntity.FaceRef) extracts.get(si);
-            Object srcObj = CapabilityCache.chemical(level, src.pos, src.side);
+            Object srcObj = CapabilityCache.chemical(level, src.pos(), src.side());
             if (!(srcObj instanceof IChemicalHandler srcHandler)) {
                 if (si == cfg.chemResumeSrcIdx) {
                     cfg.chemResumeSrcIdx = si + 1;
@@ -39,14 +38,14 @@ public final class WirelessGasSupport {
                 }
                 continue;
             }
-            int[] order = pass.order(n, src.pos, cfg.transferMode);
+            int[] order = pass.order(n, src.pos(), cfg.transferMode);
             // P0-1 熔断：该源挂账超阈值 → 本轮只补投不抽取。
-            if (WirelessLedger.chemicalOverLimit(level.dimension(), src.pos)) {
-                WirelessLedger.retryChemicals(level, level.dimension(), src.pos);
+            if (WirelessLedger.chemicalOverLimit(level.dimension(), src.pos())) {
+                WirelessLedger.retryChemicals(level, level.dimension(), src.pos());
                 continue;
             }
             // B5：探测前先补投本源历史挂账（对齐管道前移）。
-            WirelessLedger.retryChemicals(level, level.dimension(), src.pos);
+            WirelessLedger.retryChemicals(level, level.dimension(), src.pos());
             int chemTankCount = srcHandler.getChemicalTanks();
             // B1：断点续跑——若游标正指向本源，从记录的罐起环形跑。
             int startTank = (si == cfg.chemResumeSrcIdx && chemTankCount > 0) ? Math.floorMod(cfg.chemResumeTank, chemTankCount) : 0;
@@ -148,10 +147,10 @@ public final class WirelessGasSupport {
                     long returned = moving.getAmount() - back.getAmount();
                     if (returned > 0L) {
                         ModLog.LOGGER.debug("[GL wireless] chemical return-to-source at {} tank {}: {} of {}",
-                                src.pos.toShortString(), tank, returned, stack.getChemical());
+                                src.pos().toShortString(), tank, returned, stack.getChemical());
                     }
                     if (!back.isEmpty()) {
-                        WirelessLedger.parkChemical(level.dimension(), src.pos, back);
+                        WirelessLedger.parkChemical(level.dimension(), src.pos(), back);
                     }
                 }
             }

@@ -1,9 +1,7 @@
 package com.tqls.starplan.generallogistics.blockentity;
 
-import com.tqls.starplan.generallogistics.logic.CapabilityCache;
-import com.tqls.starplan.generallogistics.logic.PipeFilter;
-import com.tqls.starplan.generallogistics.logic.RouterNetwork;
-import com.tqls.starplan.generallogistics.logic.RouterWirelessStorage;
+import com.tqls.starplan.generallogistics.logic.*;
+import com.tqls.starplan.generallogistics.utils.ModLog;
 import lombok.Getter;
 import mekanism.api.Action;
 import mekanism.api.chemical.ChemicalStack;
@@ -15,6 +13,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -811,13 +810,13 @@ public class RouterTileEntity extends BlockEntity {
         @Override
         public int getSlots() { refreshIfNeeded(); return bridgedMachines(RouterNetwork.CAP_ITEM).size(); }
         @Override
-        public net.minecraft.world.item.@NotNull ItemStack getStackInSlot(int slot) {
+        public @NotNull ItemStack getStackInSlot(int slot) {
             // P-1 后续（用户实测"管道无法从路由器抽取"）：提取侧聚合实装——
             // slot 语义 = 第 slot 台 item 机器（一台机器一个聚合槽），返回其第一个非空槽的只读视图。
             refreshIfNeeded();
             List<RouterNetwork.Machine> list = orderedMachines(RouterNetwork.CAP_ITEM, false);
             if (slot < 0 || slot >= list.size()) {
-                return net.minecraft.world.item.ItemStack.EMPTY;
+                return ItemStack.EMPTY;
             }
             RouterNetwork.Machine target = list.get(slot);
             // 空转休眠（2026-11-15）：休眠中的机器直接返回空，跳过 18 槽扫描。
@@ -826,21 +825,21 @@ public class RouterTileEntity extends BlockEntity {
             // 导致机器过早进入休眠。计数只由 extractItem（低频、真实抽取）更新。
             long idleTickNow = level != null ? level.getGameTime() : 0L;
             if (isExtractSleeping(target, idleTickNow)) {
-                return net.minecraft.world.item.ItemStack.EMPTY;
+                return ItemStack.EMPTY;
             }
             Level w = machineLevel(target);
             if (w == null) {
-                return net.minecraft.world.item.ItemStack.EMPTY;
+                return ItemStack.EMPTY;
             }
             IItemHandler h = CapabilityCache.item(w, list.get(slot).pos, list.get(slot).side.getOpposite());
             if (h == null) {
-                return net.minecraft.world.item.ItemStack.EMPTY;
+                return ItemStack.EMPTY;
             }
             // 性能：getSlots() 在Mek 侧每次调用都 new ArrayList + addAll（jstack 实测 32/60 采样落点），
             // 循环条件里反复调用会把分配量放大分N 倍——循环外取一次（tick 内槽数稳定）。
             int slots = h.getSlots();
             for (int s = 0; s < slots; s++) {
-                net.minecraft.world.item.ItemStack st = h.getStackInSlot(s);
+                ItemStack st = h.getStackInSlot(s);
                 // P1-3：必须同时判输出过滤——有货但被 outputFilters[0] 拒绝时 extractItem 永远返 EMPTY，
                 // 若此处仍重置空转计数，该机器永远进不了休眠（退化为每 pass 全槽遍历 18 次跨 mod 调用）。
                 if (!st.isEmpty() && outputFilters[0].matchesItem(st)) {
@@ -854,10 +853,10 @@ public class RouterTileEntity extends BlockEntity {
             // 所以 extractItem 里的 updateExtractIdle 永远收不到「空」的信号（死结）。
             // 频率合适：管道每 pass 对每 slot 调一次 getStackInSlot，不是每 tick。
             updateExtractIdle(target, false, idleTickNow);
-            return net.minecraft.world.item.ItemStack.EMPTY;
+            return ItemStack.EMPTY;
         }
         @Override
-        public net.minecraft.world.item.@NotNull ItemStack insertItem(int slot, net.minecraft.world.item.ItemStack stack, boolean simulate) {
+        public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
             // 聚合写入口收敛（2026-11-28，MSPT 修复）：本方法【忽略 slot、每次对全部下游机器做
             // 完整探测+分配】，而 getSlots() 返回的是「下游机器数」（如 257）。任何遵循
             // IItemHandler 标准「逐槽遍历」的第三方都会把同一次全下游探测重复执行 getSlots() 遍：
@@ -877,10 +876,8 @@ public class RouterTileEntity extends BlockEntity {
             if (list.isEmpty()) return stack;
             // [临时诊断] 确认目标机器数量与当前模式——排查「A 改造为何未生效」。
             // 待定位后移除。
-            if (simulate && !stack.isEmpty()
-                    && com.tqls.starplan.generallogistics.logic.PipeTransferHandler.diagLogOn
-                    && com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.isDebugEnabled()) {
-                com.tqls.starplan.generallogistics.utils.ModLog.LOGGER.debug(
+            if (simulate && !stack.isEmpty() && PipeTransferHandler.diagLogOn && ModLog.LOGGER.isDebugEnabled()) {
+                ModLog.LOGGER.debug(
                         "[GL diag] insertItem sim mode={} machines={} amount={} pos={}",
                         inputTransferMode, list.size(), stack.getCount(), RouterTileEntity.this.getBlockPos().toShortString());
             }
@@ -1197,7 +1194,7 @@ public class RouterTileEntity extends BlockEntity {
                 }
                 for (int idx : insertSlots) {
                     if (offer.isEmpty()) break;
-                     if (idx == last) continue;   // 已试过
+                    if (idx == last) continue;   // 已试过
                     int before = offer.getCount();
                     offer = h.insertItem(idx, offer, simulate);
                     if (offer.getCount() < before && goodSlot < 0) {
@@ -1406,15 +1403,10 @@ public class RouterTileEntity extends BlockEntity {
             extractIdleStates.remove(m);           // 抽到 → 完全重置
             return;
         }
-        ExtractIdleState st = extractIdleStates.get(m);
-        if (st == null) {
-            st = new ExtractIdleState();
-            extractIdleStates.put(m, st);
-        }
+        ExtractIdleState st = extractIdleStates.computeIfAbsent(m, k -> new ExtractIdleState());
         st.count++;
-        boolean trigger = (st.level == 0)
-                ? (st.count >= EXTRACT_IDLE_THRESHOLD)   // 首次：连续 3 次
-                : true;                                  // 已在退避：失败即升档
+        // 首次：连续 3 次
+        boolean trigger = st.level != 0 || (st.count >= EXTRACT_IDLE_THRESHOLD);                                  // 已在退避：失败即升档
         if (trigger) {
             st.level = Math.min(st.level + 1, EXTRACT_IDLE_MAX_LEVEL);
             // 4, 8, 12, ..., 100 tick

@@ -6,6 +6,7 @@ import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -66,7 +67,7 @@ public final class GLInfoRows implements Renderable {
     }
 
     public void setScroll(int s) {
-        this.scroll = Math.max(0, Math.min(maxScroll(), s));
+        this.scroll = Math.clamp(s, 0, maxScroll());
     }
 
     /** 设置行底贴图（通用贴图行底素材，2026-12-04）：给出贴图真实尺寸与源矩形。 */
@@ -109,9 +110,9 @@ public final class GLInfoRows implements Renderable {
     }
 
     @Override
-    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+    public void render(@NotNull GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         var font = Minecraft.getInstance().font;
-        int shown = Math.min(this.visibleRows, Math.max(0, this.rows.size() - this.scroll));
+        int shown = Math.clamp(this.rows.size() - this.scroll, 0, this.visibleRows);
         for (int i = 0; i < shown; i++) {
             Row row = this.rows.get(this.scroll + i);
             int ry = this.y + i * this.rowHeight;

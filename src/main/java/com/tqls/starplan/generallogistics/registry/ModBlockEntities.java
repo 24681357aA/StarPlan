@@ -1,6 +1,5 @@
 package com.tqls.starplan.generallogistics.registry;
 
-import com.tqls.starplan.StarPlan;
 import com.tqls.starplan.generallogistics.blockentity.FluidPipeTileEntity;
 import com.tqls.starplan.generallogistics.blockentity.GasPipeTileEntity;
 import com.tqls.starplan.generallogistics.blockentity.ItemPipeTileEntity;
@@ -9,11 +8,8 @@ import com.tqls.starplan.generallogistics.blockentity.RouterTileEntity;
 import com.tqls.starplan.generallogistics.blockentity.UniversalPipeTileEntity;
 import com.tqls.starplan.generallogistics.blockentity.WirelessConnectorTileEntity;
 import com.tqls.starplan.generallogistics.blockentity.WirelessManagerTileEntity;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.entity.BlockEntityType;
-import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
-import net.neoforged.neoforge.registries.DeferredRegister;
 
 import static com.tqls.starplan.register.SPBlockEntities.BLOCK_ENTITY_TYPES;
 

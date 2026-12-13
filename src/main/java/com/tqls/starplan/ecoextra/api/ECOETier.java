@@ -2,11 +2,7 @@ package com.tqls.starplan.ecoextra.api;
 
 import cn.dancingsnow.neoecoae.NeoECOAE;
 import cn.dancingsnow.neoecoae.api.IECOTier;
-import cn.dancingsnow.neoecoae.config.NEConfig;
-import cn.dancingsnow.neoecoae.gui.theme.NETextures;
-import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.tqls.starplan.StarPlan;
-import com.tqls.starplan.ecoextra.gui.theme.NEETextures;
 import lombok.Generated;
 import lombok.Getter;
 import net.minecraft.resources.ResourceLocation;

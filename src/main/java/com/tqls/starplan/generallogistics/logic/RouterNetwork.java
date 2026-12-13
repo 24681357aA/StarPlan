@@ -23,7 +23,6 @@ import net.neoforged.neoforge.items.IItemHandler;
 import javax.annotation.Nullable;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
 
 public final class RouterNetwork {
     public static final int MAX_GROUP_SIZE = 1024;

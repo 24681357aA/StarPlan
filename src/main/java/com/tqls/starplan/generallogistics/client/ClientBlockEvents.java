@@ -16,8 +16,6 @@ import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-import java.util.List;
-
 public class ClientBlockEvents {
     private ClientBlockEvents() {
     }

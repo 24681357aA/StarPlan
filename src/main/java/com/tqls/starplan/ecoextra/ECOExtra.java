@@ -25,7 +25,7 @@ import java.util.List;
 public class ECOExtra {
     public static final String ModuleID = "ecoextra";
     private static final IntegrationManager integrationManager = new IntegrationManager();
-    public static IEventBus MOD_BUS = StarPlan.MOD_BUS;
+    public static final IEventBus MOD_BUS = StarPlan.MOD_BUS;
     public static final NERegistrate REGISTRATE = NERegister.REGISTRATE;
 
     public ECOExtra(IEventBus modEventBus, ModContainer modContainer) {

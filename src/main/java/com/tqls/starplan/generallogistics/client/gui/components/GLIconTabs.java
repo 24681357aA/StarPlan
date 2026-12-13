@@ -1,12 +1,12 @@
 package com.tqls.starplan.generallogistics.client.gui.components;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 
@@ -121,7 +121,7 @@ public final class GLIconTabs implements Renderable {
     }
 
     @Override
-    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+    public void render(@NotNull GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         // 新样式：从主背景贴图取「页签底 + 图标」两段 blit（2026-12-03）。
         if (this.style != null) {
             renderStyled(gg, mouseX, mouseY);

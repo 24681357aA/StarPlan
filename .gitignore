@@ -48,3 +48,4 @@ javac-scratch/
 docs/
 .dsh/
 /memory-consolidate-report.json
+.noteboard/

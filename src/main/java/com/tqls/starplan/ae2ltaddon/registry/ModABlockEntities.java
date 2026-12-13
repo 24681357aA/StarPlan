@@ -3,10 +3,8 @@ package com.tqls.starplan.ae2ltaddon.registry;
 import com.tqls.starplan.ae2ltaddon.blockentity.SEOCBlockEntity.T1SEOControllerBlockEntity;
 import com.tqls.starplan.ae2ltaddon.blockentity.SEOCBlockEntity.T2SEOControllerBlockEntity;
 import com.tqls.starplan.ae2ltaddon.blockentity.SEOCBlockEntity.T3SEOControllerBlockEntity;
-import com.tqls.starplan.register.SPBlockEntities;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.neoforge.registries.DeferredHolder;
-import net.neoforged.neoforge.registries.DeferredRegister;
 
 import static com.tqls.starplan.register.SPBlockEntities.BLOCK_ENTITY_TYPES;
 
@@ -17,7 +15,7 @@ public class ModABlockEntities {
                     "special_overloaded_controller_t1",
                     () -> BlockEntityType.Builder.of(
                             T1SEOControllerBlockEntity::new,
-                            ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T1.get()).build(null));
+                            ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T1.get()).build());
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<T2SEOControllerBlockEntity>>
             SPECIAL_OVERLOADED_CONTROLLER_T2 = BLOCK_ENTITY_TYPES.register(

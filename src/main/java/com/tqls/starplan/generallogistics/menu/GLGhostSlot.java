@@ -5,6 +5,7 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.function.IntFunction;
 import java.util.function.IntSupplier;
@@ -74,7 +75,7 @@ public class GLGhostSlot extends Slot {
      * {@code GLGhostRenderer} 自绘层负责，原版槽位画不了）。
      */
     @Override
-    public ItemStack getItem() {
+    public @NotNull ItemStack getItem() {
         Object ghost = this.ghostAt.apply(realIndex());
         return ghost instanceof ItemStack stack ? stack : ItemStack.EMPTY;
     }
@@ -87,12 +88,12 @@ public class GLGhostSlot extends Slot {
     // ---- 原版写路径全封死（AE2 ClientReadOnlySlot 同款）----
 
     @Override
-    public boolean mayPlace(ItemStack stack) {
+    public boolean mayPlace(@NotNull ItemStack stack) {
         return false;
     }
 
     @Override
-    public void set(ItemStack stack) {
+    public void set(@NotNull ItemStack stack) {
         // 空实现：真相源只经 setGhostItem 写入。
     }
 
@@ -102,12 +103,12 @@ public class GLGhostSlot extends Slot {
     }
 
     @Override
-    public ItemStack remove(int amount) {
+    public @NotNull ItemStack remove(int amount) {
         return ItemStack.EMPTY;
     }
 
     @Override
-    public boolean mayPickup(Player player) {
+    public boolean mayPickup(@NotNull Player player) {
         return false;
     }
 

@@ -2,6 +2,8 @@ package com.tqls.starplan.generallogistics.menu;
 
 import com.tqls.starplan.generallogistics.blockentity.WirelessManagerTileEntity;
 import com.tqls.starplan.generallogistics.network.GuiPayloads;
+import lombok.Getter;
+import lombok.Setter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
@@ -67,8 +69,14 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
      */
     private boolean facesPageActive;
     /** 过滤槽滚动偏移（首行索引，0..ROWS-VISIBLE_ROWS）：纯客户端视图状态。 */
+    @Getter
     private int filterScroll;
-    /** 是否处于概览页（纯展示页：过滤槽失活不渲染）。 */
+    /** 是否处于概览页（纯展示页：过滤槽失活不渲染）。
+     * -- GETTER --
+     * 是否概览页（过滤槽失活）。
+     */
+    @Setter
+    @Getter
     private boolean overviewPage;
 
     public WirelessChannelMenu(int windowId, Inventory inv, FriendlyByteBuf buf) {
@@ -89,10 +97,10 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         // （{Channel, Filters.0/1/2, Mode, Faces}），缺 Filters.0 时保持旧默认值。
         // P0-1：先解析 type，读取侧按「当前介质下标」取过滤器——
         // 此前恒读 "0"，导致流体/气体页显示的是物品过滤器。
-        this.type = Math.max(0, Math.min(2, this.config.contains("Type") ? this.config.getInt("Type") : 0));
+        this.type = Math.clamp(this.config.contains("Type") ? this.config.getInt("Type") : 0, 0, 2);
         CompoundTag itemFilter = this.config.getCompound("Filters").getCompound(String.valueOf(this.type));
         if (!itemFilter.isEmpty()) {
-            this.filterMode = Math.max(0, Math.min(1, itemFilter.getInt("FilterMode")));
+            this.filterMode = Math.clamp(itemFilter.getInt("FilterMode"), 0, 1);
             this.blacklist = !itemFilter.contains("Blacklist") || itemFilter.getBoolean("Blacklist");
             this.ignoreNbt = !itemFilter.contains("IgnoreNbt") || itemFilter.getBoolean("IgnoreNbt");
             this.ignoreDurability = !itemFilter.contains("IgnoreDurability") || itemFilter.getBoolean("IgnoreDurability");
@@ -100,7 +108,7 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
             loadGhosts(itemFilter);
         }
         // （type 已在读取过滤器之前解析，见上方 P0-1）
-        this.transferMode = Math.max(0, Math.min(2, this.config.contains("Mode") ? this.config.getInt("Mode") : 0));
+        this.transferMode = Math.clamp(this.config.contains("Mode") ? this.config.getInt("Mode") : 0, 0, 2);
         
         // Filter slots（三期：16 格 8×2 @(8,16)，与 wireless_channel.png / Screen 常量三处同步）
         // 2026-11-28：这 16 格与「面列表」共用同一块区域（均从 y=16 起），切到面列表页时
@@ -214,16 +222,12 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
      */
     public boolean hasGhost(int index) {
         Object g = getGhost(index);
-        if (g == null) {
-            return false;
-        }
-        if (g instanceof net.minecraft.world.item.ItemStack stack) {
-            return !stack.isEmpty();
-        }
-        if (g instanceof net.neoforged.neoforge.fluids.FluidStack fluid) {
-            return !fluid.isEmpty();
-        }
-        return true;
+        return switch (g) {
+            case null -> false;
+            case ItemStack stack -> !stack.isEmpty();
+            case net.neoforged.neoforge.fluids.FluidStack fluid -> !fluid.isEmpty();
+            default -> true;
+        };
     }
 
     /**
@@ -276,7 +280,7 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
      */
     private void storeCurrentTo(CompoundTag cfg, int media) {
         CompoundTag filterTag = new CompoundTag();
-        filterTag.putInt("FilterMode", Math.max(0, Math.min(1, filterMode)));
+        filterTag.putInt("FilterMode", Math.clamp(filterMode, 0, 1));
         filterTag.putBoolean("Blacklist", blacklist);
         filterTag.putBoolean("IgnoreNbt", ignoreNbt);
         filterTag.putBoolean("IgnoreDurability", ignoreDurability);
@@ -329,24 +333,11 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         return Math.max(0, ROWS - VISIBLE_ROWS);
     }
 
-    public int getFilterScroll() {
-        return this.filterScroll;
-    }
-
     /** 设置滚动偏移（Slot 的 realIndex 每次取用读它，无需改 Slot 坐标）。 */
     public void setFilterScroll(int scroll) {
-        this.filterScroll = Math.max(0, Math.min(maxFilterScroll(), scroll));
+        this.filterScroll = Math.clamp(scroll, 0, maxFilterScroll());
     }
 
-    /** 是否概览页（过滤槽失活）。 */
-    public boolean isOverviewPage() {
-        return this.overviewPage;
-    }
-
-    public void setOverviewPage(boolean v) {
-        this.overviewPage = v;
-    }
-    
     // Setters
     /**
      * 切换介质页（0=物品 / 1=流体 / 2=化学）（2026-11-28 修复）。
@@ -357,7 +348,7 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
      * 「标签过滤不显示过滤了哪些标签」。</p>
      */
     public void setType(int t) {
-        int nt = Math.max(0, Math.min(2, t));
+        int nt = Math.clamp(t, 0, 2);
         if (nt == this.type) {
             return;
         }
@@ -367,7 +358,7 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         // 从 payload 里取出该介质的过滤器并重载 tags/ghosts/四开关。
         CompoundTag f = this.config.getCompound("Filters").getCompound(String.valueOf(nt));
         if (!f.isEmpty()) {
-            this.filterMode = Math.max(0, Math.min(1, f.getInt("FilterMode")));
+            this.filterMode = Math.clamp(f.getInt("FilterMode"), 0, 1);
             this.blacklist = !f.contains("Blacklist") || f.getBoolean("Blacklist");
             this.ignoreNbt = !f.contains("IgnoreNbt") || f.getBoolean("IgnoreNbt");
             this.ignoreDurability = !f.contains("IgnoreDurability") || f.getBoolean("IgnoreDurability");
@@ -401,9 +392,9 @@ public class WirelessChannelMenu extends AbstractContainerMenu implements com.tq
         // 服务端 applyChannelConfig 遍历 Filters.0/1/2 且键存在即 loadPartial，三页齐全即完整更新。
         storeCurrentTo(this.config, this.type);
         this.config.putInt("Channel", channel);
-        this.config.putInt("Mode", Math.max(0, Math.min(2, transferMode)));
+        this.config.putInt("Mode", Math.clamp(transferMode, 0, 2));
         // 遗留项 A8：介质焦点态随整包往返（服务端 applyChannelConfig 不消费 Type）。
-        this.config.putInt("Type", Math.max(0, Math.min(2, type)));
+        this.config.putInt("Type", Math.clamp(type, 0, 2));
         return this.config;
     }
 }

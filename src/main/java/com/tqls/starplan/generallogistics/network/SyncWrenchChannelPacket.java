@@ -37,7 +37,7 @@ public record SyncWrenchChannelPacket(BlockPos pos, int channel) implements Cust
                 ItemStack stack = player.getMainHandItem();
                 // 遗留项 A9：补「必须已绑定管理器」前置守卫（t3 修复提示落地）+ 频道钳位 1..64。
                 if (FactoryWrenchItem.isFactoryWrench(stack) && FactoryWrenchItem.isBound(stack)) {
-                    FactoryWrenchItem.setChannel(stack, Math.max(1, Math.min(64, msg.channel())));
+                    FactoryWrenchItem.setChannel(stack, Math.clamp(msg.channel(), 1, 64));
                 }
             }
         });

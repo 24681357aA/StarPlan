@@ -4,7 +4,6 @@ import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.moakiee.thunderbolt.core.channel.BorrowedCapacityCalculator;
-import com.moakiee.thunderbolt.core.channel.HighCapacityChannelSupport;
 import com.tqls.starplan.ae2ltaddon.blockentity.SEOControllerBlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;

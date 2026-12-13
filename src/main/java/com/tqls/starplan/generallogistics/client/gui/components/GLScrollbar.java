@@ -6,6 +6,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.NotNull;
 
 /**
  * GL 垂直滚动条（设计方案 v3 §4 组件库第 9 件，对齐 AE2 {@code appeng.client.gui.widgets.Scrollbar}）。
@@ -318,7 +319,7 @@ public final class GLScrollbar implements Renderable {
     // ── 绘制 ──────────────────────────────────────────────────
 
     @Override
-    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+    public void render(@NotNull GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         if (!this.visible) {
             return;
         }

@@ -14,22 +14,22 @@ public final class GLConfig {
     public static final ModConfigSpec SPEC;
 
     /** 对抽语义：true=旧玩法双向对抽（默认）；false=strict 单向（抽取面只出不进）。 */
-    public static ModConfigSpec.BooleanValue PIPE_BIDIRECTIONAL;
+    public static final ModConfigSpec.BooleanValue PIPE_BIDIRECTIONAL;
 
     /** 每 pass 最多处理的抽取源数量（round-robin 未跑完的源顺延下一 pass）。 */
-    public static ModConfigSpec.IntValue PIPE_PASS_SOURCES;
+    public static final ModConfigSpec.IntValue PIPE_PASS_SOURCES;
 
     /** 探针量上限（= 单 pass 最大搬运量；不是性能参数，是吞吐上限）。 */
-    public static ModConfigSpec.IntValue PIPE_PROBE_CAP;
+    public static final ModConfigSpec.IntValue PIPE_PROBE_CAP;
 
     /** pass 间隔（tick），吞吐与间隔成反比。 */
-    public static ModConfigSpec.IntValue PIPE_ACTIVE_INTERVAL;
+    public static final ModConfigSpec.IntValue PIPE_ACTIVE_INTERVAL;
 
     /** 角色分表分帧构建的单 tick 处理量上限基准 N。 */
-    public static ModConfigSpec.IntValue PIPE_ROLE_TABLE_BATCH_N;
+    public static final ModConfigSpec.IntValue PIPE_ROLE_TABLE_BATCH_N;
 
     /** 管道引擎诊断日志（[GL diag]）独立开关，需全局 debug 同时为 true 才输出。 */
-    public static ModConfigSpec.BooleanValue PIPE_DIAG_LOG;
+    public static final ModConfigSpec.BooleanValue PIPE_DIAG_LOG;
 
     static {
         PIPE_BIDIRECTIONAL = BUILDER

@@ -1,5 +1,6 @@
 package com.tqls.starplan.generallogistics.blocks;
 
+import com.tqls.starplan.generallogistics.events.BlockEvents;
 import com.tqls.starplan.generallogistics.registry.ModBlockEntities;
 import com.tqls.starplan.generallogistics.blockentity.WirelessConnectorTileEntity;
 import com.tqls.starplan.generallogistics.menu.WirelessConnectorMenu;
@@ -41,7 +42,7 @@ import java.util.List;
 public class WirelessConnectorBlock extends RouterBaseBlock {
     @Nullable
     @Override
-    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+    public BlockEntity newBlockEntity(@NotNull BlockPos pos, @NotNull BlockState state) {
         return new WirelessConnectorTileEntity(ModBlockEntities.WIRELESS_CONNECTOR_BE.get(), pos, state);
     }
 
@@ -123,7 +124,7 @@ public class WirelessConnectorBlock extends RouterBaseBlock {
     }
 
     @Override
-    public void onPlace(BlockState state, Level world, BlockPos pos, BlockState oldState, boolean isMoving) {
+    public void onPlace(@NotNull BlockState state, @NotNull Level world, @NotNull BlockPos pos, @NotNull BlockState oldState, boolean isMoving) {
         super.onPlace(state, world, pos, oldState, isMoving);
         if (!world.isClientSide && world instanceof ServerLevel serverLevel) {
             BlockEntity be = world.getBlockEntity(pos);
@@ -137,16 +138,16 @@ public class WirelessConnectorBlock extends RouterBaseBlock {
                 RouterWirelessStorage.get(serverLevel).setChannel(new RouterNetwork.DimPos(serverLevel, pos), ch);
             }
             // 步骤 3.4：频道注册变化 → 全服广播（1.20.1 平移），客户端列表保持新鲜
-            com.tqls.starplan.generallogistics.events.BlockEvents.broadcastWireless(serverLevel);
+            BlockEvents.broadcastWireless(serverLevel);
         }
     }
 
     @Override
-    public void onRemove(BlockState state, Level world, BlockPos pos, BlockState newState, boolean isMoving) {
+    public void onRemove(@NotNull BlockState state, @NotNull Level world, @NotNull BlockPos pos, @NotNull BlockState newState, boolean isMoving) {
         super.onRemove(state, world, pos, newState, isMoving);
         if (!state.is(newState.getBlock()) && !world.isClientSide && world instanceof ServerLevel serverLevel) {
             RouterWirelessStorage.get(serverLevel).remove(new RouterNetwork.DimPos(serverLevel, pos));
-            com.tqls.starplan.generallogistics.events.BlockEvents.broadcastWireless(serverLevel);
+            BlockEvents.broadcastWireless(serverLevel);
         }
     }
 }

@@ -111,14 +111,18 @@ public class PipeFilter {
         }
         if (ghosts != null) {
             for (Object ghost : ghosts) {
-                if (ghost == null) {
-                    continue;
-                }
-                if (ghost instanceof ItemStack g && g.isEmpty()) {
-                    continue;
-                }
-                if (ghost instanceof FluidStack f && f.isEmpty()) {
-                    continue;
+                switch (ghost) {
+                    case null -> {
+                        continue;
+                    }
+                    case ItemStack g when g.isEmpty() -> {
+                        continue;
+                    }
+                    case FluidStack f when f.isEmpty() -> {
+                        continue;
+                    }
+                    default -> {
+                    }
                 }
                 return true;
             }
@@ -243,7 +247,7 @@ public class PipeFilter {
         // M-1：只保留到最后一个非空槽 + 1（空 filter 存 0 条），避免每 filter 写 128 条空占位；
         // 读侧按 i < size 截断，天然向后兼容。
         while (ghostsTag.size() > lastNonEmpty + 1) {
-            ghostsTag.remove(ghostsTag.size() - 1);
+            ghostsTag.removeLast();
         }
         tag.put("Ghosts", ghostsTag);
         return tag;
@@ -332,16 +336,12 @@ public class PipeFilter {
 
     public static Object readGhost(CompoundTag in, HolderLookup.Provider lookupProvider) {
         String type = in.getString("T");
-        if ("i".equals(type)) {
-            return ItemStack.parseOptional(lookupProvider, in.getCompound("S"));
-        }
-        if ("f".equals(type)) {
-            return FluidStack.parseOptional(lookupProvider, in.getCompound("S"));
-        }
-        if ("c".equals(type)) {
-            return ChemicalStack.parseOptional(lookupProvider, in.getCompound("S"));
-        }
-        return null;
+        return switch (type) {
+            case "i" -> ItemStack.parseOptional(lookupProvider, in.getCompound("S"));
+            case "f" -> FluidStack.parseOptional(lookupProvider, in.getCompound("S"));
+            case "c" -> ChemicalStack.parseOptional(lookupProvider, in.getCompound("S"));
+            default -> null;
+        };
     }
 
     /**

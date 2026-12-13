@@ -144,11 +144,11 @@ public final class WrenchHighlightRenderer {
     private static void drawFaceLayerList(BufferSource buffers, Matrix4f matrix,
                                           Level level, List<?> faces, double fillOffset, float[] color) {
         for (Object obj : faces) {
-            if (!(obj instanceof WirelessManagerTileEntity.FaceRef face) || face.side == null) {
+            if (!(obj instanceof WirelessManagerTileEntity.FaceRef face) || face.side() == null) {
                 continue;
             }
-            if (!level.getBlockState(face.pos).isAir()) {
-                drawFaceLayer(buffers, matrix, face.pos, face.side, fillOffset, color, FACE_ALPHA, FRAME_ALPHA);
+            if (!level.getBlockState(face.pos()).isAir()) {
+                drawFaceLayer(buffers, matrix, face.pos(), face.side(), fillOffset, color, FACE_ALPHA, FRAME_ALPHA);
             }
         }
     }

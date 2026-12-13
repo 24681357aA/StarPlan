@@ -37,16 +37,9 @@ public final class ClientWirelessRegistry {
     private ClientWirelessRegistry() {
     }
 
-    private static final class Snapshot {
+    private record Snapshot(Map<String, Set<RouterNetwork.DimPos>> channelConnectors,
+                            Map<RouterNetwork.DimPos, String> connectorChannels) {
         static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of());
-        final Map<String, Set<RouterNetwork.DimPos>> channelConnectors;
-        final Map<RouterNetwork.DimPos, String> connectorChannels;
-
-        Snapshot(Map<String, Set<RouterNetwork.DimPos>> channelConnectors,
-                 Map<RouterNetwork.DimPos, String> connectorChannels) {
-            this.channelConnectors = channelConnectors;
-            this.connectorChannels = connectorChannels;
-        }
     }
 
     /** 全量替换（主线程，enqueueWork 内）。null/空 NBT = 清空。 */

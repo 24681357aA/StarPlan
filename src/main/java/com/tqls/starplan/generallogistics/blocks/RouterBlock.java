@@ -47,7 +47,7 @@ import java.util.List;
 public class RouterBlock extends RouterBaseBlock {
     @Nullable
     @Override
-    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+    public BlockEntity newBlockEntity(@NotNull BlockPos pos, @NotNull BlockState state) {
         // 步骤 3.2（X9 后半）：真实 BE type——null type 会让 BlockEntity 构造器
         // validateBlockState → getType() NPE（机理同 X1）。
         return new RouterTileEntity(ModBlockEntities.ROUTER_BE.get(), pos, state);

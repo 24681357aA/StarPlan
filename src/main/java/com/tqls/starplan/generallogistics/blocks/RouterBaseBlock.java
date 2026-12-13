@@ -137,8 +137,7 @@ public abstract class RouterBaseBlock extends Block implements SimpleWaterlogged
         }
         // 步骤 3.1：conns 位已删——连接边由 RouterNetwork BFS 实时判定，不再落方块属性。
         if (!world.isClientSide()) {
-            BlockState newState = state.setValue(getMachineProperty(facing), isMachineConnected(state, world, pos, facing));
-            return newState;
+            return state.setValue(getMachineProperty(facing), isMachineConnected(state, world, pos, facing));
         }
         return state;
     }

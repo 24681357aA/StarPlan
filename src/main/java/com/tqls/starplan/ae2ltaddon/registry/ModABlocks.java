@@ -4,12 +4,10 @@ import com.tqls.starplan.ae2ltaddon.block.SEOCBlock.T1SEOControllerBlock;
 import com.tqls.starplan.ae2ltaddon.block.SEOCBlock.T2SEOControllerBlock;
 import com.tqls.starplan.ae2ltaddon.block.SEOCBlock.T3SEOControllerBlock;
 import com.tqls.starplan.register.SPBlocks;
-import com.tqls.starplan.register.SPItems;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.neoforge.registries.DeferredBlock;
-import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.util.function.Supplier;
 

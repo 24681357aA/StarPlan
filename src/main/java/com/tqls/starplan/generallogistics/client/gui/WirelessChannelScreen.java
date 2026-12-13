@@ -21,6 +21,7 @@ import com.tqls.starplan.generallogistics.network.SwitchManagerChannelPacket;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -627,7 +628,7 @@ public class WirelessChannelScreen extends FitContainerScreen<WirelessChannelMen
     }
 
     @Override
-    protected void renderBg(GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
+    protected void renderBg(@NotNull GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
         // 滚动条长按翻页驱动（方案 B）：每帧检查是否需要重复翻页。
         if (this.facesScrollbar != null) {
             this.facesScrollbar.tick();
