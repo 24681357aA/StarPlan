@@ -522,7 +522,7 @@ public class RouterTileEntity extends BlockEntity {
 
         // ---- 流体源 ----
         int total = bridgedFluid.size();
-        int end = Math.min(roleBuildCursor[0] + limitFluidSrc, total);
+        int end = Math.min(roleBuildCursor[0] + limitFluidSrc,  total);
         for (int i = roleBuildCursor[0]; i < end; i++) {
             RouterNetwork.Machine.EnergyRole role = fluidRoleOf(bridgedFluid.get(i));
             if (role == RouterNetwork.Machine.EnergyRole.SOURCE_ONLY) {

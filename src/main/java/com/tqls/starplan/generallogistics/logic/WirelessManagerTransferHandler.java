@@ -533,9 +533,9 @@ public final class WirelessManagerTransferHandler {
         private Object[] itemHandlers;
         private Object[] fluidHandlers;
         private Object[] chemHandlers;
-        private final Map itemCapMap = new HashMap();
-        private final Map fluidCapMap = new HashMap();
-        private final Map chemCapMap = new HashMap();
+        private final Map<ItemKey, long[]> itemCapMap = new HashMap<>();
+        private final Map<FluidKey, long[]> fluidCapMap = new HashMap<>();
+        private final Map<Object, long[]> chemCapMap = new HashMap<>();
         private static final Object NO_HANDLER = new Object();
         // 诊断（对齐管道 [GL] item pass）：本 pass 物品搬运统计
         long dbgExtracted, dbgInserted, dbgReturned, dbgParked;
@@ -624,15 +624,15 @@ public final class WirelessManagerTransferHandler {
         }
 
         long[] itemCaps(ItemKey key) {
-            return (long[]) this.itemCapMap.computeIfAbsent(key, k -> new long[this.dests.size()]);
+            return this.itemCapMap.computeIfAbsent(key, k -> new long[this.dests.size()]);
         }
 
         long[] fluidCaps(FluidKey key) {
-            return (long[]) this.fluidCapMap.computeIfAbsent(key, k -> new long[this.dests.size()]);
+            return this.fluidCapMap.computeIfAbsent(key, k -> new long[this.dests.size()]);
         }
 
         long[] chemCaps(Object key) {
-            return (long[]) this.chemCapMap.computeIfAbsent(key, k -> new long[this.dests.size()]);
+            return this.chemCapMap.computeIfAbsent(key, k -> new long[this.dests.size()]);
         }
 
         void clearAccept(int n) {

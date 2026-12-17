@@ -15,7 +15,7 @@ public class ModABlockEntities {
                     "special_overloaded_controller_t1",
                     () -> BlockEntityType.Builder.of(
                             T1SEOControllerBlockEntity::new,
-                            ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T1.get()).build());
+                            ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T1.get()).build(null));
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<T2SEOControllerBlockEntity>>
             SPECIAL_OVERLOADED_CONTROLLER_T2 = BLOCK_ENTITY_TYPES.register(
