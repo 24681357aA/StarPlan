@@ -6,7 +6,9 @@ import com.tqls.starplan.ae2ltaddon.registry.ModABlocks;
 import com.tqls.starplan.ae2ltoverlimit.AE2LTOverlimit;
 import com.tqls.starplan.ae2ltoverlimit.registry.ModItems;
 import com.tqls.starplan.ecoextra.ECOExtra;
+import com.tqls.starplan.core.datagen.GlobalConfigLangProvider;
 import com.tqls.starplan.generallogistics.GLModule;
+import com.tqls.starplan.register.NERegister;
 import com.tqls.starplan.register.SPBlockEntities;
 import com.tqls.starplan.register.SPBlocks;
 import com.tqls.starplan.register.SPItems;
@@ -48,6 +50,11 @@ public class StarPlan {
     // FML 会识别某些参数类型（如 IEventBus 或 ModContainer）并自动传入。
     public StarPlan(IEventBus modEventBus, ModContainer modContainer) {
         MOD_BUS = modEventBus;
+
+        // 主体级（全局配置 / 配置屏总标题）英文翻译：走 LangSink 出口，同 GL/ae2ltaddon 的写法。
+        if (ModList.get().isLoaded("neoecoae")) {
+            NERegister.addLang(GlobalConfigLangProvider::accept);
+        }
 
         if (ModList.get().isLoaded("neoecoae")) {
             new ECOExtra(modEventBus, modContainer);

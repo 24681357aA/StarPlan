@@ -197,7 +197,7 @@ dependencies {
     //数据能源(Data Energistics)
     implementation "curse.maven:data-energistics-1565514:9449535"
     //AE2水晶科学(AE2 Crystal Science)
-    implementation "curse.maven:ae2-crystal-science-1435174:8498888"
+    implementation "curse.maven:applied-generators-1320369:10297142"
     //应用能源发电机(Applied Generators)
     implementation "curse.maven:applied-generators-1320369:8388947"
     //AE2超频(AE2 Overclocked)

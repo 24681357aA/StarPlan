@@ -63,7 +63,7 @@ public final class GLConfig {
         PIPE_DIAG_LOG = BUILDER
                 .translation("starplan.config.pipeDiagLog")
                 .comment("Verbose pipe-engine diagnostic logs ([GL diag] ...). Takes effect only when 'debug' is also true. Default true so enabling 'debug' alone turns diagnostics on.")
-                .define("debug.pipeDiagLog", true);
+                .define("performance.pipeDiagLog", true);
 
         SPEC = BUILDER.build();
     }

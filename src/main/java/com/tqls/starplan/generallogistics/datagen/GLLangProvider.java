@@ -176,14 +176,8 @@ public final class GLLangProvider {
         // 2026-11-23：配置界面（ConfigurationScreen）本地化——显示名 + tooltip
         // （NeoForge 取值规则：名称用 valueSpec 的 translation 键，说明优先 <键>.tooltip，
         //  缺失才回退 comment；这里与 zh_cn.json 保持同键）。
-        provider.add("starplan.configuration.title", "StarPlan Configuration");
-        provider.add("starplan.configuration.section.starplan.common.toml", "StarPlan Global Settings");
-        provider.add("starplan.configuration.section.starplan.common.toml.title", "StarPlan Global Settings");
         provider.add("starplan.configuration.section.starplan.gl.common.toml", "StarPlan General Logistics Settings");
         provider.add("starplan.configuration.section.starplan.gl.common.toml.title", "StarPlan General Logistics Settings");
-        provider.add("starplan.configuration.section.starplan.ae2ltaddon.common.toml", "StarPlan AE2LT Addon Settings");
-        provider.add("starplan.configuration.section.starplan.ae2ltaddon.common.toml.title", "StarPlan AE2LT Addon Settings");
-        provider.add("starplan.configuration.ae2ltaddon", "AE2LT Addon");
         provider.add("starplan.config.pipeBidirectional", "Bidirectional Extract Faces(beta)");
         provider.add("starplan.config.pipeBidirectional.tooltip", "Whether extract faces may push into other extract faces. ON = legacy bidirectional (tug-of-war allowed); OFF = strict one-way (extract faces only output).");
         provider.add("starplan.config.pipePassSources", "Extraction Sources per Pass");
@@ -211,7 +205,6 @@ public final class GLLangProvider {
         provider.add("gui.general_logistics.faces.scroll_pos", "%s-%s / %s");
         provider.add("starplan.configuration.basic", "Basic");
         provider.add("starplan.configuration.performance", "Performance");
-        provider.add("starplan.configuration.debug", "Debug");
         provider.add("config.jade.plugin_starplan.wireless_connector_tooltip", "Wireless Connector Tooltip");
         provider.add("config.jade.plugin_starplan.router_network_tooltip", "Router Network Tooltip");
     }
