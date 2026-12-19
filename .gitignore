@@ -45,7 +45,6 @@ trae/
 .agent-teams/
 .acl-recovery/
 javac-scratch/
-docs/
 .dsh/
 /memory-consolidate-report.json
 .noteboard/
