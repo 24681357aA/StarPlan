@@ -1,0 +1,17 @@
+{
+  "required": false,
+  "package": "com.tqls.starplan.ae2ltoverlimit.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "minVersion": "0.8",
+  "client": [],
+  "server": [],
+  "mixins": [
+    "OverlimitLightningDamageMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}

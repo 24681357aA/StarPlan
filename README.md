@@ -96,7 +96,7 @@
 | 通用物流（GL） | **常开**（无配置门控） |
 | ecoextra | 检测到 `neoecoae` |
 | ae2ltaddon | 检测到 `ae2lt` |
-| ae2lt_excessive | 当前版本未启用 |
+| ae2ltoverlimit | 检测到 `ae2lt` |
 
 启动日志会明确打印各模块加载结果：
 

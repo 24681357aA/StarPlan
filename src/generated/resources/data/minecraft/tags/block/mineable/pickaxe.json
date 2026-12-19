@@ -31,6 +31,23 @@
     "starplan:crafting_parallel_core_l13",
     "starplan:crafting_parallel_core_l18",
     "starplan:crafting_parallel_core_l24",
-    "starplan:crafting_parallel_core_l31"
+    "starplan:crafting_parallel_core_l31",
+    "starplan:item_pipe",
+    "starplan:fluid_pipe",
+    "starplan:gas_pipe",
+    "starplan:universal_pipe",
+    "starplan:router",
+    "starplan:energy_router",
+    "starplan:wireless_connector",
+    "starplan:wireless_manager",
+    "starplan:flawless_budding_overlimit_crystal",
+    "starplan:flawed_budding_overlimit_crystal",
+    "starplan:cracked_budding_overlimit_crystal",
+    "starplan:damaged_budding_overlimit_crystal",
+    "starplan:small_overlimit_crystal_bud",
+    "starplan:medium_overlimit_crystal_bud",
+    "starplan:large_overlimit_crystal_bud",
+    "starplan:overlimit_crystal_cluster",
+    "starplan:overlimit_crystal_block"
   ]
 }

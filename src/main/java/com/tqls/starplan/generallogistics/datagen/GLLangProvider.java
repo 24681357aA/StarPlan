@@ -140,7 +140,7 @@ public final class GLLangProvider {
         provider.add("item.starplan.ghost_wrench", "Ghost Wrench");
         provider.add("item.starplan.logistics_core", "Logistics Core");
         provider.add("item.starplan.wrench", "Configuration Wrench");
-        provider.add("itemGroup.starplan", "General Logistics");
+        provider.add("itemGroup.starplan", "Star Plan");
         provider.add("itemGroup.starplan.general_logistics", "General Logistics");
         provider.add("jade.starplan.channel", "Channel: %s");
         provider.add("jade.starplan.chem_title", "Chemical: %s");

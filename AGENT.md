@@ -27,7 +27,7 @@ Star Plan 是一个 **NeoForge 1.21.1 的一站式 AE2 生态增强模组**。�
 | General Logistics（GL） | `generallogistics/GLModule` | 物品/流体/气/能量管道、路由器、无线物流 | Mekanism（软） | **常开**（无配置门控） |
 | ecoextra | `ecoextra/ECOExtra` | NeoECO AE tier 扩展（L13~L31 多方块 + 附属集成） | NeoECO AE | `isLoaded("neoecoae")` |
 | ae2ltaddon | `ae2ltaddon/AE2LTAddon` | AE2LT 三档特殊过载 ME 控制器（频道增益源） | AE2LT + thunderbolt | `isLoaded("ae2lt")` |
-| ae2lt_excessive | `ae2lt_excessive/AE2LTEx` | AE2LT 超量级扩展 | AE2LT | **未启用**（主类注释） |
+| ae2ltoverlimit | `ae2ltoverlimit/AE2LTOverlimit` | AE2LT 超限科技 | AE2LT | `isLoaded("ae2lt")` |
 
 ---
 

@@ -1,0 +1,27 @@
+﻿{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "AB ",
+    "CD ",
+    "   "
+  ],
+  "key": {
+    "A": {
+      "tag": "c:gems/overlimit_crystal"
+    },
+    "B": {
+      "tag": "c:gems/overlimit_crystal"
+    },
+    "C": {
+      "tag": "c:gems/overlimit_crystal"
+    },
+    "D": {
+      "tag": "c:gems/overlimit_crystal"
+    }
+  },
+  "result": {
+    "count": 1,
+    "id": "starplan:overlimit_crystal_block"
+  }
+}

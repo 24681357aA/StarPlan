@@ -38,7 +38,7 @@ import org.slf4j.LoggerFactory;
  * GL 模块<b>始终启用</b>，不经配置开关控制（用户决定，GL 常开）。
  * 构造器无条件完成全部 registry 注册 + 挂全部副作用回调；唯一的运行时守卫是
  * {@link com.tqls.starplan.generallogistics.utils.MekanismUtils}（无 Mekanism 时气类自动禁用，纯 vanilla 安全）。
- * 与 ecoextra / ae2ltaddon / ae2lt_excessive 共享 mod 体，按需共存。
+ * 与 ecoextra / ae2ltaddon / ae2ltoverlimit 共享 mod 体，按需共存。
  */
 public class GLModule {
     public static final String MODULE_ID = "general_logistics";

@@ -275,5 +275,19 @@
   "starplan.config.seo.ae_mult_t2": "特殊过载控制器 T2：AE 充能倍率",
   "starplan.config.seo.ae_mult_t2.tooltip": "被动 AE 充能速率倍率（放大充速，不放大容量）。",
   "starplan.config.seo.ae_mult_t3": "特殊过载控制器 T3：AE 充能倍率",
-  "starplan.config.seo.ae_mult_t3.tooltip": "被动 AE 充能速率倍率（放大充速，不放大容量）。"
+  "starplan.config.seo.ae_mult_t3.tooltip": "被动 AE 充能速率倍率（放大充速，不放大容量）。",
+  "item.starplan.overlimit_crystal": "超限水晶",
+  "death.attack.overlimit_explosion": "%1$s 被超限水晶炸死了",
+  "death.attack.overlimit_explosion.player": "%1$s 被 %2$s 用超限水晶炸死了",
+  "itemGroup.starplan.ae2ltoverlimit": "AE2LT 超限科技",
+  "block.starplan.flawless_budding_overlimit_crystal": "无瑕的超限水晶母岩",
+  "block.starplan.flawed_budding_overlimit_crystal": "有瑕的超限水晶母岩",
+  "block.starplan.cracked_budding_overlimit_crystal": "开裂的超限水晶母岩",
+  "block.starplan.damaged_budding_overlimit_crystal": "损坏的超限水晶母岩",
+  "block.starplan.small_overlimit_crystal_bud": "小型超限水晶芽",
+  "block.starplan.medium_overlimit_crystal_bud": "中型超限水晶芽",
+  "block.starplan.large_overlimit_crystal_bud": "大型超限水晶芽",
+  "block.starplan.overlimit_crystal_cluster": "超限水晶簇",
+  "block.starplan.overlimit_crystal_block": "超限水晶块",
+  "item.starplan.overlimit_crystal_dust": "超限水晶粉"
 }

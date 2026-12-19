@@ -67,6 +67,18 @@ public class GLBlockTagsProvider extends BlockTagsProvider {
                 ModBlocks.WIRELESS_CONNECTOR.get(),
                 ModBlocks.WIRELESS_MANAGER.get()
         );
+        // 超限水晶母岩家族（ae2ltoverlimit）9 方块
+        pickaxe.add(
+                com.tqls.starplan.ae2ltoverlimit.registry.ModBlocks.FLAWLESS_BUDDING_OVERLIMIT_CRYSTAL.get(),
+                com.tqls.starplan.ae2ltoverlimit.registry.ModBlocks.FLAWED_BUDDING_OVERLIMIT_CRYSTAL.get(),
+                com.tqls.starplan.ae2ltoverlimit.registry.ModBlocks.CRACKED_BUDDING_OVERLIMIT_CRYSTAL.get(),
+                com.tqls.starplan.ae2ltoverlimit.registry.ModBlocks.DAMAGED_BUDDING_OVERLIMIT_CRYSTAL.get(),
+                com.tqls.starplan.ae2ltoverlimit.registry.ModBlocks.SMALL_OVERLIMIT_CRYSTAL_BUD.get(),
+                com.tqls.starplan.ae2ltoverlimit.registry.ModBlocks.MEDIUM_OVERLIMIT_CRYSTAL_BUD.get(),
+                com.tqls.starplan.ae2ltoverlimit.registry.ModBlocks.LARGE_OVERLIMIT_CRYSTAL_BUD.get(),
+                com.tqls.starplan.ae2ltoverlimit.registry.ModBlocks.OVERLIMIT_CRYSTAL_CLUSTER.get(),
+                com.tqls.starplan.ae2ltoverlimit.registry.ModBlocks.OVERLIMIT_CRYSTAL_BLOCK.get()
+        );
     }
 
     @Override
