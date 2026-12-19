@@ -7,6 +7,7 @@ public class LTALangProvider {
         provider.add("block.starplan.special_overloaded_controller_t1", "Special Overloaded ME Controller - T1");
         provider.add("block.starplan.special_overloaded_controller_t2", "Special Overloaded ME Controller - T2");
         provider.add("block.starplan.special_overloaded_controller_t3", "Special Overloaded ME Controller - T3");
+        provider.add("itemGroup.starplan.ae2ltaddon", "Special Overloaded Controllers");
         // ---- 配置项（ConfigurationScreen 显示名 + tooltip）----
         provider.add("starplan.config.seo.channel_mult_t1", "SEO Controller T1: Channel Multiplier");
         provider.add("starplan.config.seo.channel_mult_t1.tooltip", "Channel multiplier applied to regular overloaded controllers in the network.");

@@ -1,6 +1,8 @@
 package com.tqls.starplan.ae2ltoverlimit;
 
 import com.tqls.starplan.StarPlan;
+import com.tqls.starplan.ae2ltoverlimit.datagen.OverlimitLangProvider;
+import com.tqls.starplan.register.NERegister;
 import com.tqls.starplan.ae2ltaddon.registry.ModABlocks;
 import com.tqls.starplan.ae2ltoverlimit.registry.ModBlocks;
 import com.tqls.starplan.ae2ltoverlimit.registry.ModItems;
@@ -10,6 +12,7 @@ import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.registries.DeferredHolder;
 
 import static com.tqls.starplan.StarPlan.CREATIVE_MODE_TABS;
@@ -39,6 +42,11 @@ public class AE2LTOverlimit {
     public AE2LTOverlimit(IEventBus modEventBus, ModContainer modContainer) {
         ModItems.register();
         ModBlocks.register();
+        // 英文翻译：经 LangSink 出口写入 datagen 的 en_us.json（照 GL / ae2ltaddon 的写法）。
+        // NERegister.addLang 走 Registrate 的 LANG writer，需 neoecoae 存在。
+        if (ModList.get().isLoaded("neoecoae")) {
+            NERegister.addLang(OverlimitLangProvider::accept);
+        }
 
         StarPlan.moduleLoaded(ModuleID);
     }

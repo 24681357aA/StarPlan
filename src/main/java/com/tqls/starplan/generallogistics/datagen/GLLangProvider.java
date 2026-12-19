@@ -177,7 +177,13 @@ public final class GLLangProvider {
         // （NeoForge 取值规则：名称用 valueSpec 的 translation 键，说明优先 <键>.tooltip，
         //  缺失才回退 comment；这里与 zh_cn.json 保持同键）。
         provider.add("starplan.configuration.title", "StarPlan Configuration");
-        provider.add("starplan.configuration.section.starplan.common.toml.title", "StarPlan Common Configuration");
+        provider.add("starplan.configuration.section.starplan.common.toml", "StarPlan Global Settings");
+        provider.add("starplan.configuration.section.starplan.common.toml.title", "StarPlan Global Settings");
+        provider.add("starplan.configuration.section.starplan.gl.common.toml", "StarPlan General Logistics Settings");
+        provider.add("starplan.configuration.section.starplan.gl.common.toml.title", "StarPlan General Logistics Settings");
+        provider.add("starplan.configuration.section.starplan.ae2ltaddon.common.toml", "StarPlan AE2LT Addon Settings");
+        provider.add("starplan.configuration.section.starplan.ae2ltaddon.common.toml.title", "StarPlan AE2LT Addon Settings");
+        provider.add("starplan.configuration.ae2ltaddon", "AE2LT Addon");
         provider.add("starplan.config.pipeBidirectional", "Bidirectional Extract Faces(beta)");
         provider.add("starplan.config.pipeBidirectional.tooltip", "Whether extract faces may push into other extract faces. ON = legacy bidirectional (tug-of-war allowed); OFF = strict one-way (extract faces only output).");
         provider.add("starplan.config.pipePassSources", "Extraction Sources per Pass");
@@ -192,5 +198,21 @@ public final class GLLangProvider {
         provider.add("starplan.config.pipeRoleTableBatchN.tooltip", "Max machines processed per tick while building role tables. Larger = faster build but heavier per tick; smaller = smoother but slower. Non-professionals should NOT modify.");
         provider.add("starplan.config.debug", "Debug Mode");
         provider.add("starplan.config.debug.tooltip", "Forces the self-rendered energy bar (side-by-side with Mekanism's) and unlocks experimental transfer modes and diagnostic logs.");
+        // 2026-12-19：补 zh_cn 有而 en_us 缺的 GL 侧 15 个键（gui 10 / configuration 3 / jade 2）
+        provider.add("gui.general_logistics.setting.media", "Media");
+        provider.add("gui.general_logistics.connector.disconnect", "Disconnect");
+        provider.add("gui.general_logistics.badge.current", "Current");
+        provider.add("gui.general_logistics.channel_status_summary", "Channel %s · Extract %s · Output %s");
+        provider.add("gui.general_logistics.channel_prev", "Previous Channel");
+        provider.add("gui.general_logistics.channel_next", "Next Channel");
+        provider.add("gui.general_logistics.faces.collapsed", "Click to expand bound faces");
+        provider.add("gui.general_logistics.faces.expanded", "Click to collapse bound faces");
+        provider.add("gui.general_logistics.faces.more", "…%s more bound faces");
+        provider.add("gui.general_logistics.faces.scroll_pos", "%s-%s / %s");
+        provider.add("starplan.configuration.basic", "Basic");
+        provider.add("starplan.configuration.performance", "Performance");
+        provider.add("starplan.configuration.debug", "Debug");
+        provider.add("config.jade.plugin_starplan.wireless_connector_tooltip", "Wireless Connector Tooltip");
+        provider.add("config.jade.plugin_starplan.router_network_tooltip", "Router Network Tooltip");
     }
 }
