@@ -12,13 +12,22 @@ import com.tqls.starplan.ecoextra.api.ECOETier;
 import com.tterrag.registrate.providers.RegistrateRecipeProvider;
 import com.tterrag.registrate.util.entry.ItemEntry;
 import net.minecraft.data.recipes.*;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Rarity;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static com.tqls.starplan.ecoextra.ECOExtra.REGISTRATE;
 
 public class NEEItems {
+    /**
+     * 主动移出 AECO 创造页的物品（目前是 bulk 系列，见 {@link #bulkItemCell} 的
+     * {@code removeTab}）。总览页（{@code StarPlan.MAIN_TAB}）聚合 ecoextra 物品时
+     * 同样跳过它们，保证「总览页里 ecoextra 的部分」与「AECO 页」内容一致。
+     */
+    public static final Set<ResourceLocation> HIDDEN_FROM_TAB = new HashSet<>();
     public static final ItemEntry<MaterialItem> ECO_CELL_COMPONENT_1G, ECO_CELL_COMPONENT_4G, ECO_CELL_COMPONENT_16G, ECO_CELL_COMPONENT_64G;
     public static final ItemEntry<ECOStorageCellItem> ECO_ITEM_CELL_1G, ECO_ITEM_CELL_4G, ECO_ITEM_CELL_16G, ECO_ITEM_CELL_64G;
     public static final ItemEntry<ECOStorageCellItem> ECO_BULK_ITEM_CELL_1G, ECO_BULK_ITEM_CELL_4G, ECO_BULK_ITEM_CELL_16G, ECO_BULK_ITEM_CELL_64G;
@@ -36,7 +45,7 @@ public class NEEItems {
     private static ItemEntry<ECOStorageCellItem> bulkItemCell(String name, ECOETier tier, String size, ItemEntry<?> component) {
         long capacity = tier.getStorageTotalBytes();
         String level = tier.name().substring(1);
-        return REGISTRATE.item(name, p -> new ECOStorageCellItem(p.stacksTo(1).rarity(Rarity.EPIC),
+        ItemEntry<ECOStorageCellItem> entry = REGISTRATE.item(name, p -> new ECOStorageCellItem(p.stacksTo(1).rarity(Rarity.EPIC),
                         tier, AEKeyType.items(), NECellTypes.BULK_ITEM, capacity,
                         Math.toIntExact(Math.min(capacity, Integer.MAX_VALUE)), (double)capacity / 1048576.0F))
                 .recipe((ctx, prov) -> {
@@ -49,6 +58,9 @@ public class NEEItems {
                 .lang("ECO - LE" + level + " Storage Matrix (Bulk Item)")
                 .model(ItemModelUtil.cellModel("bulk_item", size))
                 .removeTab(NEECreativeTabs.AECO.getKey()).register();
+        // 记录「被移出 AECO 页」这一事实，供总览页聚合时保持一致
+        HIDDEN_FROM_TAB.add(entry.getId());
+        return entry;
     }
 
     public static void register() {
