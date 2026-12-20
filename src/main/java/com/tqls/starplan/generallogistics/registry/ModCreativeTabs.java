@@ -16,21 +16,24 @@ public final class ModCreativeTabs {
             CREATIVE_MODE_TABS.register("general_logistics", () -> CreativeModeTab.builder()
                     .title(Component.translatable("itemGroup.starplan.general_logistics"))
                     .icon(() -> new ItemStack(ModItems.WRENCH.get()))
-                    .displayItems((parameters, output) -> {
-                        output.accept(ModItems.ITEM_PIPE_ITEM.get());
-                        output.accept(ModItems.FLUID_PIPE_ITEM.get());
-                        output.accept(ModItems.GAS_PIPE_ITEM.get());
-                        output.accept(ModItems.UNIVERSAL_PIPE_ITEM.get());
-                        output.accept(ModItems.ROUTER_ITEM.get());
-                        output.accept(ModItems.ENERGY_ROUTER_ITEM.get());
-                        output.accept(ModItems.WIRELESS_CONNECTOR_ITEM.get());
-                        output.accept(ModItems.WIRELESS_MANAGER_ITEM.get());
-                        output.accept(ModItems.WRENCH.get());
-                        output.accept(ModItems.GHOST_WRENCH.get());
-                        output.accept(ModItems.FACTORY_WRENCH.get());
-                        output.accept(ModItems.LOGISTICS_CORE.get());
-                    })
+                    .displayItems((parameters, output) -> acceptItems(output))
                     .build());
+
+    /** GL 的全部创造物品清单；GL 自己的标签页与总览页（MAIN_TAB）共用这一份。 */
+    public static void acceptItems(CreativeModeTab.Output output) {
+        output.accept(ModItems.ITEM_PIPE_ITEM.get());
+        output.accept(ModItems.FLUID_PIPE_ITEM.get());
+        output.accept(ModItems.GAS_PIPE_ITEM.get());
+        output.accept(ModItems.UNIVERSAL_PIPE_ITEM.get());
+        output.accept(ModItems.ROUTER_ITEM.get());
+        output.accept(ModItems.ENERGY_ROUTER_ITEM.get());
+        output.accept(ModItems.WIRELESS_CONNECTOR_ITEM.get());
+        output.accept(ModItems.WIRELESS_MANAGER_ITEM.get());
+        output.accept(ModItems.WRENCH.get());
+        output.accept(ModItems.GHOST_WRENCH.get());
+        output.accept(ModItems.FACTORY_WRENCH.get());
+        output.accept(ModItems.LOGISTICS_CORE.get());
+    }
 
     /** 仅触发本类静态初始化（entry 已登记进 DeferredRegister）；绑定总线由 StarPlan 构造器统一负责。 */
     public static void init() {

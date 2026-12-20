@@ -24,20 +24,23 @@ public class AE2LTOverlimit {
             CREATIVE_MODE_TABS.register("ae2ltoverlimit", () -> CreativeModeTab.builder()
                     .title(Component.translatable("itemGroup.starplan.ae2ltoverlimit"))
                     .icon(() -> new ItemStack(ModItems.OVERLIMIT_CRYSTAL.get()))
-                    .displayItems((params, output) -> {
-                        output.accept(ModItems.OVERLIMIT_CRYSTAL.get());
-                        output.accept(ModItems.OVERLIMIT_CRYSTAL_DUST.get());
-                        output.accept(ModBlocks.FLAWLESS_BUDDING_OVERLIMIT_CRYSTAL.get());
-                        output.accept(ModBlocks.FLAWED_BUDDING_OVERLIMIT_CRYSTAL.get());
-                        output.accept(ModBlocks.CRACKED_BUDDING_OVERLIMIT_CRYSTAL.get());
-                        output.accept(ModBlocks.DAMAGED_BUDDING_OVERLIMIT_CRYSTAL.get());
-                        output.accept(ModBlocks.SMALL_OVERLIMIT_CRYSTAL_BUD.get());
-                        output.accept(ModBlocks.MEDIUM_OVERLIMIT_CRYSTAL_BUD.get());
-                        output.accept(ModBlocks.LARGE_OVERLIMIT_CRYSTAL_BUD.get());
-                        output.accept(ModBlocks.OVERLIMIT_CRYSTAL_CLUSTER.get());
-                        output.accept(ModBlocks.OVERLIMIT_CRYSTAL_BLOCK.get());
-                    })
+                    .displayItems((params, output) -> acceptItems(output))
                     .build());
+
+    /** ae2ltoverlimit 的全部创造物品清单；模块标签页与总览页（MAIN_TAB）共用这一份。 */
+    public static void acceptItems(CreativeModeTab.Output output) {
+        output.accept(ModItems.OVERLIMIT_CRYSTAL.get());
+        output.accept(ModItems.OVERLIMIT_CRYSTAL_DUST.get());
+        output.accept(ModBlocks.FLAWLESS_BUDDING_OVERLIMIT_CRYSTAL.get());
+        output.accept(ModBlocks.FLAWED_BUDDING_OVERLIMIT_CRYSTAL.get());
+        output.accept(ModBlocks.CRACKED_BUDDING_OVERLIMIT_CRYSTAL.get());
+        output.accept(ModBlocks.DAMAGED_BUDDING_OVERLIMIT_CRYSTAL.get());
+        output.accept(ModBlocks.SMALL_OVERLIMIT_CRYSTAL_BUD.get());
+        output.accept(ModBlocks.MEDIUM_OVERLIMIT_CRYSTAL_BUD.get());
+        output.accept(ModBlocks.LARGE_OVERLIMIT_CRYSTAL_BUD.get());
+        output.accept(ModBlocks.OVERLIMIT_CRYSTAL_CLUSTER.get());
+        output.accept(ModBlocks.OVERLIMIT_CRYSTAL_BLOCK.get());
+    }
 
     public AE2LTOverlimit(IEventBus modEventBus, ModContainer modContainer) {
         ModItems.register();
@@ -47,6 +50,8 @@ public class AE2LTOverlimit {
         if (ModList.get().isLoaded("neoecoae")) {
             NERegister.addLang(OverlimitLangProvider::accept);
         }
+        StarPlan.addMainTabItems(() -> new ItemStack(ModItems.OVERLIMIT_CRYSTAL.get()),
+                AE2LTOverlimit::acceptItems);
 
         StarPlan.moduleLoaded(ModuleID);
     }

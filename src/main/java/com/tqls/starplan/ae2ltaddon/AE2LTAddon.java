@@ -50,6 +50,8 @@ public class AE2LTAddon {
         if (ModList.get().isLoaded("neoecoae")) {
             NERegister.addLang(LTALangProvider::accept);
         }
+        StarPlan.addMainTabItems(() -> new ItemStack(ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T3.get()),
+                AE2LTAddon::acceptItems);
         modEventBus.addListener(this::registerCapabilities);
         modEventBus.addListener(this::commonSetup);
 
@@ -113,15 +115,18 @@ public class AE2LTAddon {
         AEBaseBlockEntity.registerBlockEntityItem(beType, block.asItem());
     }
 
+    /** ae2ltaddon 的全部创造物品清单；模块标签页与总览页（MAIN_TAB）共用这一份。 */
+    public static void acceptItems(CreativeModeTab.Output output) {
+        output.accept(ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T1.get());
+        output.accept(ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T2.get());
+        output.accept(ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T3.get());
+    }
+
     static {
         AE2LTA_TAB = CREATIVE_MODE_TABS.register("ae2ltaddon", () -> CreativeModeTab.builder()
                 .title(Component.translatable("itemGroup.starplan.ae2ltaddon"))
                 .icon(() -> new ItemStack(ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T3.get()))
-                .displayItems((params, output) -> {
-                    output.accept(ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T1.get());
-                    output.accept(ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T2.get());
-                    output.accept(ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T3.get());
-                })
+                .displayItems((params, output) -> acceptItems(output))
                 .build());
     }
 }

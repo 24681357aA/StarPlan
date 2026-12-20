@@ -2,9 +2,7 @@ package com.tqls.starplan;
 
 import com.mojang.logging.LogUtils;
 import com.tqls.starplan.ae2ltaddon.AE2LTAddon;
-import com.tqls.starplan.ae2ltaddon.registry.ModABlocks;
 import com.tqls.starplan.ae2ltoverlimit.AE2LTOverlimit;
-import com.tqls.starplan.ae2ltoverlimit.registry.ModItems;
 import com.tqls.starplan.ecoextra.ECOExtra;
 import com.tqls.starplan.core.datagen.GlobalConfigLangProvider;
 import com.tqls.starplan.generallogistics.GLModule;
@@ -13,6 +11,10 @@ import com.tqls.starplan.register.SPBlockEntities;
 import com.tqls.starplan.register.SPBlocks;
 import com.tqls.starplan.register.SPItems;
 import com.tqls.starplan.register.SPModMenuTypes;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -46,6 +48,20 @@ public class StarPlan {
             DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MODID);
 
     public static final DeferredHolder <CreativeModeTab, CreativeModeTab> MAIN_TAB;
+
+    /** 总览页（MAIN_TAB）的一个模块贡献：图标 + 该模块的全部创造物品。 */
+    public record MainTabContributor(Supplier<ItemStack> icon, Consumer<CreativeModeTab.Output> items) {}
+
+    /** 总览页的贡献者清单：由各模块在构造器里通过 {@link #addMainTabItems} 登记。 */
+    private static final List<MainTabContributor> MAIN_TAB_CONTRIBUTORS = new ArrayList<>();
+
+    /**
+     * 向总览页（MAIN_TAB）登记一个模块的贡献。各模块在自己的构造器里调用
+     * （早于创造菜单构建，时序安全）；图标只取第一个贡献者的。
+     */
+    public static void addMainTabItems(Supplier<ItemStack> icon, Consumer<CreativeModeTab.Output> items) {
+        MAIN_TAB_CONTRIBUTORS.add(new MainTabContributor(icon, items));
+    }
 
     // FML 会识别某些参数类型（如 IEventBus 或 ModContainer）并自动传入。
     public StarPlan(IEventBus modEventBus, ModContainer modContainer) {
@@ -124,28 +140,8 @@ public class StarPlan {
     static {
         MAIN_TAB = CREATIVE_MODE_TABS.register("starplan", () -> CreativeModeTab.builder()
                 .title(Component.translatable("itemGroup.starplan"))
-                .icon(() -> new ItemStack(ModItems.OVERLIMIT_CRYSTAL.get()))
-                .displayItems((params, output) -> {
-                    if (ModList.get().isLoaded("ae2lt")){
-                        output.accept(ModItems.OVERLIMIT_CRYSTAL.get());
-
-                        output.accept(ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T1.get());
-                        output.accept(ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T2.get());
-                        output.accept(ModABlocks.SPECIAL_OVERLOADED_CONTROLLER_T3.get());
-                    }
-                    output.accept(com.tqls.starplan.generallogistics.registry.ModItems.ITEM_PIPE_ITEM.get());
-                    output.accept(com.tqls.starplan.generallogistics.registry.ModItems.FLUID_PIPE_ITEM.get());
-                    output.accept(com.tqls.starplan.generallogistics.registry.ModItems.GAS_PIPE_ITEM.get());
-                    output.accept(com.tqls.starplan.generallogistics.registry.ModItems.UNIVERSAL_PIPE_ITEM.get());
-                    output.accept(com.tqls.starplan.generallogistics.registry.ModItems.ROUTER_ITEM.get());
-                    output.accept(com.tqls.starplan.generallogistics.registry.ModItems.ENERGY_ROUTER_ITEM.get());
-                    output.accept(com.tqls.starplan.generallogistics.registry.ModItems.WIRELESS_CONNECTOR_ITEM.get());
-                    output.accept(com.tqls.starplan.generallogistics.registry.ModItems.WIRELESS_MANAGER_ITEM.get());
-                    output.accept(com.tqls.starplan.generallogistics.registry.ModItems.WRENCH.get());
-                    output.accept(com.tqls.starplan.generallogistics.registry.ModItems.GHOST_WRENCH.get());
-                    output.accept(com.tqls.starplan.generallogistics.registry.ModItems.FACTORY_WRENCH.get());
-                    output.accept(com.tqls.starplan.generallogistics.registry.ModItems.LOGISTICS_CORE.get());
-                        })
-                        .build());
+                .icon(() -> MAIN_TAB_CONTRIBUTORS.isEmpty() ? ItemStack.EMPTY : MAIN_TAB_CONTRIBUTORS.get(0).icon().get())
+                .displayItems((params, output) -> MAIN_TAB_CONTRIBUTORS.forEach(c -> c.items().accept(output)))
+                .build());
     }
 }

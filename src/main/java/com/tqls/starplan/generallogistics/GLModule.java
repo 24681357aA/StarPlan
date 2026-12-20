@@ -15,6 +15,7 @@ import com.tqls.starplan.generallogistics.registry.ModItems;
 import com.tqls.starplan.generallogistics.registry.ModMenuTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
@@ -52,6 +53,9 @@ public class GLModule {
         ModBlockEntities.init();
         ModMenuTypes.init();
         ModCreativeTabs.init();
+        // 总览页（MAIN_TAB）贡献：图标取 GL 自己的，物品清单与 GL 标签页共用同一份
+        StarPlan.addMainTabItems(() -> new ItemStack(ModItems.WRENCH.get()),
+                ModCreativeTabs::acceptItems);
         GLDataGen.init(modEventBus);
 
         // 纯 setup（不做 registry 注册）
