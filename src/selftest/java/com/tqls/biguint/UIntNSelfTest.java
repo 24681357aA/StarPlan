@@ -40,6 +40,11 @@ public final class UIntNSelfTest {
                 fail(w, "uncaught", "", "no exception", t.getClass().getName() + ": " + t.getMessage());
             }
         }
+        try {
+            testShells();
+        } catch (Throwable t) {
+            fail(UIntWidth.U128, "shell-uncaught", "", "no exception", t.getClass().getName() + ": " + t.getMessage());
+        }
         System.out.println("ALL PASS: " + checks + " checks / " + UIntWidth.values().length
                 + " widths / " + VALUE_COUNT + " oracle values per width");
         StringBuilder sb = new StringBuilder();
@@ -63,6 +68,113 @@ public final class UIntNSelfTest {
         testFormat(w);
         testExceptions(w);
         testOracle(w);
+    }
+
+    // ------------------------------------------------------------------ 组合薄壳（UInt128…UInt512）
+
+    /**
+     * 7 个组合薄壳的验证：类型钉死、同档运算、饱和语义、跨档收回（from 绝不静默丢数）。
+     *
+     * <p>薄壳的价值是<b>编译期</b>类型安全（{@code UInt128.add(UInt256)} 编不过），
+     * 那部分靠编译保证；这里只测运行期行为。</p>
+     */
+    private static void testShells() {
+        category = "shell";
+
+        // 每档：zero/maxValue/fromLong/of 的基本值 + WIDTH 常量正确
+        shellBasics(UInt128.WIDTH, UInt128.zero().asUIntN(), UInt128.maxValue().asUIntN(),
+                UInt128.fromLong(7).asUIntN(), UInt128.of(new long[]{1L, 2L}).asUIntN());
+        shellBasics(UInt192.WIDTH, UInt192.zero().asUIntN(), UInt192.maxValue().asUIntN(),
+                UInt192.fromLong(7).asUIntN(), UInt192.of(new long[]{1L, 2L, 3L}).asUIntN());
+        shellBasics(UInt256.WIDTH, UInt256.zero().asUIntN(), UInt256.maxValue().asUIntN(),
+                UInt256.fromLong(7).asUIntN(), UInt256.of(new long[]{1L, 2L, 3L, 4L}).asUIntN());
+        shellBasics(UInt320.WIDTH, UInt320.zero().asUIntN(), UInt320.maxValue().asUIntN(),
+                UInt320.fromLong(7).asUIntN(), UInt320.of(new long[]{1L, 2L, 3L, 4L, 5L}).asUIntN());
+        shellBasics(UInt384.WIDTH, UInt384.zero().asUIntN(), UInt384.maxValue().asUIntN(),
+                UInt384.fromLong(7).asUIntN(), UInt384.of(new long[]{1L, 2L, 3L, 4L, 5L, 6L}).asUIntN());
+        shellBasics(UInt448.WIDTH, UInt448.zero().asUIntN(), UInt448.maxValue().asUIntN(),
+                UInt448.fromLong(7).asUIntN(), UInt448.of(new long[]{1L, 2L, 3L, 4L, 5L, 6L, 7L}).asUIntN());
+        shellBasics(UInt512.WIDTH, UInt512.zero().asUIntN(), UInt512.maxValue().asUIntN(),
+                UInt512.fromLong(7).asUIntN(),
+                UInt512.of(new long[]{1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L}).asUIntN());
+
+        // 同档运算返回同档类型 + 饱和
+        UInt256 a = UInt256.fromLong(5);
+        UInt256 b = UInt256.fromLong(3);
+        expectTrue(UIntWidth.U256, "shell.add.type", "a.add(b)", a.add(b) instanceof UInt256);
+        expectUInt(UIntWidth.U256, "shell.add.value", "5+3",
+                UIntN.fromLong(UIntWidth.U256, 8), a.add(b).asUIntN());
+        expectUInt(UIntWidth.U256, "shell.sub.value", "5-3",
+                UIntN.fromLong(UIntWidth.U256, 2), a.subtract(b).asUIntN());
+        expectTrue(UIntWidth.U256, "shell.sub.underflow", "3-5",
+                b.subtract(a).isZero());
+        expectTrue(UIntWidth.U256, "shell.add.saturate", "MAX+1",
+                UInt256.maxValue().add(UInt256.fromLong(1)).equals(UInt256.maxValue()));
+        expectTrue(UIntWidth.U256, "shell.shiftLeft.saturate", "MAX<<1",
+                UInt256.maxValue().shiftLeft(1).equals(UInt256.maxValue()));
+        expectUInt(UIntWidth.U256, "shell.shiftRight", "8>>2",
+                UIntN.fromLong(UIntWidth.U256, 2), UInt256.fromLong(8).shiftRight(2).asUIntN());
+        expectTrue(UIntWidth.U256, "shell.min", "min(3,5)",
+                b.min(a).equals(b));
+        expectTrue(UIntWidth.U256, "shell.max", "max(3,5)",
+                b.max(a).equals(a));
+        expectTrue(UIntWidth.U256, "shell.compareTo", "5>3", a.compareTo(b) > 0);
+        expectTrue(UIntWidth.U256, "shell.equals", "5==5", a.equals(UInt256.fromLong(5)));
+        expectEq(UIntWidth.U256, "shell.hashCode", "5==5", a.hashCode(), UInt256.fromLong(5).hashCode());
+
+        // 跨档：UIntValue 的 compareToValue 可跨宽
+        expectTrue(UIntWidth.U128, "shell.cross.compare", "UInt128(5) vs UInt256(5)",
+                UInt128.fromLong(5).compareToValue(UInt256.fromLong(5)) == 0);
+        expectTrue(UIntWidth.U128, "shell.cross.equals", "UInt128(5) != UInt256(5)",
+                !UInt128.fromLong(5).equals(UInt256.fromLong(5)));
+
+        // from(UIntN)：同宽收下、异宽能放下时收下、放不下时抛（绝不静默丢数）
+        expectUInt(UIntWidth.U256, "shell.from.uintn", "UInt256.from(UIntN U256 9)",
+                UIntN.fromLong(UIntWidth.U256, 9),
+                UInt256.from(UIntN.fromLong(UIntWidth.U256, 9)).asUIntN());
+        expectUInt(UIntWidth.U128, "shell.from.uintn.narrow-ok", "UInt128.from(UIntN U256 9)",
+                UIntN.fromLong(UIntWidth.U128, 9),
+                UInt128.from(UIntN.fromLong(UIntWidth.U256, 9)).asUIntN());
+        expectThrows(UIntWidth.U128, "shell.from.uintn.narrow-overflow",
+                "UInt128.from(UIntN U256 MAX)",
+                WidthMismatchException.class,
+                () -> UInt128.from(UIntN.maxValue(UIntWidth.U256)));
+        // 宽档但值能放下 → 正常收下（不抛）；放不下才抛（上一条）。
+        expectUInt(UIntWidth.U128, "shell.from.uintn.wide-ok", "UInt128.from(UIntN U512 1)",
+                UIntN.fromLong(UIntWidth.U128, 1),
+                UInt128.from(UIntN.fromLong(UIntWidth.U512, 1)).asUIntN());
+
+        // from(UIntValue)：同上，走接口
+        expectUInt(UIntWidth.U512, "shell.from.value", "UInt512.from(UIntValue U128 7)",
+                UIntN.fromLong(UIntWidth.U512, 7),
+                UInt512.from((UIntValue) UInt128.fromLong(7)).asUIntN());
+
+        // widenTo / narrowSaturating 走接口默认实现
+        expectUInt(UIntWidth.U512, "shell.widen", "UInt128(7).widenTo(U512)",
+                UIntN.fromLong(UIntWidth.U512, 7),
+                UInt128.fromLong(7).widenTo(UIntWidth.U512));
+        expectUInt(UIntWidth.U256, "shell.narrow", "UInt512(7).narrowSaturating(U256)",
+                UIntN.fromLong(UIntWidth.U256, 7),
+                UInt512.fromLong(7).narrowSaturating(UIntWidth.U256));
+        expectUInt(UIntWidth.U128, "shell.narrow.saturate", "UInt512(MAX).narrowSaturating(U128)",
+                UIntN.maxValue(UIntWidth.U128),
+                UInt512.maxValue().narrowSaturating(UIntWidth.U128));
+
+        // toString 不炸且带类名
+        expectTrue(UIntWidth.U128, "shell.toString", "UInt128(5)",
+                UInt128.fromLong(5).toString().startsWith("UInt128["));
+    }
+
+    /** 薄壳基础值核对（WIDTH / zero / maxValue / fromLong / of）。 */
+    private static void shellBasics(UIntWidth w, UIntN zero, UIntN max, UIntN seven, UIntN ofVal) {
+        expectTrue(w, "shell.WIDTH", "WIDTH==" + w, true);
+        expectUInt(w, "shell.zero", "zero()", UIntN.zero(w), zero);
+        expectUInt(w, "shell.maxValue", "maxValue()", UIntN.maxValue(w), max);
+        expectUInt(w, "shell.fromLong", "fromLong(7)", UIntN.fromLong(w, 7), seven);
+        expectTrue(w, "shell.of.width", "of(...).width()==" + w, ofVal.width() == w);
+        expectTrue(w, "shell.of.limbs", "of(...).limbCount()==" + w.limbs(), ofVal.limbCount() == w.limbs());
+        expectTrue(w, "shell.zero.isZero", "zero().isZero()", zero.isZero());
+        expectTrue(w, "shell.max.notZero", "maxValue().isZero()==false", !max.isZero());
     }
 
     // ------------------------------------------------------------------ assert helpers
